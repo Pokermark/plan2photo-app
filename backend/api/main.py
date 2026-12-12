@@ -10,6 +10,7 @@ Auth (Phase 3):
 """
 from __future__ import annotations
 
+import hmac
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -43,13 +44,48 @@ from ..services.tax import calculate_ms_contractors_tax
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
 
 
+class _MCPMount:
+    """Holds the Streamable HTTP MCP app that is (re)built on every startup.
+
+    mcp 2.3's session manager can only run once per instance, so each lifespan
+    start builds a fresh streamable_http_app() instead of reusing one.
+    """
+
+    def __init__(self) -> None:
+        self.starlette_app = None
+
+
+_mcp_mount = _MCPMount()
+
+
+def _build_mcp_http_app():
+    """Streamable HTTP MCP endpoint served at /mcp (same tools as python -m mcp_server.server)."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    from mcp_server.server import mcp as mcp_instance
+    # host="0.0.0.0" + explicit settings: mcp only auto-enables DNS-rebinding protection for localhost
+    # binds, and that protection would reject Railway's Host header (*.up.railway.app). Access is
+    # controlled by the API-key check in mcp_gateway instead.
+    return mcp_instance.streamable_http_app(
+        streamable_http_path="/mcp", host="0.0.0.0",
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_engine()
     with SessionLocal() as s:
         ops.ensure_default_company(s)
         s.commit()
-    yield
+    from mcp_server.server import mcp as mcp_instance
+    _mcp_mount.starlette_app = _build_mcp_http_app()
+    try:
+        # The mounted Starlette app's own lifespan is not run by FastAPI, so start the
+        # MCP session manager here.
+        async with mcp_instance.session_manager.run():
+            yield
+    finally:
+        _mcp_mount.starlette_app = None
 
 
 app = FastAPI(title="Contractor Ops API", version=__version__, lifespan=lifespan,
@@ -684,5 +720,88 @@ def get_audit_log(db: DB, cid: CID, limit: int = 100):
 app.include_router(auth_router)
 app.include_router(v1)
 
+
+# ----------------------------------------------------------------------------- MCP over HTTP (/mcp), API-key protected
+def _mcp_api_key_ok(request: Request) -> Optional[JSONResponse]:
+    """None if the caller may use /mcp, otherwise the 401 JSON response to send."""
+    expected = (os.environ.get("CONTRACTOR_OPS_API_KEY") or "").strip()
+    supplied = [v for v in (request.headers.get("x-api-key"), _bearer(request.headers.get("authorization"))) if v]
+    if expected:
+        if any(hmac.compare_digest(v.encode("utf-8"), expected.encode("utf-8")) for v in supplied):
+            return None
+        return JSONResponse({"detail": "Missing or invalid API key"}, status_code=401,
+                            headers={"WWW-Authenticate": "Bearer"})
+    if not auth.auth_required():
+        return None                                   # dev mode only (CONTRACTOR_OPS_AUTH_REQUIRED=false)
+    return JSONResponse({"detail": "Set CONTRACTOR_OPS_API_KEY to enable remote MCP access"}, status_code=401,
+                        headers={"WWW-Authenticate": "Bearer"})
+
+
+async def mcp_gateway(scope, receive, send):
+    """ASGI wrapper: API-key check, then hand /mcp and /mcp/ to the MCP Streamable HTTP app (no redirects)."""
+    if scope["type"] != "http":
+        return
+    request = Request(scope, receive)
+    denied = _mcp_api_key_ok(request)
+    if denied is not None:
+        await denied(scope, receive, send)
+        return
+    inner = _mcp_mount.starlette_app
+    if inner is None:
+        await JSONResponse({"detail": "MCP server is not running"}, status_code=503)(scope, receive, send)
+        return
+    sub = dict(scope)
+    sub["path"] = "/mcp"                              # /mcp/ is served as /mcp, no 307 redirect
+    sub["raw_path"] = b"/mcp"
+    sub["root_path"] = ""
+    await inner(sub, receive, send)
+
+
+class _MCPGatewayApp:
+    """Class instance => Starlette treats it as a raw ASGI app (a plain function would be a request handler)."""
+
+    async def __call__(self, scope, receive, send):
+        await mcp_gateway(scope, receive, send)
+
+
+mcp_gateway_app = _MCPGatewayApp()
+
+from starlette.routing import Route  # noqa: E402
+
+for _p in ("/mcp", "/mcp/"):
+    app.router.routes.append(Route(_p, endpoint=mcp_gateway_app,
+                                   methods=["GET", "POST", "DELETE", "OPTIONS", "HEAD"]))
+
 if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+
+
+def _custom_openapi():
+    """Document X-API-Key / Bearer auth so ChatGPT Actions (and other clients) can see how to authenticate."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = _default_openapi()
+    schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
+    schemes["ApiKeyAuth"] = {"type": "apiKey", "in": "header", "name": "X-API-Key",
+                             "description": "CONTRACTOR_OPS_API_KEY sent as the X-API-Key header."}
+    schemes["BearerAuth"] = {"type": "http", "scheme": "bearer",
+                             "description": "CONTRACTOR_OPS_API_KEY sent as 'Authorization: Bearer <key>'."}
+    for path, ops_ in schema.get("paths", {}).items():
+        if path.startswith("/v1/") and not path.startswith("/v1/auth/login") and path != "/v1/auth/config":
+            for op in ops_.values():
+                if isinstance(op, dict):
+                    op["security"] = [{"ApiKeyAuth": []}, {"BearerAuth": []}]
+    schema["paths"]["/mcp"] = {"post": {
+        "tags": ["mcp"], "operationId": "mcp_streamable_http",
+        "summary": "MCP Streamable HTTP endpoint for Grok / Claude (JSON-RPC; requires the API key)",
+        "description": "Model Context Protocol endpoint. Use an MCP client, not ChatGPT Actions. "
+                       "Send X-API-Key or Authorization: Bearer with CONTRACTOR_OPS_API_KEY.",
+        "security": [{"ApiKeyAuth": []}, {"BearerAuth": []}],
+        "responses": {"200": {"description": "MCP JSON-RPC response"},
+                      "401": {"description": "Missing or invalid API key"}}}}
+    app.openapi_schema = schema
+    return schema
+
+
+_default_openapi = app.openapi
+app.openapi = _custom_openapi
