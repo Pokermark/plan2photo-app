@@ -447,6 +447,31 @@
         <p class="fine">Read-only: imports your JobTread team (as logins with matching roles), jobs, vendors &amp; customers, budgets (rolled up by CSI division and labor / sub / equipment / material) and <b>approved</b> vendor bills as approved job actuals. Nothing is ever changed in JobTread, and re-running never duplicates anything.</p>
         <div id="jtResult"></div>
       </div>
+      <div class="panel span-all" id="qboCard" data-perm="quickbooks.manage">
+        <h2>Integrations &middot; QuickBooks Online Sync</h2>
+        <div id="qboStatus" role="status"></div>
+        <div class="btnrow">
+          <button type="button" class="primary" id="qboConnect">Connect to QuickBooks</button>
+          <button type="button" class="flag" id="qboDisconnect" hidden>Disconnect</button>
+        </div>
+        <div id="qboSettings" hidden>
+          <label class="inline"><input type="checkbox" id="qboAuto" checked> <b>Auto-Sync on Approval</b> &mdash; approved receipts, timesheets and sub pay apps post to QuickBooks automatically</label>
+          <label class="inline"><input type="checkbox" id="qboSkipJt" checked> <b>Skip JobTread-Imported Bills</b></label>
+          <p class="fine">Prevents double-posting: JobTread already sends its vendor bills to QuickBooks, so bills that came in from the JobTread sync are never sent again from Contractor Ops. Leave this on.</p>
+          <h3>Account mapping</h3>
+          <p class="fine">Pick the QuickBooks account each kind of cost posts to (list pulled live from your QuickBooks Chart of Accounts).</p>
+          <div class="grid2" id="qboMaps"></div>
+          <div class="btnrow"><button type="button" class="primary" id="qboSave">Save Settings</button></div>
+        </div>
+        <div class="btnrow">
+          <button type="button" class="ghost" id="qboPreview">Preview Sync</button>
+          <button type="button" class="primary" id="qboSync">Sync Now</button>
+        </div>
+        <p class="fine">Two-way: pulls your QuickBooks Chart of Accounts, vendors, customers and paid status of bills; pushes jobs (as customers / projects), approved receipts (expenses or bills), subcontractor pay apps (bill with retainage held to Retainage Payable) and approved timesheets (time activity). Re-running never double-posts. A QuickBooks outage never blocks an approval &mdash; failed items show below and retry on the next sync.</p>
+        <div id="qboResult"></div>
+        <h3>Recent sync activity</h3>
+        <div class="tablewrap"><table class="costing list" id="qboLog"></table></div>
+      </div>
     </div>
   </section>
   <section id="tab-chat" class="tab">
@@ -541,5 +566,6 @@
 <script src="/subportal.js"></script>
 <script src="/jobtread.js"></script>
 <script src="/photos.js"></script>
+<script src="/quickbooks.js"></script>
 </body>
 </html>

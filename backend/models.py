@@ -499,3 +499,50 @@ class JobPhoto(Base):
     lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     job: Mapped[Job] = relationship()
+
+
+# ============================================================================= Phase 13 (v7.5.0: two-way QuickBooks Online sync)
+QBO_ENVIRONMENTS = ("production", "sandbox")
+QBO_LOCAL_TYPES = ("job", "receipt", "timesheet", "sub_draw", "invoice", "vendor", "customer")
+QBO_LINK_STATUSES = ("synced", "skipped_jobtread", "error")
+
+
+class QboConnection(Base):
+    """One QuickBooks Online company connected per Contractor Ops company. OAuth tokens are stored ENCRYPTED
+    (integrations/qbo_client.encrypt_token); the API never returns them."""
+    __tablename__ = "qbo_connections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), unique=True, index=True)
+    realm_id: Mapped[str] = mapped_column(String(40))
+    company_name: Mapped[str] = mapped_column(String(200), default="")
+    environment: Mapped[str] = mapped_column(String(12), default="production")
+    access_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    refresh_token_enc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto_sync: Mapped[bool] = mapped_column(Boolean, default=True)
+    skip_jobtread_bills: Mapped[bool] = mapped_column(Boolean, default=True)
+    account_mappings_json: Mapped[str] = mapped_column(Text, default="{}")
+    accounts_cache_json: Mapped[str] = mapped_column(Text, default="[]")
+    last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class QboEntityLink(Base):
+    """Idempotency + two-way tracking: which Contractor Ops record became which QuickBooks entity (or why it was
+    skipped / failed). One row per (company, local_type, local_id), so re-syncing never double-posts."""
+    __tablename__ = "qbo_entity_links"
+    __table_args__ = (Index("uq_qbo_entity_links_local", "company_id", "local_type", "local_id", unique=True),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    local_type: Mapped[str] = mapped_column(String(20))
+    local_id: Mapped[int] = mapped_column(Integer)
+    qbo_entity_type: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    qbo_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    qbo_sync_token: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    direction: Mapped[str] = mapped_column(String(8), default="push")
+    status: Mapped[str] = mapped_column(String(20), default="synced", index=True)
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

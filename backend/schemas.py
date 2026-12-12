@@ -277,5 +277,11 @@ class SubJobAssign(_Base):
     vendor_name: str = Field(default="", max_length=200)
 
 
+class QboSettingsUpdate(BaseModel):
+    auto_sync: Optional[bool] = None                   # push approved items to QuickBooks automatically
+    skip_jobtread_bills: Optional[bool] = None         # double-entry guard: JobTread already posts its bills to QBO
+    account_mappings: Optional[dict[str, Optional[str]]] = None   # mapping key -> QBO Account Id ("" / null clears)
+
+
 class JobTreadSyncRequest(BaseModel):
     skip_test_records: bool = True       # skip "Template" / "Jason test" style jobs and customers

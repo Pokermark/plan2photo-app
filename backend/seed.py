@@ -85,6 +85,13 @@ def _safe_to_wipe(force: bool) -> None:
                          f"(e.g. {real[0]}). Re-run with --force if you really mean it.")
 
 
+def database_is_empty() -> bool:
+    """True only for a brand-new database: no logins and no jobs (Phase 13: safe start-up seeding on PostgreSQL)."""
+    init_engine()
+    with SessionLocal() as s:
+        return s.scalar(select(m.UserAccount.id).limit(1)) is None and s.scalar(select(m.Job.id).limit(1)) is None
+
+
 def reset_database(url: Optional[str] = None) -> None:
     engine = init_engine(url, create_tables=False) if url else get_engine()
     Base.metadata.drop_all(engine)
@@ -254,11 +261,17 @@ def main(argv: Optional[list[str]] = None) -> None:
     ap.add_argument("--state", default="MS")
     ap.add_argument("--database-url", default=None)
     ap.add_argument("--force", action="store_true", help="Allow wiping a database that contains non-sample jobs")
+    ap.add_argument("--if-empty", action="store_true",
+                    help="Container start-up: load sample data ONLY into a brand-new empty database; never wipes anything")
     ap.add_argument("--owner-email", default=None, help="With --reset-empty: create the first owner login")
     ap.add_argument("--owner-password", default=None, help="Min 10 chars; generated and printed if omitted")
     a = ap.parse_args(argv)
     if a.database_url:
         init_engine(a.database_url)
+    if a.if_empty:
+        if not database_is_empty():
+            print("Database already has data - skipping the demo seed (nothing wiped).")
+            return
     _safe_to_wipe(a.force)
     if a.reset_empty:
         pw = a.owner_password

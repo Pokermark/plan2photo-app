@@ -55,16 +55,17 @@ PERMISSIONS = {
     "photos.upload": "Job Photos: send in photos of the job from the field",
     "photos.view": "Job Photos: see photos (your own, or everyone's with photos.view_all)",
     "photos.view_all": "Job Photos: see every company photo (office roles)",
+    "quickbooks.manage": "QuickBooks Online: connect, map accounts, preview and run the two-way sync (owner + bookkeeper)",
     "chat.use": "Team Chat: company / job channels, direct messages, photos and EN/ES translation (every role)",
 }
 _ALL = set(PERMISSIONS)
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": _ALL - {"companies.manage", "subportal.use"},
-    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage"},
+    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage", "quickbooks.manage"},
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
-                   "photos.upload", "photos.view", "photos.view_all"},
+                   "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage"},
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
                        "photos.upload", "photos.view", "photos.view_all"},

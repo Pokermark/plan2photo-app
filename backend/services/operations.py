@@ -665,6 +665,9 @@ def set_receipt_status(session: Session, company_id: int, receipt_id: int, statu
     session.flush()
     audit(session, company_id, f"receipt.{status}", "receipt", r.id, reviewed_by or "Office", channel,
           {"from": old, "to": status, "note": note, **({"csi_override": change} if change else {})})
+    if status == "approved" and old != "approved":          # Phase 13: auto-push to QuickBooks AFTER commit (fail-open)
+        from .qbo_sync import queue_auto_sync
+        queue_auto_sync(session, company_id, "receipt", r.id)
     return r
 
 
@@ -762,6 +765,9 @@ def set_timesheet_status(session: Session, company_id: int, entry_id: int, statu
     session.flush()
     audit(session, company_id, f"timesheet.{status}", "timesheet_entry", t.id, reviewed_by or "Office", channel,
           {"from": old, "to": status, "note": note, **({"csi_override": change} if change else {})})
+    if status == "approved" and old != "approved":          # Phase 13: auto-push to QuickBooks AFTER commit (fail-open)
+        from .qbo_sync import queue_auto_sync
+        queue_auto_sync(session, company_id, "timesheet", t.id)
     return t
 
 

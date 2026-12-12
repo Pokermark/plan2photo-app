@@ -15,4 +15,4 @@ COPY examples ./examples
 RUN useradd -m appuser && mkdir -p /app/data && chown -R appuser /app
 USER appuser
 EXPOSE 8000
-CMD ["sh", "-c", "if [ \"$CONTRACTOR_OPS_SEED_DEMO\" = \"true\" ] && [ ! -f \"$CONTRACTOR_OPS_DATA_DIR/contractor_ops.db\" ]; then python -m backend.seed; fi && exec uvicorn backend.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "if [ \"$CONTRACTOR_OPS_SEED_DEMO\" = \"true\" ]; then python -m backend.seed --if-empty; fi && exec uvicorn backend.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

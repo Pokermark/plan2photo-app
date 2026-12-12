@@ -403,6 +403,9 @@ def set_draw_status(session: Session, company_id: int, draw_id: int, status: str
     session.flush()
     audit(session, company_id, f"draw.{status}", "subcontractor_draw", d.id, who, channel,
           {"from": old, "to": status, "note": note})
+    if status == "approved" and old != "approved":          # Phase 13: auto-push to QuickBooks AFTER commit (fail-open)
+        from .qbo_sync import queue_auto_sync
+        queue_auto_sync(session, company_id, "sub_draw", d.id)
     return d
 
 

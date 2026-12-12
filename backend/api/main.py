@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Annotated, Callable, Iterator, Literal, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel as _PinBase
 from sqlalchemy import select
@@ -30,14 +30,14 @@ from .. import auth
 from .. import models as m
 from ..auth import Principal, SESSION_COOKIE
 from ..database import SessionLocal, get_engine, init_engine
-from ..integrations import jobtread, quickbooks
+from ..integrations import jobtread, quickbooks, qbo_client
 from ..integrations.estimate_import import EstimateParseError, parse_csv_text, parse_json_payload, parse_json_text
 from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, ChangeOrderStatus, ChangeOrderUpdate,
                        CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
                        UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
                        ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest,
-                       InviteCreate, AcceptInviteRequest, SubJobAssign, JobTreadSyncRequest)
+                       InviteCreate, AcceptInviteRequest, SubJobAssign, JobTreadSyncRequest, QboSettingsUpdate)
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
@@ -46,7 +46,7 @@ from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
 from ..services import photos as photo_svc
-from ..services import jobtread_sync
+from ..services import jobtread_sync, qbo_sync
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
@@ -950,6 +950,111 @@ def jobtread_preview(cid: CID, body: Optional[JobTreadSyncRequest] = None):
 def jobtread_sync_now(db: DB, cid: CID, actor: ACTOR, body: Optional[JobTreadSyncRequest] = None):
     body = body or JobTreadSyncRequest()
     return _jobtread_call(lambda: jobtread_sync.sync(db, cid, body.skip_test_records, actor[0], actor[1]))
+
+
+
+# ----------------------------------------------------------------------------- Phase 13: two-way QuickBooks Online sync
+def _qbo_call(fn):
+    try:
+        return fn()
+    except qbo_client.QboNotConfigured as exc:
+        raise HTTPException(409, str(exc))
+    except qbo_client.QboAuthError as exc:
+        raise HTTPException(409, str(exc))
+    except qbo_client.QboError as exc:
+        raise HTTPException(502, str(exc))
+
+
+QBO_PERM = need("quickbooks.manage")
+
+
+@v1.get("/integrations/quickbooks/status", tags=["integrations"], dependencies=[QBO_PERM],
+        summary="QuickBooks Online connection, settings, account mappings and pulled Chart of Accounts (never tokens)")
+def qbo_status(db: DB, cid: CID):
+    return qbo_sync.status(db, cid)
+
+
+@v1.get("/integrations/quickbooks/connect", tags=["integrations"], dependencies=[QBO_PERM],
+        summary="Start the Intuit OAuth 2.0 sign-in (returns the authorize URL; ?redirect=true sends a 302)")
+def qbo_connect(request: Request, p: P, cid: CID, redirect: bool = False):
+    cfg = qbo_client.config()
+    if not cfg.configured:
+        raise HTTPException(409, "QuickBooks Online is not configured: set QBO_CLIENT_ID and QBO_CLIENT_SECRET on the server")
+    redirect_uri = cfg.redirect_for(_public_base(request))
+    url = _qbo_call(lambda: qbo_client.authorize_url(cfg, qbo_client.make_state(cid, p.user_id), redirect_uri))
+    if redirect:
+        return RedirectResponse(url, status_code=302)
+    return {"authorize_url": url, "redirect_uri": redirect_uri, "environment": cfg.environment}
+
+
+@v1.get("/integrations/quickbooks/callback", tags=["integrations"], dependencies=[QBO_PERM], include_in_schema=False)
+def qbo_callback(request: Request, db: DB, cid: CID, p: P, actor: ACTOR, code: Optional[str] = None,
+                 state: Optional[str] = None, realmId: Optional[str] = None, error: Optional[str] = None):
+    from urllib.parse import quote
+    back = lambda status, msg="": RedirectResponse(f"/?qbo={status}" + (f"&reason={quote(msg[:200])}" if msg else "") + "#setup",
+                                                   status_code=302)
+    if error:
+        return back("error", f"QuickBooks sign-in was cancelled ({error})")
+    if not code or not state or not realmId:
+        return back("error", "QuickBooks did not send back a code / company id")
+    cfg = qbo_client.config()
+    try:
+        qbo_client.verify_state(state, cid, p.user_id)
+        cfg.require()
+        tokens = qbo_client.exchange_code(cfg, code, cfg.redirect_for(_public_base(request)))
+        api = qbo_client.QboApi(realmId, tokens["access_token"], tokens["refresh_token"], tokens["expires_at"],
+                                cfg.environment, cfg)
+        try:
+            name = api.company_info().get("CompanyName") or ""
+        except qbo_client.QboError:
+            name = ""
+        conn = qbo_sync.save_connection(db, cid, realmId, tokens, name, cfg.environment, actor[0], actor[1])
+        api.on_tokens = lambda tok: None
+        try:                                                    # pull Chart of Accounts etc. right away (fail-open)
+            qbo_sync.pull(db, cid, api, conn)
+        except qbo_client.QboError as exc:
+            conn.last_error = str(exc)
+        db.commit()
+    except qbo_client.QboError as exc:
+        db.rollback()
+        return back("error", str(exc))
+    return back("connected")
+
+
+@v1.post("/integrations/quickbooks/disconnect", tags=["integrations"], dependencies=[QBO_PERM],
+         summary="Disconnect QuickBooks Online (revokes the token at Intuit; sync history is kept)")
+def qbo_disconnect(db: DB, cid: CID, actor: ACTOR):
+    return qbo_sync.disconnect(db, cid, actor[0], actor[1])
+
+
+@v1.patch("/integrations/quickbooks/settings", tags=["integrations"], dependencies=[QBO_PERM],
+          summary="Auto-sync on approval, Skip JobTread-imported bills, and QBO account mappings")
+def qbo_settings(body: QboSettingsUpdate, db: DB, cid: CID, actor: ACTOR):
+    return qbo_sync.update_settings(db, cid, body.auto_sync, body.skip_jobtread_bills, body.account_mappings,
+                                    actor[0], actor[1])
+
+
+@v1.post("/integrations/quickbooks/preview", tags=["integrations"], dependencies=[QBO_PERM],
+         summary="What a sync would push to QuickBooks (nothing is sent; JobTread bills shown as skipped)")
+def qbo_preview(db: DB, cid: CID):
+    return qbo_sync.preview(db, cid)
+
+
+@v1.post("/integrations/quickbooks/sync", tags=["integrations"], dependencies=[QBO_PERM],
+         summary="Two-way sync now: pull accounts / vendors / customers / paid status, push approved items (idempotent)")
+def qbo_sync_now(db: DB, cid: CID, actor: ACTOR):
+    try:
+        return _qbo_call(lambda: qbo_sync.sync(db, cid, actor[0], actor[1]))
+    except HTTPException:
+        db.commit()                                             # keep last_error / partial links for the log
+        raise
+
+
+@v1.get("/integrations/quickbooks/logs", tags=["integrations"], dependencies=[QBO_PERM],
+        summary="Recent QuickBooks sync activity and errors")
+def qbo_logs(db: DB, cid: CID, limit: int = Query(100, ge=1, le=500),
+             status: Optional[Literal["synced", "skipped_jobtread", "error"]] = None):
+    return qbo_sync.logs(db, cid, limit, status)
 
 
 @v1.get("/exports/quickbooks/{job_id}", tags=["exports"], dependencies=[need("exports")])
