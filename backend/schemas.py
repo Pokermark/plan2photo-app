@@ -1,11 +1,11 @@
 """Request bodies for the REST API (pydantic v2)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ProjectType = Literal["commercial", "residential"]
 JobStatus = Literal["bidding", "active", "completed"]
@@ -74,12 +74,19 @@ class BudgetLineUpdate(_Base):
 
 class TimesheetCreate(_Base):
     job_id: int
-    csi_code: str
+    csi_code: Optional[str] = Field(default=None, description="Optional: leave out and notes are auto-classified")
+    csi_division: Optional[str] = Field(default=None, description="Alias of csi_code")
     employee_id: int
     work_date: date
     regular_hours: Decimal = Field(default=Decimal("0"), ge=0, le=24)
     overtime_hours: Decimal = Field(default=Decimal("0"), ge=0, le=24)
     notes: str = ""
+
+    @model_validator(mode="after")
+    def _csi_alias(self):
+        if not self.csi_code and self.csi_division:
+            self.csi_code = self.csi_division
+        return self
 
 
 class StatusUpdate(_Base):
@@ -87,6 +94,8 @@ class StatusUpdate(_Base):
     reviewed_by: Optional[str] = Field(default=None, description="Name of the approver (defaults to 'Office')")
     approved_by: Optional[str] = Field(default=None, description="Alias of reviewed_by")
     note: Optional[str] = None
+    csi_code: Optional[str] = Field(default=None, description="Office override of the CSI division while reviewing")
+    csi_division: Optional[str] = Field(default=None, description="Alias of csi_code")
 
 
 class TaxRequest(_Base):
@@ -189,3 +198,37 @@ class AiChatRequest(_Base):
 class AiConfirmRequest(_Base):
     action_id: str = Field(min_length=4, max_length=80)
     approve: bool
+
+
+# ============================================================================= Phase 5
+class CsiClassifyRequest(_Base):
+    text: str = Field(min_length=1, max_length=1000, description="Plain English / Spanish / Spanglish work description")
+    use_ai: bool = Field(default=True, description="Allow the optional AI fallback when the rules are unsure")
+
+
+class _Gps(_Base):
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
+    accuracy_m: Optional[float] = Field(default=None, ge=0, le=1_000_000)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self):
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("lat and lng must be sent together")
+        return self
+
+
+class ClockInRequest(_Gps):
+    job_id: int
+    work_description: str = Field(default="", max_length=300)
+    csi_division: Optional[str] = None
+    crew_member_id: Optional[int] = None
+    clock_in_at: Optional[datetime] = Field(default=None, description="ISO timestamp from the device (offline sync)")
+
+
+class ClockOutRequest(_Gps):
+    punch_id: Optional[int] = None
+    crew_member_id: Optional[int] = None
+    work_description: Optional[str] = Field(default=None, max_length=300)
+    break_minutes: int = Field(default=0, ge=0, le=720)
+    clock_out_at: Optional[datetime] = Field(default=None, description="ISO timestamp from the device (offline sync)")

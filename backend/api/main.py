@@ -34,11 +34,13 @@ from ..integrations.estimate_import import EstimateParseError, parse_csv_text, p
 from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, ChangeOrderStatus, ChangeOrderUpdate,
                        CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
-                       UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest)
+                       UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
+                       ClockOutRequest)
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
-from ..services import ai_assistant, ocr
+from ..services import ai_assistant, ocr, timeclock
+from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
@@ -500,9 +502,11 @@ def get_receipts(db: DB, cid: CID, p: P, job_id: Optional[int] = None,
 @v1.post("/receipts", status_code=201, tags=["receipts"], dependencies=[need("receipts.submit")],
          summary="Log a field receipt (multipart form; attach the photo/PDF as 'file')")
 async def post_receipt(db: DB, cid: CID, p: P, actor: ACTOR,
-                       job_id: Annotated[int, Form()], csi_code: Annotated[str, Form()],
+                       job_id: Annotated[int, Form()],
                        vendor: Annotated[str, Form()], amount: Annotated[str, Form()],
                        receipt_date: Annotated[date, Form()], submitted_by: Annotated[str, Form()] = "",
+                       csi_code: Annotated[Optional[str], Form(description="Optional - auto-classified from the description/vendor if omitted")] = None,
+                       csi_division: Annotated[Optional[str], Form(description="Alias of csi_code")] = None,
                        payment_method: Annotated[str, Form()] = "company_card",
                        description: Annotated[str, Form()] = "",
                        file: Annotated[Optional[UploadFile], File()] = None):
@@ -514,7 +518,7 @@ async def post_receipt(db: DB, cid: CID, p: P, actor: ACTOR,
         submitted_by = p.display_name                  # field users always submit as themselves
     if not submitted_by.strip():
         raise HTTPException(422, "submitted_by is required")
-    r = ops.create_receipt(db, cid, job_id=job_id, csi_code=csi_code, vendor=vendor, amount=amount,
+    r = ops.create_receipt(db, cid, job_id=job_id, csi_code=csi_code or csi_division, vendor=vendor, amount=amount,
                            receipt_date=receipt_date, submitted_by=submitted_by, payment_method=payment_method,
                            description=description, file_bytes=data, file_name=fname, content_type=ctype,
                            actor=submitted_by if actor[0] == "API user" else actor[0], channel=actor[1],
@@ -558,7 +562,8 @@ def get_receipt_file(receipt_id: int, db: DB, cid: CID, p: P):
           dependencies=[need("receipts.approve")])
 def set_receipt_status(receipt_id: int, body: StatusUpdate, db: DB, cid: CID, p: P, actor: ACTOR):
     who = actor[0] if p.kind == "user" else (body.reviewed_by or body.approved_by or (actor[0] if actor[0] != "API user" else None))
-    return ops.serialize_receipt(ops.set_receipt_status(db, cid, receipt_id, body.status, who, body.note, actor[1]))
+    return ops.serialize_receipt(ops.set_receipt_status(db, cid, receipt_id, body.status, who, body.note, actor[1],
+                                                        csi_code=body.csi_code or body.csi_division))
 
 
 # ----------------------------------------------------------------------------- timesheets
@@ -578,8 +583,9 @@ def post_timesheet(body: TimesheetCreate, db: DB, cid: CID, p: P, actor: ACTOR):
     if not p.can("timesheets.submit_any") and body.employee_id != p.employee_id:
         raise HTTPException(403, "You can only log your own hours" if p.employee_id else
                             "Your login is not linked to a crew member - ask the office")
+    data = body.model_dump(exclude={"csi_division"})
     t = ops.create_timesheet(db, cid, actor=None if actor[0] == "API user" else actor[0], channel=actor[1],
-                             created_by_user_id=p.user_id, **body.model_dump())
+                             created_by_user_id=p.user_id, **data)
     return ts_view(p, ops.serialize_timesheet(t))
 
 
@@ -588,7 +594,8 @@ def post_timesheet(body: TimesheetCreate, db: DB, cid: CID, p: P, actor: ACTOR):
           dependencies=[need("timesheets.approve")])
 def set_timesheet_status(entry_id: int, body: StatusUpdate, db: DB, cid: CID, p: P, actor: ACTOR):
     who = actor[0] if p.kind == "user" else (body.reviewed_by or body.approved_by or (actor[0] if actor[0] != "API user" else None))
-    return ops.serialize_timesheet(ops.set_timesheet_status(db, cid, entry_id, body.status, who, body.note, actor[1]))
+    return ops.serialize_timesheet(ops.set_timesheet_status(db, cid, entry_id, body.status, who, body.note, actor[1],
+                                                            csi_code=body.csi_code or body.csi_division))
 
 
 @v1.get("/approvals/pending", tags=["approvals"], dependencies=[need("approvals.view")])
@@ -600,6 +607,65 @@ def get_pending(db: DB, cid: CID, p: P, job_id: Optional[int] = None):
     out["draws"], out["change_orders"] = draws, cos
     out["counts"]["draws"], out["counts"]["change_orders"] = len(draws), len(cos)
     return out
+
+
+# ----------------------------------------------------------------------------- Phase 5: plain-English CSI + time clock
+@v1.post("/csi/classify", tags=["csi"],
+         summary="Plain English / Spanish work description -> CSI division (rules first, optional AI fallback). Any signed-in role.")
+def post_csi_classify(body: CsiClassifyRequest, cid: CID):
+    return classify_text(body.text, use_ai=body.use_ai, budget_key=f"company:{cid}")
+
+
+_CLOCK_USE = need("timeclock.use")
+_CLOCK_ANY = need("timeclock.use", "timeclock.view_all")
+
+
+def _punch_json(p: Principal, pu) -> dict:
+    return timeclock.serialize_punch(pu)          # punches never include pay / cost data, for any role
+
+
+@v1.get("/timeclock/active", tags=["timeclock"], dependencies=[_CLOCK_ANY],
+        summary="Your active punch (or the crew member's you pick, if you may) + recent punches. No pay data.")
+def get_timeclock_active(db: DB, p: P, crew_member_id: Optional[int] = None):
+    out: dict = {"active_punch": None, "recent_punches": [], "crew_member": None}
+    try:
+        emp = timeclock.resolve_crew(db, p, crew_member_id)
+    except (ops.ServiceError, PermissionError):
+        if crew_member_id is not None:
+            raise
+        emp = None                                # e.g. bookkeeper / unlinked office login: nothing of their own
+    if emp is not None:
+        out["crew_member"] = {"id": emp.id, "name": emp.name}
+        pu = timeclock.active_punch(db, p.company_id, emp.id)
+        out["active_punch"] = _punch_json(p, pu) if pu else None
+        recent = db.scalars(select(m.TimePunch).where(m.TimePunch.company_id == p.company_id,
+                            m.TimePunch.crew_member_id == emp.id).order_by(m.TimePunch.clock_in_at.desc(),
+                            m.TimePunch.id.desc()).limit(10))
+        out["recent_punches"] = [_punch_json(p, x) for x in recent]
+    if p.can("timeclock.view_all"):
+        out["company_active_count"] = len(timeclock.list_punches(db, p, status="active", limit=1000))
+    return out
+
+
+@v1.post("/timeclock/clock-in", status_code=201, tags=["timeclock"], dependencies=[_CLOCK_USE])
+def post_clock_in(body: ClockInRequest, db: DB, p: P, actor: ACTOR):
+    pu = timeclock.clock_in(db, p, actor[0], actor[1], **body.model_dump())
+    return {"punch": _punch_json(p, pu)}
+
+
+@v1.post("/timeclock/clock-out", tags=["timeclock"], dependencies=[_CLOCK_USE],
+         summary="Clock out: computes hours, creates a pending timesheet entry. Pay fields are stripped for field.")
+def post_clock_out(body: ClockOutRequest, db: DB, p: P, actor: ACTOR):
+    pu, ts = timeclock.clock_out(db, p, actor[0], actor[1], **body.model_dump())
+    return {"punch": _punch_json(p, pu), "timesheet": ts_view(p, ops.serialize_timesheet(ts, timeclock.punch_brief(pu)))}
+
+
+@v1.get("/timeclock/punches", tags=["timeclock"], dependencies=[_CLOCK_ANY],
+        summary="Company punches with GPS (owner/PM/super/bookkeeper) or only your own (field). Never any pay data.")
+def get_timeclock_punches(db: DB, p: P, status: Optional[Literal["active", "completed", "cancelled"]] = None,
+                          job_id: Optional[int] = None, crew_member_id: Optional[int] = None, limit: int = 100):
+    return [_punch_json(p, x) for x in timeclock.list_punches(db, p, status=status, job_id=job_id, limit=limit,
+                                                              crew_member_id=crew_member_id)]
 
 
 # ----------------------------------------------------------------------------- change orders

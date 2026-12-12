@@ -123,18 +123,20 @@ async function loadRefs() {
   $$(".jobPick").forEach(s => { s.innerHTML = jobOpts; s.value = S.jobId; });
   const csi = S.codes.filter(c => c.active).map(c => `<option value="${c.code}">${esc(c.label)}</option>`).join("");
   $$(".csiPick").forEach(s => (s.innerHTML = csi));
+  $$(".csiPickAuto").forEach(s => { const k = s.value; s.innerHTML = '<option value="">Auto-detect from description</option>' + csi; s.value = k; });
   $("#empPick").innerHTML = S.emps.map(e => `<option value="${e.id}">${esc(e.name)} (${e.role}${e.burdened_hourly_rate != null ? ", " + usd(e.burdened_hourly_rate) + "/hr" : ""})</option>`).join("")
     || "<option value=''>Your login isn't linked to a crew member - ask the office</option>";
   if (S.me && S.me.employee && !can("timesheets.submit_any")) $("#empPick").value = S.me.employee.id;
   $$(".myName").forEach(i => { if (!i.value) i.value = S.name; });
   $$("input[type=date]").forEach(i => { if (!i.value) i.value = today(); });
   calcTs();
+  if (typeof initClockCrew === "function") initClockCrew();
 }
 async function refreshAll() {
   try {
     if (!(await ensureMe())) return;
     await loadCompanies(); await loadRefs();
-    await Promise.all([renderCosting(), renderQueues(), typeof renderCos === "function" ? renderCos() : null]);
+    await Promise.all([renderCosting(), renderQueues(), typeof renderCos === "function" ? renderCos() : null, typeof renderClock === "function" ? renderClock() : null]);
     if (typeof renderSetup === "function" && can("jobs.manage", "employees.manage", "users.manage")) await renderSetup();
   } catch (e) { fail(e); }
 }
@@ -188,11 +190,20 @@ async function renderCosting() {
 
 /* ---------- queues ---------- */
 function tsItem(t, actions) {
-  const rate = t.hourly_rate_snapshot != null ? ` @ ${usd(t.hourly_rate_snapshot)}` : "";
-  return `<div class="item"><div><div class="t">${esc(t.employee_name)} &middot; ${t.work_date} ${actions ? "" : `<span class="tag ${t.status}">${t.status}</span>`}</div>
-      <div class="m">${esc(t.job_number)} &middot; ${t.csi_code} ${esc(t.csi_title)} &middot; ${t.regular_hours} reg + ${t.overtime_hours} OT${rate}${t.notes ? " &middot; " + esc(t.notes) : ""}</div></div>
-      <div class="amt">${t.labor_cost != null ? usd(t.labor_cost) : (t.regular_hours + t.overtime_hours) + " hrs"}</div>
-      ${actions ? `<div class="acts"><button class="ok" data-act="ts" data-id="${t.id}" data-st="approved">Approve</button><button class="flag" data-act="ts" data-id="${t.id}" data-st="flagged">Flag</button></div>` : ""}</div>`;
+  const rate = t.hourly_rate_snapshot != null ? " @ " + usd(t.hourly_rate_snapshot) : "";
+  const pu = t.punch;
+  let clock = "";
+  if (pu) {
+    clock = " &middot; &#9201; time clock";
+    if (pu.gps_in) clock += ' &middot; <a class="pin" href="' + esc(pu.gps_in.map_url) + '" target="_blank" rel="noopener">&#128205; GPS in</a>';
+    if (pu.gps_out) clock += ' &middot; <a class="pin" href="' + esc(pu.gps_out.map_url) + '" target="_blank" rel="noopener">&#128205; GPS out</a>';
+    if (!pu.gps_in && !pu.gps_out) clock += " (no GPS)";
+  }
+  return '<div class="item"><div><div class="t">' + esc(t.employee_name) + " &middot; " + t.work_date + " " + (actions ? "" : '<span class="tag ' + t.status + '">' + t.status + "</span>") + "</div>" +
+    '<div class="m">' + esc(t.job_number) + " &middot; " + t.csi_code + " " + esc(t.csi_title) + autoTag(t.csi_auto_confidence) + " &middot; " + t.regular_hours + " reg + " + t.overtime_hours + " OT" + rate +
+    (t.notes ? " &middot; " + esc(t.notes) : "") + clock + "</div></div>" +
+    '<div class="amt">' + (t.labor_cost != null ? usd(t.labor_cost) : (t.regular_hours + t.overtime_hours) + " hrs") + "</div>" +
+    (actions ? '<div class="acts">' + csiOverrideSel(t.csi_code) + '<button class="ok" data-act="ts" data-id="' + t.id + '" data-st="approved">Approve</button><button class="flag" data-act="ts" data-id="' + t.id + '" data-st="flagged">Flag</button></div>' : "") + "</div>";
 }
 async function renderQueues() {
   const rcQ = $("#rcAllJobs").checked || !S.jobId ? "" : `&job_id=${S.jobId}`;
@@ -214,11 +225,12 @@ async function renderQueues() {
   $("#tsRecent").innerHTML = recentTs.length ? recentTs.map(t => tsItem(t, false)).join("") : "<div class='empty'>No hours logged yet.</div>";
 }
 function receiptItem(r, actions) {
-  return `<div class="item"><div><div class="t">${esc(r.vendor)} ${actions ? "" : `<span class="tag ${r.status}">${r.status}</span>`}</div>
-    <div class="m">${r.receipt_date} &middot; ${esc(r.job_number)} &middot; ${r.csi_code} ${esc(r.csi_title)} &middot; by ${esc(r.submitted_by)}${r.description ? " &middot; " + esc(r.description) : ""}
-    ${r.file_url ? ` &middot; <a href="#" data-file="${r.file_url}">view photo</a>` : ""}${r.review_note ? ` &middot; note: ${esc(r.review_note)}` : ""}</div></div>
-    <div class="amt">${usd(r.amount)}</div>
-    ${actions ? `<div class="acts"><button class="ok" data-act="rc" data-id="${r.id}" data-st="approved">Approve</button><button class="flag" data-act="rc" data-id="${r.id}" data-st="flagged">Flag</button></div>` : ""}</div>`;
+  return '<div class="item"><div><div class="t">' + esc(r.vendor) + " " + (actions ? "" : '<span class="tag ' + r.status + '">' + r.status + "</span>") + "</div>" +
+    '<div class="m">' + r.receipt_date + " &middot; " + esc(r.job_number) + " &middot; " + r.csi_code + " " + esc(r.csi_title) + autoTag(r.csi_auto_confidence) + " &middot; by " + esc(r.submitted_by) +
+    (r.description ? " &middot; " + esc(r.description) : "") +
+    (r.file_url ? ' &middot; <a href="#" data-file="' + r.file_url + '">view photo</a>' : "") + (r.review_note ? " &middot; note: " + esc(r.review_note) : "") + "</div></div>" +
+    '<div class="amt">' + usd(r.amount) + "</div>" +
+    (actions ? '<div class="acts">' + csiOverrideSel(r.csi_code) + '<button class="ok" data-act="rc" data-id="' + r.id + '" data-st="approved">Approve</button><button class="flag" data-act="rc" data-id="' + r.id + '" data-st="flagged">Flag</button></div>' : "") + "</div>";
 }
 document.addEventListener("click", async ev => {
   const b = ev.target.closest("button[data-act]");
@@ -229,7 +241,7 @@ document.addEventListener("click", async ev => {
     b.disabled = true;
     try {
       await api(`/v1/${kind}/${b.dataset.id}/status`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: b.dataset.st, reviewed_by: S.name || "Office", note }) });
+        body: JSON.stringify(approvePayload(b, note)) });
       toast(b.dataset.st === "approved" ? "Approved" : "Flagged"); await Promise.all([renderQueues(), renderCosting()]);
     } catch (e) { fail(e); b.disabled = false; }
     return;
@@ -257,7 +269,7 @@ async function scanReceipt(file) {
     const set = (n, v) => { if (v !== null && v !== undefined && v !== "") { f.elements[n].value = v; f.elements[n].classList.add("autofilled"); } };
     set("vendor", r.vendor); set("amount", r.amount != null ? r.amount.toFixed(2) : null); set("receipt_date", r.receipt_date);
     set("description", r.description);
-    if (r.suggested_csi_code && [...f.elements.csi_code.options].some(o => o.value === r.suggested_csi_code)) set("csi_code", r.suggested_csi_code);
+    if (r.suggested_csi_code && [...f.elements.csi_code.options].some(o => o.value === r.suggested_csi_code)) { set("csi_code", r.suggested_csi_code); f.elements.csi_code.dataset.manual = "1"; }
     const warn = (r.warnings || []).length ? `<br><small>&#9888; ${r.warnings.map(esc).join(" &middot; ")}</small>` : "";
     st.className = "scan done " + r.confidence;
     st.innerHTML = `<b>&#10024; Auto-filled from photo &mdash; verify before submitting</b><br><small>Confidence: ${r.confidence} &middot; CSI ${r.suggested_csi_code} ${esc(r.suggested_csi_name)} (${r.csi_confidence}) &middot; ${esc(r.engine)}</small>${warn}`;
@@ -281,9 +293,10 @@ $("#receiptForm").addEventListener("submit", async e => {
   const fd = new FormData(e.target);
   if (!fd.get("file") || !fd.get("file").size) fd.delete("file");
   fd.set("amount", String(fd.get("amount")).replace(/[$,]/g, ""));
+  { const cs = e.target.elements.csi_code; if (!cs.dataset.manual || !cs.value) fd.delete("csi_code"); }   /* no manual pick = the server classifies it */
   const btn = $("button[type=submit]", e.target); btn.disabled = true;
   const reset = () => {
-    ["vendor", "amount", "description"].forEach(n => (e.target.elements[n].value = ""));
+    ["vendor", "amount", "description"].forEach(n => (e.target.elements[n].value = "")); resetCsi(e.target.elements.csi_code, $("#rcCsi"));
     e.target.elements.file.value = ""; $("#rcPreview").className = ""; clearAutofill(); $("#rcFileLabel").innerHTML = "&#128247; Snap or upload receipt photo";
   };
   try {
@@ -310,15 +323,16 @@ function calcTs() {
 $("#tsForm").addEventListener("submit", async e => {
   e.preventDefault();
   const el = e.target.elements;
-  const body = { job_id: +el.job_id.value, csi_code: el.csi_code.value, employee_id: +el.employee_id.value, work_date: el.work_date.value,
+  const body = { job_id: +el.job_id.value, employee_id: +el.employee_id.value, work_date: el.work_date.value,
     regular_hours: el.regular_hours.value || "0", overtime_hours: el.overtime_hours.value || "0", notes: el.notes.value };
+  if (el.csi_code.dataset.manual && el.csi_code.value) body.csi_code = el.csi_code.value;
   try {
     if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
     const t = await api("/v1/timesheets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    toast(`Logged ${t.regular_hours + t.overtime_hours} hrs for ${t.employee_name}${t.labor_cost != null ? " - " + usd(t.labor_cost) : ""}`); el.notes.value = "";
+    toast(`Logged ${t.regular_hours + t.overtime_hours} hrs for ${t.employee_name}${t.labor_cost != null ? " - " + usd(t.labor_cost) : ""}`); el.notes.value = ""; resetCsi(el.csi_code, $("#tsCsi"));
     await Promise.all([renderQueues(), renderCosting()]);
   } catch (err) {
-    if (err.offline) { await queueAdd({ kind: "timesheet", body }); el.notes.value = ""; toast("Offline - hours saved on this device. They will sync automatically."); }
+    if (err.offline) { await queueAdd({ kind: "timesheet", body }); el.notes.value = ""; resetCsi(el.csi_code, $("#tsCsi")); toast("Offline - hours saved on this device. They will sync automatically."); }
     else fail(err);
   }
 });
@@ -406,3 +420,191 @@ $("#saveSettings").addEventListener("click", () => {
   $$(".myName").forEach(i => (i.value = S.name)); setTimeout(refreshAll, 50);
 });
 window.addEventListener("DOMContentLoaded", refreshAll);
+
+
+/* ======================================================================================================
+   Phase 5: plain-English Auto-CSI (English / Spanish) + field Time Clock with optional GPS
+   ====================================================================================================== */
+function csiOptions(cur) {
+  return S.codes.filter(c => c.active || c.code === cur).map(c => '<option value="' + c.code + '"' + (c.code === cur ? " selected" : "") + ">" + esc(c.label) + "</option>").join("");
+}
+function csiOverrideSel(cur) {
+  return '<select class="csiOverride" data-cur="' + esc(cur) + '" aria-label="CSI division - change it here if the auto pick is wrong">' + csiOptions(cur) + "</select>";
+}
+function autoTag(conf) {
+  return conf ? ' <span class="tag autocsi ' + esc(conf) + '" title="The CSI division was assigned automatically from the description - please check it">auto-CSI ' + esc(conf) + "</span>" : "";
+}
+function approvePayload(btn, note) {
+  const body = { status: btn.dataset.st, reviewed_by: S.name || "Office", note };
+  const item = btn.closest(".item"), sel = item && item.querySelector(".csiOverride");
+  if (sel && sel.value && sel.value !== sel.dataset.cur) body.csi_code = sel.value;      /* office changed the CSI division */
+  return body;
+}
+function resetCsi(sel, badge) {
+  if (sel) { sel.value = ""; delete sel.dataset.manual; sel.classList.remove("autofilled"); }
+  if (badge) badge.innerHTML = "";
+}
+/* Live "Auto-CSI: 06 Wood..." pill. Uses the instant rules endpoint (no AI) while typing; the server runs the optional AI fallback on submit. */
+function bindAutoCsi(inputs, sel, badge) {
+  let timer = null, seq = 0;
+  const run = async () => {
+    const text = inputs.map(i => i.value.trim()).join(" ").trim();
+    if (!text) { badge.innerHTML = ""; return; }
+    const mine = ++seq;
+    try {
+      const r = await api("/v1/csi/classify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, use_ai: false }) });
+      if (mine !== seq) return;
+      badge.innerHTML = "Auto-CSI: <b>" + esc(r.csi_division) + " " + esc(r.division_name) + "</b>" +
+        (r.confidence === "low" ? " <small>(best guess &mdash; the office will check)</small>" : "");
+      badge.classList.remove("conf-high", "conf-medium", "conf-low"); badge.classList.add("conf-" + r.confidence);
+      if (sel && !sel.dataset.manual) { sel.value = r.csi_division; sel.classList.add("autofilled"); }
+    } catch (e) { if (mine === seq) badge.innerHTML = e.offline ? "Auto-CSI will be assigned when this syncs" : ""; }
+  };
+  inputs.forEach(i => i.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 350); }));
+  if (sel) sel.addEventListener("change", () => { sel.dataset.manual = sel.value ? "1" : ""; sel.classList.remove("autofilled"); if (!sel.value) run(); });
+  return run;
+}
+bindAutoCsi([$("#receiptForm").elements.description], $("#receiptForm").elements.csi_code, $("#rcCsi"));
+bindAutoCsi([$("#tsForm").elements.notes], $("#tsForm").elements.csi_code, $("#tsCsi"));
+bindAutoCsi([$("#clockWhat")], null, $("#clockCsi"));
+
+/* ---------- Time clock ---------- */
+const TC = { cur: null, timer: null, busy: false };
+function clockCrewId() {
+  const sel = $("#clockCrew");
+  if (can("timesheets.submit_any") && sel && sel.value) return String(sel.value);
+  return S.me && S.me.employee ? String(S.me.employee.id) : "";
+}
+function initClockCrew() {
+  const sel = $("#clockCrew");
+  if (!sel || !can("timesheets.submit_any")) return;
+  const keep = sel.value || (S.me && S.me.employee ? String(S.me.employee.id) : "");
+  sel.innerHTML = S.emps.map(e => '<option value="' + e.id + '">' + esc(e.name) + " (" + e.role + ")</option>").join("");
+  if (keep && S.emps.some(e => String(e.id) === keep)) sel.value = keep;
+}
+$("#clockCrew").addEventListener("change", () => renderClock());
+const GPS_KEY = "co.clock.gps";
+$("#clockGps").checked = localStorage.getItem(GPS_KEY) !== "0";
+$("#clockGps").addEventListener("change", e => localStorage.setItem(GPS_KEY, e.target.checked ? "1" : "0"));
+if (!navigator.geolocation) { $("#clockGps").checked = false; $("#clockGps").disabled = true; $("#clockGpsNote").textContent = "GPS is not available on this device."; }
+
+/* One-shot position, 6 s timeout. Resolves null (never rejects) so clocking in/out always works without GPS. */
+function getGps() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve(null);
+    let done = false;
+    const finish = v => { if (!done) { done = true; clearTimeout(guard); resolve(v); } };
+    const guard = setTimeout(() => finish(null), 7000);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        pos => finish({ lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6), accuracy_m: Math.round(pos.coords.accuracy || 0) }),
+        () => finish(null), { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 });
+    } catch (_) { finish(null); }
+  });
+}
+const pad2 = n => String(n).padStart(2, "0");
+function hms(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return pad2(Math.floor(s / 3600)) + ":" + pad2(Math.floor(s / 60) % 60) + ":" + pad2(s % 60); }
+function tickClock() { if (TC.cur) $("#clockTimer").textContent = hms(Date.now() - Date.parse(TC.cur.p.clock_in_at)); }
+
+/* Which punch is open for this crew member? Server punch first, then replay anything saved offline (in id order). */
+async function currentPunch() {
+  const crew = clockCrewId();
+  let server = null;
+  try {
+    const r = await api("/v1/timeclock/active" + (can("timesheets.submit_any") && crew ? "?crew_member_id=" + crew : ""));
+    server = r.active_punch;
+  } catch (e) { if (!e.offline && e.message !== "401") throw e; }
+  let cur = server ? { src: "server", p: server } : null, pending = 0;
+  let q = [];
+  try { q = await queueAll(); } catch (_) {}
+  for (const it of q) {
+    if (!String(it.kind).startsWith("punch_") || String(it.crew || "") !== crew) continue;
+    pending++;
+    if (it.kind === "punch_in") cur = { src: "local", p: { id: null, job_id: it.body.job_id, work_description: it.body.work_description, clock_in_at: it.body.clock_in_at,
+      csi_division: null, gps_in: it.body.lat != null ? { accuracy_m: it.body.accuracy_m } : null } };
+    else cur = null;
+  }
+  return { cur, pending };
+}
+async function renderClock() {
+  if (!S.me || !can("timeclock.use")) return;
+  let st;
+  try { st = await currentPunch(); } catch (e) { return fail(e); }
+  TC.cur = st.cur;
+  clearInterval(TC.timer); TC.timer = null;
+  const on = !!st.cur;
+  $("#clockOut").hidden = on; $("#clockIn").hidden = !on;
+  const tag = $("#clockState");
+  tag.className = "tag " + (on ? "ok" : "pending"); tag.textContent = on ? "ON THE CLOCK" : "Off the clock";
+  $("#clockQueued").hidden = !st.pending;
+  $("#clockQueued").textContent = st.pending ? "Saved on this device (" + st.pending + ") - will sync automatically when you have signal." : "";
+  if (!on) return;
+  const p = st.cur.p, job = S.jobs.find(j => j.id === p.job_id);
+  const csi = p.csi_division ? p.csi_division + " " + (S.codes.find(c => c.code === p.csi_division) || {}).title : "assigned when synced";
+  const gps = p.gps_in ? '<span class="gpsbadge on">&#128205; GPS captured' + (p.gps_in.accuracy_m != null ? " (&plusmn;" + p.gps_in.accuracy_m + " m)" : "") + "</span>" : '<span class="gpsbadge">No GPS</span>';
+  $("#clockMeta").innerHTML = "<div><b>" + esc(job ? job.job_number + " - " + job.name : "Job #" + p.job_id) + "</b></div><div>" + esc(p.work_description || "") + "</div>" +
+    '<div class="csipill">Auto-CSI: <b>' + esc(csi) + "</b></div><div>" + gps + (st.cur.src === "local" ? ' <span class="gpsbadge">saved offline</span>' : "") + "</div>";
+  tickClock(); TC.timer = setInterval(tickClock, 1000);
+}
+window.addEventListener("co:queue-changed", () => renderClock());
+
+async function doClockIn() {
+  if (TC.busy) return;
+  const job = $("#clockJob").value, what = $("#clockWhat").value.trim(), crew = clockCrewId();
+  if (!job) return toast("Pick a job first", true);
+  if (!what) { $("#clockWhat").focus(); return toast("Tell us what you're working on / Diga en qu\u00e9 trabaja", true); }
+  const tapped = new Date().toISOString(), btn = $("#clockInBtn");
+  TC.busy = true; btn.disabled = true;
+  try {
+    let gps = null;
+    if ($("#clockGps").checked) {
+      $("#clockGpsNote").textContent = "Getting your location\u2026";
+      gps = await getGps();
+      $("#clockGpsNote").textContent = gps ? "" : "No GPS fix - clocking in without location.";
+    }
+    const body = Object.assign({ job_id: +job, work_description: what }, gps || {}, can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {});
+    try {
+      if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
+      await api("/v1/timeclock/clock-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      toast("Clocked in" + (gps ? " with GPS" : ""));
+    } catch (err) {
+      if (!err.offline) throw err;
+      body.clock_in_at = tapped;                      /* exact time the button was tapped */
+      await queueAdd({ kind: "punch_in", body: body, crew: crew });
+      toast("Offline - clock-in saved with the exact time. It syncs automatically.");
+    }
+    $("#clockWhat").value = ""; $("#clockCsi").innerHTML = "";
+  } catch (e) { fail(e); }
+  finally { TC.busy = false; btn.disabled = false; await renderClock(); }
+}
+async function doClockOut() {
+  if (TC.busy || !TC.cur) return;
+  const tapped = new Date().toISOString(), btn = $("#clockOutBtn"), crew = clockCrewId();
+  TC.busy = true; btn.disabled = true;
+  try {
+    let gps = null;
+    if ($("#clockGps").checked) gps = await getGps();
+    const body = Object.assign({ break_minutes: Math.max(0, parseInt($("#clockBreak").value, 10) || 0) }, gps || {},
+      can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {});
+    const serverId = TC.cur.src === "server" ? TC.cur.p.id : null;
+    try {
+      if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
+      if (serverId) body.punch_id = serverId;
+      const r = await api("/v1/timeclock/clock-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const t = r.timesheet;
+      toast("Clocked out - " + (t.regular_hours + t.overtime_hours) + " hrs sent for approval");
+    } catch (err) {
+      if (!err.offline) throw err;
+      delete body.punch_id;
+      body.clock_out_at = tapped;
+      await queueAdd({ kind: "punch_out", body: body, crew: crew });
+      toast("Offline - clock-out saved with the exact time. It syncs automatically.");
+    }
+    $("#clockBreak").value = "0";
+    await Promise.all([renderQueues(), renderCosting()]);
+  } catch (e) { fail(e); }
+  finally { TC.busy = false; btn.disabled = false; await renderClock(); }
+}
+$("#clockInBtn").addEventListener("click", doClockIn);
+$("#clockOutBtn").addEventListener("click", doClockOut);
+$("#clockWhat").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doClockIn(); } });

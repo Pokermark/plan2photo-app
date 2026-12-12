@@ -24,7 +24,8 @@ const queueAll = () => oqRun("readonly", st => st.getAll());
 const queueDel = id => oqRun("readwrite", st => st.delete(id));
 const queuePut = item => oqRun("readwrite", st => st.put(item));
 
-/* kind: "receipt" -> {fields:{...}, file: Blob|null, fileName}; "timesheet" -> {body:{...}} */
+/* kind: "receipt" -> {fields:{...}, file: Blob|null, fileName}; "timesheet" -> {body:{...}};
+   "punch_in" / "punch_out" (time clock) -> {body:{...incl. exact device clock_in_at / clock_out_at + GPS}, crew} */
 async function queueAdd(item) {
   item.queued_at = new Date().toISOString();
   item.company_id = S.companyId || null;
@@ -45,6 +46,10 @@ async function sendQueued(item) {
   if (item.company_id) h["X-Company-Id"] = item.company_id;
   if (S.key) h["X-API-Key"] = S.key;
   if (S.name) h["X-Actor"] = S.name;
+  if (item.kind === "punch_in" || item.kind === "punch_out") {
+    return fetch(item.kind === "punch_in" ? "/v1/timeclock/clock-in" : "/v1/timeclock/clock-out", { method: "POST",
+      headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(item.body), credentials: "same-origin" });
+  }
   if (item.kind === "receipt") {
     const fd = new FormData();
     Object.entries(item.fields).forEach(([k, v]) => fd.append(k, v));
@@ -81,13 +86,20 @@ async function syncQueue(manual = false) {
 async function updateSyncBar() {
   let items = [];
   try { items = await queueAll(); } catch (_) {}
+  window.dispatchEvent(new Event("co:queue-changed"));
   const bar = $("#syncBar");
   if (!bar) return;
   bar.hidden = !items.length;
   $("#syncN").textContent = items.length;
   const bad = items.filter(i => i.error);
-  $("#syncErr").innerHTML = bad.map(i => `<div>&#9888; ${i.kind === "receipt" ? esc(i.fields.vendor) + " " + esc(i.fields.amount) : "Hours " + esc(i.body.work_date)}: ${esc(i.error)}
+  $("#syncErr").innerHTML = bad.map(i => `<div>&#9888; ${i.kind === "receipt" ? esc(i.fields.vendor) + " " + esc(i.fields.amount) : queueLabel(i)}: ${esc(i.error)}
     <button class="ghost sm" data-oq-del="${i.id}">Discard</button></div>`).join("");
+}
+
+function queueLabel(i) {
+  if (i.kind === "punch_in") return "Clock-in " + esc(String(i.body.clock_in_at || "").slice(0, 16).replace("T", " ")) + " UTC";
+  if (i.kind === "punch_out") return "Clock-out " + esc(String(i.body.clock_out_at || "").slice(0, 16).replace("T", " ")) + " UTC";
+  return "Hours " + esc(i.body.work_date);
 }
 
 function setNet() {

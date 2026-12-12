@@ -136,11 +136,11 @@ def test_providers_with_api_key_service(seeded, monkeypatch):
 EXPECTED = {
     "owner": {"list_jobs", "get_job_costing", "list_csi_and_crew", "list_pending_approvals", "calculate_ms_tax", "log_receipt",
               "log_timesheet", "list_change_orders", "create_change_order", "list_subcontracts", "create_subcontract",
-              "log_sub_draw", "approve_receipt", "approve_timesheet", "approve_change_order", "update_sub_draw_status"},
+              "log_sub_draw", "approve_receipt", "approve_timesheet", "approve_change_order", "update_sub_draw_status", "list_active_time_punches"},
     "bookkeeper": {"list_jobs", "get_job_costing", "list_pending_approvals", "calculate_ms_tax", "list_change_orders",
-                   "list_subcontracts", "approve_receipt", "update_sub_draw_status"},
+                   "list_subcontracts", "approve_receipt", "update_sub_draw_status", "list_active_time_punches"},
     "superintendent": {"list_jobs", "get_job_costing", "list_csi_and_crew", "log_receipt", "log_timesheet", "list_subcontracts",
-                       "log_sub_draw"},
+                       "log_sub_draw", "list_active_time_punches"},
     "field": {"list_jobs", "list_csi_divisions", "list_my_receipts", "list_my_timesheets", "log_receipt", "log_timesheet"},
 }
 EXPECTED["pm"] = EXPECTED["owner"]
@@ -464,7 +464,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v4.0.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v5.0.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "navigator.onLine"):
         assert needle in js

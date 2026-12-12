@@ -191,6 +191,21 @@ Add one or all, let Railway redeploy, and the dropdown shows **(Ready)**. With n
 
 Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/chat` (`{provider, messages, job_id?}`), `POST /v1/ai/confirm` (`{action_id, approve}`). Up to 6 tool rounds per question; 60 questions per person per hour (`CONTRACTOR_OPS_AI_MAX_PER_HOUR`). Calls use only Python's standard library (no new dependency). Chat text goes to the provider you pick. Chat history is kept only in the open browser tab.
 
+## Time clock + plain-English auto-CSI (Phase 5)
+
+- **Auto-CSI** (`POST /v1/csi/classify`, any signed-in role): type what you are doing in English, Spanish or Spanglish
+  ("framing interior walls", "enmarcando paredes", "colando la losa") and the app picks the CSI MasterFormat division.
+  Rules run first (instant, offline-capable, accents ignored). Only when the rules are unsure and an AI key is set
+  (`XAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) is the provider asked (8 s timeout; any error falls back to the rules).
+  `csi_code` is now optional on `POST /v1/receipts` and `POST /v1/timesheets`; owner/PM/bookkeeper can override it
+  when approving (`csi_code` in the status payload, recorded in the audit log).
+- **Time clock** (`/v1/timeclock/active|clock-in|clock-out|punches`): crew tap Clock In / Clock Out on their phone, optional GPS
+  (6 s timeout, works without it). Clock-out creates a pending timesheet (burdened rate snapshot taken then; hours = elapsed minus break).
+  Field users only ever see their own punches and never any pay data. Offline taps are stored with the exact device time and sync on reconnect.
+  Office roles see GPS pins (Google Maps links) next to clocked-in timesheets in the approval queue.
+- Ask AI: `list_active_time_punches` ("Who is clocked in right now?") for owner / PM / superintendent / bookkeeper (no GPS sent to the AI provider).
+- Overtime is not auto-split by the clock: all clocked hours land as regular hours; the office adjusts overtime when approving payroll.
+
 ## Tests
 ```bash
 .venv/bin/python -m pytest

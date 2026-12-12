@@ -70,7 +70,7 @@
         <div id="scanStatus" class="scan" role="status"></div>
         <div class="grid2">
           <label>Job<select name="job_id" class="jobPick" required></select></label>
-          <label>CSI Division<select name="csi_code" class="csiPick" required></select></label>
+          <label class="csiManual">CSI Division <small class="fine">(auto from description - change if wrong)</small><select name="csi_code" class="csiPickAuto"></select></label>
           <label>Vendor<input name="vendor" required placeholder="e.g. Lumber yard"></label>
           <label>Amount ($)<input name="amount" required inputmode="decimal" placeholder="0.00"></label>
           <label>Receipt date<input name="receipt_date" type="date" required></label>
@@ -79,8 +79,9 @@
             <option value="cash">Cash</option><option value="check">Check</option>
             <option value="personal_reimbursable">Personal (reimburse me)</option><option value="other">Other</option></select></label>
           <label>Submitted by<input name="submitted_by" required class="myName"></label>
-          <label>Description<input name="description" placeholder="What was bought / for what"></label>
+          <label>Description<input name="description" placeholder="What was bought / for what (English or Español)" autocomplete="off"></label>
         </div>
+        <div id="rcCsi" class="csipill fieldonly" aria-live="polite"></div>
         <button class="primary big" type="submit">Submit Receipt</button>
       </form>
     </div>
@@ -92,18 +93,38 @@
   </section>
 
   <section id="tab-timesheets" class="tab">
+    <div class="panel clockcard" id="clockPanel" data-perm="timeclock.use">
+      <div class="panel-h"><h2>&#9201; Time Clock</h2><span id="clockState" class="tag pending">Off the clock</span></div>
+      <div id="clockOut">
+        <label id="clockCrewWrap" data-perm="timesheets.submit_any">Crew member<select id="clockCrew"></select></label>
+        <label>Job<select id="clockJob" class="jobPick"></select></label>
+        <label>What are you working on?<input id="clockWhat" maxlength="300" autocomplete="off" enterkeyhint="go" placeholder="e.g. framing interior walls / enmarcando paredes"></label>
+        <div id="clockCsi" class="csipill" aria-live="polite"></div>
+        <label class="inline gpsrow"><input type="checkbox" id="clockGps" checked> Include GPS location</label>
+        <div id="clockGpsNote" class="fine"></div>
+        <button class="clockbtn in" id="clockInBtn" type="button">Clock In</button>
+      </div>
+      <div id="clockIn" hidden>
+        <div class="clocktimer" id="clockTimer" role="timer">00:00:00</div>
+        <div class="clockmeta" id="clockMeta"></div>
+        <label>Break (minutes)<input id="clockBreak" type="number" min="0" max="720" step="5" value="0" inputmode="numeric"></label>
+        <button class="clockbtn out" id="clockOutBtn" type="button">Clock Out &amp; Submit Hours</button>
+      </div>
+      <div id="clockQueued" class="fine" hidden></div>
+    </div>
     <div class="panel" data-perm="timesheets.submit">
       <h2>Crew Timesheet</h2>
       <form id="tsForm" class="form">
         <div class="grid2">
           <label>Crew member<select name="employee_id" id="empPick" required></select></label>
           <label>Job<select name="job_id" class="jobPick" required></select></label>
-          <label>CSI Division<select name="csi_code" class="csiPick" required></select></label>
+          <label class="csiManual">CSI Division <small class="fine">(auto from notes - change if wrong)</small><select name="csi_code" class="csiPickAuto"></select></label>
           <label>Work date<input name="work_date" type="date" required></label>
           <label>Regular hrs<input name="regular_hours" type="number" step="0.25" min="0" max="24" value="8" inputmode="decimal"></label>
           <label>OT hrs<input name="overtime_hours" type="number" step="0.25" min="0" max="24" value="0" inputmode="decimal"></label>
-          <label class="span2">Notes<input name="notes" placeholder="Work performed"></label>
+          <label class="span2">What did you work on?<input name="notes" placeholder="e.g. hanging sheetrock / colgando tablaroca" autocomplete="off"></label>
         </div>
+        <div id="tsCsi" class="csipill fieldonly" aria-live="polite"></div>
         <div class="calc" id="tsCalc"></div>
         <button class="primary big" type="submit">Log Hours</button>
       </form>

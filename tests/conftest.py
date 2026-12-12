@@ -7,6 +7,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
+@pytest.fixture(autouse=True)
+def _no_real_ai_keys(monkeypatch):
+    """Tests are deterministic and offline: a real XAI/ANTHROPIC/OPENAI key in the shell must never be used."""
+    for k in ("XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CONTRACTOR_OPS_DATA_DIR", str(tmp_path))

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..database import uploads_dir
-from .csi import CSI_DIVISIONS, CSI_TITLES, normalize_csi_code
+from .csi import CSI_DIVISIONS, CSI_TITLES, classify_text, normalize_csi_code
 from .tax import calculate_ms_contractors_tax, money
 
 
@@ -183,6 +183,25 @@ def require_cost_code(session: Session, company_id: int, raw: Any) -> str:
     if cc is None or not cc.active:
         raise ValidationError(f"CSI division {code} is not active for this company")
     return code
+
+
+def auto_classify(session: Session, company_id: int, text: str, vendor: str = "") -> tuple[str, str]:
+    """Plain-English text (+ optional vendor) -> (active CSI division code, confidence 'high'|'medium'|'low')."""
+    text = (text or "").strip()
+    res = classify_text(f"{text} {vendor or ''}".strip(), use_ai=False)
+    if res["confidence"] == "low" and vendor:
+        from .ocr import VENDOR_HINTS                       # a known supplier name is a good hint (e.g. Sherwin-Williams)
+        import re as _re
+        for pat, code in VENDOR_HINTS:
+            if _re.search(pat, vendor, _re.I):
+                res = {"csi_division": code, "confidence": "medium"}
+                break
+    if res["confidence"] == "low" and (text or vendor):
+        res = classify_text(f"{text} {vendor or ''}".strip(), use_ai=True, budget_key=f"company:{company_id}")
+    try:
+        return require_cost_code(session, company_id, res["csi_division"]), res["confidence"]
+    except ValidationError:                                   # that division is switched off for this company
+        return require_cost_code(session, company_id, "01"), "low"
 
 
 # ----------------------------------------------------------------------------- employees
@@ -495,7 +514,8 @@ def serialize_receipt(r: m.Receipt) -> dict:
     return {
         "id": r.id, "company_id": r.company_id, "job_id": r.job_id,
         "job_name": r.job.name if r.job else None, "job_number": r.job.job_number if r.job else None,
-        "csi_code": r.csi_code, "csi_title": CSI_TITLES.get(r.csi_code, ""), "submitted_by": r.submitted_by,
+        "csi_code": r.csi_code, "csi_title": CSI_TITLES.get(r.csi_code, ""), "csi_auto_confidence": r.csi_auto_confidence,
+        "submitted_by": r.submitted_by,
         "submitted_by_user_id": r.submitted_by_user_id,
         "vendor": r.vendor, "receipt_date": r.receipt_date.isoformat(), "amount": num(r.amount),
         "payment_method": r.payment_method, "description": r.description, "has_file": bool(r.file_path),
@@ -541,15 +561,19 @@ def _save_upload(company_id: int, data: bytes, filename: Optional[str], content_
     return rel.as_posix()
 
 
-def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: Any, vendor: str, amount: Any,
+def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: Any = None, vendor: str, amount: Any,
                    receipt_date: Any, submitted_by: str, payment_method: str = "company_card",
                    description: str = "", file_bytes: Optional[bytes] = None, file_name: Optional[str] = None,
                    content_type: Optional[str] = None, actor: Optional[str] = None, channel: str = "api",
                    status: str = "pending", submitted_by_user_id: Optional[int] = None) -> m.Receipt:
     job = get_job(session, company_id, job_id)
-    code = require_cost_code(session, company_id, csi_code)
     if not (vendor or "").strip():
         raise ValidationError("vendor is required")
+    auto_conf = None
+    if csi_code is None or str(csi_code).strip() == "":
+        code, auto_conf = auto_classify(session, company_id, description or "", vendor)
+    else:
+        code = require_cost_code(session, company_id, csi_code)
     amt = money(to_decimal(amount, "amount"))
     if amt == 0:
         raise ValidationError("amount cannot be zero (use a negative amount for returns/credits)")
@@ -562,11 +586,12 @@ def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: 
     r = m.Receipt(company_id=company_id, job_id=job.id, csi_code=code, submitted_by=(submitted_by or "").strip()[:120],
                   vendor=vendor.strip()[:200], receipt_date=to_date(receipt_date, "receipt_date"), amount=amt,
                   payment_method=pm, description=description or "", file_path=rel, status=status,
-                  submitted_by_user_id=submitted_by_user_id)
+                  submitted_by_user_id=submitted_by_user_id, csi_auto_confidence=auto_conf)
     session.add(r)
     session.flush()
     audit(session, company_id, "receipt.create", "receipt", r.id, actor or submitted_by, channel,
-          {"job_id": job.id, "csi_code": code, "vendor": r.vendor, "amount": str(amt), "has_file": bool(rel)})
+          {"job_id": job.id, "csi_code": code, "vendor": r.vendor, "amount": str(amt), "has_file": bool(rel),
+           **({"csi_auto": auto_conf} if auto_conf else {})})
     return r
 
 
@@ -581,15 +606,33 @@ def _review(obj, status: str, reviewed_by: Optional[str], note: Optional[str]) -
     obj.review_note = note or None
 
 
+def _apply_csi_override(session: Session, company_id: int, obj, entity: str, csi_code: Any, who: str,
+                        channel: str) -> Optional[dict]:
+    """Reviewer picked a different CSI division: change it and leave a separate audit row. Returns {from,to} or None."""
+    if csi_code is None or str(csi_code).strip() == "":
+        return None
+    new = require_cost_code(session, company_id, csi_code)
+    if new == obj.csi_code:
+        return None
+    change = {"from": obj.csi_code, "to": new}
+    obj.csi_code = new
+    obj.csi_auto_confidence = None                          # a person has now chosen it
+    session.flush()
+    audit(session, company_id, f"{entity}.csi_override", entity if entity != "timesheet" else "timesheet_entry", obj.id,
+          who, channel, change)
+    return change
+
+
 def set_receipt_status(session: Session, company_id: int, receipt_id: int, status: str,
                        reviewed_by: Optional[str] = None, note: Optional[str] = None,
-                       channel: str = "api") -> m.Receipt:
+                       channel: str = "api", csi_code: Any = None) -> m.Receipt:
     r = get_receipt(session, company_id, receipt_id)
     old = r.status
     _review(r, status, reviewed_by, note)
+    change = _apply_csi_override(session, company_id, r, "receipt", csi_code, reviewed_by or "Office", channel)
     session.flush()
     audit(session, company_id, f"receipt.{status}", "receipt", r.id, reviewed_by or "Office", channel,
-          {"from": old, "to": status, "note": note})
+          {"from": old, "to": status, "note": note, **({"csi_override": change} if change else {})})
     return r
 
 
@@ -612,17 +655,19 @@ def labor_cost(regular_hours: Decimal, overtime_hours: Decimal, rate: Decimal, o
     return money(regular_hours * rate + overtime_hours * rate * ot_multiplier)
 
 
-def serialize_timesheet(t: m.TimesheetEntry) -> dict:
+def serialize_timesheet(t: m.TimesheetEntry, punch: Optional[dict] = None) -> dict:
     return {
         "id": t.id, "company_id": t.company_id, "job_id": t.job_id,
         "job_name": t.job.name if t.job else None, "job_number": t.job.job_number if t.job else None,
-        "csi_code": t.csi_code, "csi_title": CSI_TITLES.get(t.csi_code, ""), "employee_id": t.employee_id,
+        "csi_code": t.csi_code, "csi_title": CSI_TITLES.get(t.csi_code, ""), "csi_auto_confidence": t.csi_auto_confidence,
+        "employee_id": t.employee_id,
         "employee_name": t.employee.name if t.employee else None, "work_date": t.work_date.isoformat(),
         "regular_hours": float(t.regular_hours), "overtime_hours": float(t.overtime_hours),
         "hourly_rate_snapshot": num(t.hourly_rate_snapshot),
         "overtime_multiplier_snapshot": float(t.overtime_multiplier_snapshot), "labor_cost": num(t.labor_cost),
         "notes": t.notes, "status": t.status, "approved_by": t.approved_by, "reviewed_by": t.reviewed_by,
         "reviewed_at": _iso(t.reviewed_at), "review_note": t.review_note, "created_at": _iso(t.created_at),
+        "punch": punch,                       # time-clock details incl. GPS when the hours came from a punch, else None
     }
 
 
@@ -633,12 +678,17 @@ def get_timesheet(session: Session, company_id: int, entry_id: int) -> m.Timeshe
     return t
 
 
-def create_timesheet(session: Session, company_id: int, *, job_id: int, csi_code: Any, employee_id: int,
+def create_timesheet(session: Session, company_id: int, *, job_id: int, csi_code: Any = None, employee_id: int,
                      work_date: Any, regular_hours: Any = 0, overtime_hours: Any = 0, notes: str = "",
                      actor: Optional[str] = None, channel: str = "api", status: str = "pending",
-                     created_by_user_id: Optional[int] = None) -> m.TimesheetEntry:
+                     created_by_user_id: Optional[int] = None, csi_auto: Optional[str] = None) -> m.TimesheetEntry:
     job = get_job(session, company_id, job_id)
-    code = require_cost_code(session, company_id, csi_code)
+    if csi_code is None or str(csi_code).strip() == "":
+        if not (notes or "").strip():
+            raise ValidationError("Pick a CSI division or describe the work in the notes so it can be classified")
+        code, csi_auto = auto_classify(session, company_id, notes)
+    else:
+        code = require_cost_code(session, company_id, csi_code)
     emp = get_employee(session, company_id, employee_id)
     if not emp.active:
         raise ValidationError(f"Employee {emp.name} is inactive")
@@ -658,23 +708,28 @@ def create_timesheet(session: Session, company_id: int, *, job_id: int, csi_code
                          work_date=to_date(work_date, "work_date"), regular_hours=reg, overtime_hours=ot,
                          hourly_rate_snapshot=rate, overtime_multiplier_snapshot=mult,
                          labor_cost=labor_cost(reg, ot, rate, mult), notes=notes or "", status=status,
-                         created_by_user_id=created_by_user_id)
+                         created_by_user_id=created_by_user_id, csi_auto_confidence=csi_auto)
     session.add(t)
     session.flush()
     audit(session, company_id, "timesheet.create", "timesheet_entry", t.id, actor or emp.name, channel,
-          {"job_id": job.id, "employee": emp.name, "reg": str(reg), "ot": str(ot), "labor_cost": str(t.labor_cost)})
+          {"job_id": job.id, "employee": emp.name, "reg": str(reg), "ot": str(ot), "labor_cost": str(t.labor_cost),
+           "csi_code": code, **({"csi_auto": csi_auto} if csi_auto else {})})
     return t
 
 
 def set_timesheet_status(session: Session, company_id: int, entry_id: int, status: str,
                          reviewed_by: Optional[str] = None, note: Optional[str] = None,
-                         channel: str = "api") -> m.TimesheetEntry:
+                         channel: str = "api", csi_code: Any = None) -> m.TimesheetEntry:
     t = get_timesheet(session, company_id, entry_id)
     old = t.status
     _review(t, status, reviewed_by, note)
+    change = _apply_csi_override(session, company_id, t, "timesheet", csi_code, reviewed_by or "Office", channel)
+    if change:                                              # keep the punch the hours came from in step
+        for punch in session.scalars(select(m.TimePunch).where(m.TimePunch.timesheet_id == t.id)):
+            punch.csi_division, punch.csi_confidence = t.csi_code, "manual"
     session.flush()
     audit(session, company_id, f"timesheet.{status}", "timesheet_entry", t.id, reviewed_by or "Office", channel,
-          {"from": old, "to": status, "note": note})
+          {"from": old, "to": status, "note": note, **({"csi_override": change} if change else {})})
     return t
 
 
@@ -688,7 +743,13 @@ def list_timesheets(session: Session, company_id: int, job_id: Optional[int] = N
     if employee_id is not None:
         q = q.where(m.TimesheetEntry.employee_id == employee_id)
     q = q.order_by(m.TimesheetEntry.work_date.desc(), m.TimesheetEntry.id.desc()).limit(min(limit, 2000))
-    return [serialize_timesheet(t) for t in session.scalars(q)]
+    rows = list(session.scalars(q))
+    punches: dict[int, dict] = {}
+    if rows:
+        from .timeclock import punch_brief
+        for pu in session.scalars(select(m.TimePunch).where(m.TimePunch.timesheet_id.in_([t.id for t in rows]))):
+            punches[pu.timesheet_id] = punch_brief(pu)
+    return [serialize_timesheet(t, punches.get(t.id)) for t in rows]
 
 
 def pending_approvals(session: Session, company_id: int, job_id: Optional[int] = None) -> dict:

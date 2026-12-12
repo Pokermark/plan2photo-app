@@ -184,3 +184,28 @@ button.aichip:hover:not(:disabled){border-color:var(--accent);color:var(--accent
   button.askai{padding:6px 11px;min-height:38px}button.askai b{font-size:13px}}
 @media (max-width:520px){button.askai .full{display:none}button.askai .short{display:inline}button.askai{padding:6px 10px;gap:4px}.ai-chips{max-height:none}}
 @media (prefers-reduced-motion:reduce){.ai-drawer,.ai-backdrop{transition:none}.aidots i{animation:none}}
+
+
+/* ---------- Phase 5: time clock + plain-English Auto-CSI ---------- */
+.clockcard{border:2px solid var(--accent);background:linear-gradient(180deg,#1d1710,var(--panel))}
+.clockcard h2{font-size:20px}
+.clockbtn{display:block;width:100%;min-height:68px;border:none;border-radius:14px;font-size:22px;font-weight:800;letter-spacing:.02em;margin-top:10px;touch-action:manipulation}
+.clockbtn.in{background:var(--ok);color:#04210e}.clockbtn.out{background:var(--bad);color:#fff}
+.clockbtn:disabled{opacity:.55;cursor:wait}
+.clockbtn:active{transform:scale(.99)}
+.clocktimer{font:800 52px/1.1 ui-monospace,Menlo,Consolas,monospace;text-align:center;color:var(--accent2);margin:6px 0 10px;letter-spacing:.04em}
+.clockmeta{display:grid;gap:6px;background:var(--panel2);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:15px}
+.csipill{display:block;font-size:13px;color:var(--accent2);background:#2a1c0d;border:1px solid #5a3a14;border-radius:99px;padding:4px 12px;margin:0 0 10px;width:fit-content;max-width:100%}
+.csipill:empty{display:none}
+.csipill.conf-low{color:#fde68a;border-color:#7a6513;background:#2e2808}.csipill small{color:var(--muted)}
+.clockmeta .csipill{margin:0}
+.gpsbadge{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;border:1px solid var(--line);color:var(--muted)}
+.gpsbadge.on{color:#86efac;border-color:#166534;background:#052e16}
+.gpsrow{margin:4px 0}
+.tag.autocsi{background:#2e2808;color:#fde68a}.tag.autocsi.high{background:#14361f;color:#86efac}
+.queue .acts select.csiOverride{flex:2;min-height:44px;padding:6px 10px;font-size:14px}
+.queue a.pin{white-space:nowrap}
+body[data-role=field] .csiManual{display:none}
+.csipill.fieldonly{display:none}body[data-role=field] .csipill.fieldonly{display:block}
+body[data-role=field] .csipill.fieldonly:empty{display:none}
+@media (min-width:760px){#tab-timesheets .clockcard{grid-column:1/-1}}

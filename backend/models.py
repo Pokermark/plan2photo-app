@@ -6,8 +6,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Numeric, String, Text,
-                        UniqueConstraint)
+from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Numeric, String, Text,
+                        UniqueConstraint, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -119,6 +119,7 @@ class Receipt(Base):
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    csi_auto_confidence: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)   # set when the division was auto-assigned
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
 
@@ -144,6 +145,7 @@ class TimesheetEntry(Base):
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True)
+    csi_auto_confidence: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)   # set when the division was auto-assigned
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
     employee: Mapped[Employee] = relationship()
@@ -285,3 +287,40 @@ class AiPendingAction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ============================================================================= Phase 5 (field time clock)
+PUNCH_STATUSES = ("active", "completed", "cancelled")
+
+
+class TimePunch(Base):
+    """One clock-in / clock-out for a crew member on a job, with optional GPS. Clock-out creates a pending TimesheetEntry."""
+    __tablename__ = "time_punches"
+    __table_args__ = (
+        _check_in("time_punches", "status", PUNCH_STATUSES),
+        # a crew member can have only ONE active punch (enforced by the database on SQLite and PostgreSQL)
+        Index("uq_time_punches_one_active", "crew_member_id", unique=True,
+              sqlite_where=text("status = 'active'"), postgresql_where=text("status = 'active'")),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    crew_member_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)     # the Employee being clocked
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True)   # who tapped the button
+    work_description: Mapped[str] = mapped_column(String(300), default="")
+    csi_division: Mapped[str] = mapped_column(String(2))
+    csi_confidence: Mapped[str] = mapped_column(String(10), default="low")        # high | medium | low | manual
+    clock_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    clock_out_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    break_minutes: Mapped[int] = mapped_column(default=0)
+    clock_in_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_in_lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_in_accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_out_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_out_lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_out_accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="active", index=True)
+    timesheet_id: Mapped[Optional[int]] = mapped_column(ForeignKey("timesheet_entries.id"), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()
+    crew_member: Mapped[Employee] = relationship()

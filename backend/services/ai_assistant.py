@@ -100,11 +100,11 @@ ROLE_TOOLS: dict[str, tuple[str, ...]] = {
     "owner": ("list_jobs", "get_job_costing", "list_csi_and_crew", "list_pending_approvals", "calculate_ms_tax",
               "log_receipt", "log_timesheet", "list_change_orders", "create_change_order", "list_subcontracts",
               "create_subcontract", "log_sub_draw", "approve_receipt", "approve_timesheet", "approve_change_order",
-              "update_sub_draw_status"),
+              "update_sub_draw_status", "list_active_time_punches"),
     "bookkeeper": ("list_jobs", "get_job_costing", "list_pending_approvals", "calculate_ms_tax", "list_change_orders",
-                   "list_subcontracts", "approve_receipt", "update_sub_draw_status"),
+                   "list_subcontracts", "approve_receipt", "update_sub_draw_status", "list_active_time_punches"),
     "superintendent": ("list_jobs", "get_job_costing", "list_csi_and_crew", "log_receipt", "log_timesheet",
-                       "list_subcontracts", "log_sub_draw"),
+                       "list_subcontracts", "log_sub_draw", "list_active_time_punches"),
     "field": ("list_jobs", "list_csi_divisions", "list_my_receipts", "list_my_timesheets", "log_receipt",
               "log_timesheet"),
 }
@@ -140,19 +140,22 @@ TOOLS: dict[str, dict] = {
                          "params": _OBJ({"pre_tax_amount": _NUM("Pre-tax total"),
                                          "project_type": _STR("commercial or residential", enum=["commercial", "residential"])},
                                         ["pre_tax_amount", "project_type"])},
+    "list_active_time_punches": {"perms": ("timeclock.view_all",),
+                                 "desc": "Who is clocked in right now: crew member, job, what they are working on, since when. (No pay data, no GPS coordinates.)",
+                                 "params": _OBJ({"job_id": _INT("Optional job id")})},
     "log_receipt": {"perms": ("receipts.submit",),
-                    "desc": "Log a receipt (saved as pending for approval). Field users always log as themselves.",
-                    "params": _OBJ({"job_id": _INT("Job id"), "csi_code": _STR("CSI division 01-33"), "vendor": _STR("Vendor"),
+                    "desc": "Log a receipt (saved as pending for approval). Field users always log as themselves. csi_code is optional: leave it out and it is classified from the description/vendor.",
+                    "params": _OBJ({"job_id": _INT("Job id"), "csi_code": _STR("Optional CSI division 01-33 (auto if omitted)"), "vendor": _STR("Vendor"),
                                     "amount": _NUM("Receipt total"), "receipt_date": _STR("YYYY-MM-DD (default today)"),
                                     "payment_method": _STR("company_card, cash, check, vendor_account, personal_reimbursable, other"),
-                                    "description": _STR("What was bought")}, ["job_id", "csi_code", "vendor", "amount"])},
+                                    "description": _STR("What was bought")}, ["job_id", "vendor", "amount"])},
     "log_timesheet": {"perms": ("timesheets.submit",),
                       "desc": "Log hours (saved as pending). Field users always log their own hours.",
-                      "params": _OBJ({"job_id": _INT("Job id"), "csi_code": _STR("CSI division 01-33"),
+                      "params": _OBJ({"job_id": _INT("Job id"), "csi_code": _STR("Optional CSI division 01-33 (auto from notes if omitted)"),
                                       "work_date": _STR("YYYY-MM-DD (default today)"), "regular_hours": _NUM("Regular hours"),
                                       "overtime_hours": _NUM("Overtime hours"), "notes": _STR("Work performed"),
                                       "employee_id": _INT("Crew member id (ignored for roles that can only log their own)")},
-                                     ["job_id", "csi_code"])},
+                                     ["job_id"])},
     "list_my_receipts": {"perms": ("receipts.submit",), "desc": "Your own recent receipts.",
                          "params": _OBJ({"limit": _INT("Max rows (default 10)")})},
     "list_my_timesheets": {"perms": ("timesheets.submit",), "desc": "Your own recent hours (no pay rates).",
@@ -262,9 +265,27 @@ def _t_list_csi_divisions(db, p, a):
     return [{"code": c, "title": t} for c, t in CSI_DIVISIONS]
 
 
+def _no_gps(t: dict) -> dict:
+    """Timesheets sent to an AI provider keep 'came from the time clock' but never the GPS coordinates."""
+    if t.get("punch"):
+        t = {**t, "punch": {"time_clock": True, "has_gps": bool(t["punch"].get("gps_in") or t["punch"].get("gps_out")),
+                            "work_description": t["punch"].get("work_description")}}
+    return t
+
+
+def _t_list_active_time_punches(db, p, a):
+    from . import timeclock
+    rows = timeclock.list_punches(db, p, status="active", job_id=a.get("job_id"), limit=200)
+    now = datetime.now(timezone.utc)
+    return [{"punch_id": x["id"], "crew_member": x["crew_member_name"], "job_number": x["job_number"], "job_name": x["job_name"],
+             "working_on": x["work_description"], "csi_division": f'{x["csi_division"]} {x["csi_title"]}',
+             "clocked_in_at": x["clock_in_at"], "elapsed_minutes": x["elapsed_minutes"], "gps_captured": x["gps_in"] is not None}
+            for x in (timeclock.serialize_punch(r, now) for r in rows)]
+
+
 def _t_list_pending_approvals(db, p, a):
     out = ops.pending_approvals(db, p.company_id, a.get("job_id"))
-    out["timesheets"] = [_main().ts_view(p, t) for t in out["timesheets"]]
+    out["timesheets"] = [_no_gps(_main().ts_view(p, t)) for t in out["timesheets"]]
     draws = contracts.list_draws(db, p.company_id, job_id=a.get("job_id"), status="pending") if p.can("subs.view") else []
     cos = contracts.list_change_orders(db, p.company_id, a.get("job_id"), "submitted") if p.can("change_orders.view") else []
     out["draws"], out["change_orders"] = draws, cos
@@ -284,7 +305,7 @@ def _t_log_receipt(db, p, a):
     submitted_by = p.display_name or "AI"
     if p.can("receipts.view_all") and str(a.get("submitted_by") or "").strip():
         submitted_by = str(a["submitted_by"]).strip()
-    r = ops.create_receipt(db, p.company_id, job_id=int(a["job_id"]), csi_code=a["csi_code"], vendor=a["vendor"],
+    r = ops.create_receipt(db, p.company_id, job_id=int(a["job_id"]), csi_code=a.get("csi_code"), vendor=a["vendor"],
                            amount=a["amount"], receipt_date=a.get("receipt_date") or _today(), submitted_by=submitted_by,
                            payment_method=a.get("payment_method") or "company_card", description=a.get("description") or "",
                            actor=me, channel="ai", submitted_by_user_id=p.user_id)
@@ -298,7 +319,7 @@ def _t_log_timesheet(db, p, a):
         emp = p.employee_id                                  # forced to the signed-in user's own crew record
     if emp is None:
         raise ops.ValidationError("Your login is not linked to a crew member - ask the office")
-    t = ops.create_timesheet(db, p.company_id, job_id=int(a["job_id"]), csi_code=a["csi_code"], employee_id=int(emp),
+    t = ops.create_timesheet(db, p.company_id, job_id=int(a["job_id"]), csi_code=a.get("csi_code"), employee_id=int(emp),
                              work_date=a.get("work_date") or _today(), regular_hours=a.get("regular_hours", 0),
                              overtime_hours=a.get("overtime_hours", 0), notes=a.get("notes") or "",
                              actor=actor_name(p, a["_provider"]), channel="ai", created_by_user_id=p.user_id)
@@ -358,7 +379,7 @@ _DIRECT: dict[str, Callable] = {
     "list_jobs": _t_list_jobs, "get_job_costing": _t_get_job_costing, "list_csi_and_crew": _t_list_csi_and_crew,
     "list_csi_divisions": _t_list_csi_divisions, "list_pending_approvals": _t_list_pending_approvals,
     "calculate_ms_tax": _t_calculate_ms_tax, "log_receipt": _t_log_receipt, "log_timesheet": _t_log_timesheet,
-    "list_my_receipts": _t_list_my_receipts, "list_my_timesheets": _t_list_my_timesheets,
+    "list_active_time_punches": _t_list_active_time_punches, "list_my_receipts": _t_list_my_receipts, "list_my_timesheets": _t_list_my_timesheets,
     "list_change_orders": _t_list_change_orders, "create_change_order": _t_create_change_order,
     "list_subcontracts": _t_list_subcontracts, "create_subcontract": _t_create_subcontract, "log_sub_draw": _t_log_sub_draw,
 }
@@ -499,6 +520,7 @@ def system_prompt(db: Session, p: Principal, job_id: Optional[int]) -> str:
         "- Mississippi contractor's tax: multiply the pre-tax total by 1.0362694 on COMMERCIAL contracts over $10,000 only; "
         "residential or $10,000-and-under is $0 tax. Use calculate_ms_tax for any tax figure.\n"
         "- Flag any division above 85% of budget (warning) or over 100% (over budget).\n"
+        "- The time clock: people clock in/out in the app with what they are working on (English or Spanish); use list_active_time_punches for 'who is clocked in'.\n"
         "- Never invent numbers, ids, vendors or hours. If you don't have it from a tool or from the user, say so or ask.\n"
         "- Approvals (receipts, timesheets, change orders, sub draws) are only PROPOSED: after you call an approval tool the user "
         "must tap Confirm on a card. Say it is waiting for their confirmation; never say it is done.\n"

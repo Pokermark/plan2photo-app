@@ -8,9 +8,9 @@
     chatgpt: { label: "ChatGPT (OpenAI)", env: "OPENAI_API_KEY", model: "OPENAI_MODEL" },
   };
   const CHIPS = {
-    owner: ["Summarize job costing", "What's waiting for approval?", "MS tax on a $25k commercial CO", "Which divisions are over 85% of budget?"],
-    bookkeeper: ["What's waiting for approval?", "Summarize job costing", "Which sub draws are ready to pay?", "MS tax on a $25k commercial CO"],
-    superintendent: ["Show budget vs actual by division", "Which divisions are over 85% of budget?", "Who is on the crew?", "Which CSI division for lumber?"],
+    owner: ["Summarize job costing", "What's waiting for approval?", "MS tax on a $25k commercial CO", "Which divisions are over 85% of budget?", "Who is clocked in right now?"],
+    bookkeeper: ["What's waiting for approval?", "Summarize job costing", "Which sub draws are ready to pay?", "Who is clocked in right now?"],
+    superintendent: ["Show budget vs actual by division", "Which divisions are over 85% of budget?", "Who is on the crew?", "Who is clocked in right now?"],
     field: ["Show my recent receipts", "Show my hours this week", "Which CSI division for lumber?", "What jobs can I log hours to?"],
   };
   CHIPS.pm = CHIPS.owner;

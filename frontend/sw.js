@@ -2,13 +2,13 @@
    Receipt / timesheet POSTs made while offline are queued in IndexedDB by the page (offline.js) and
    replayed when the connection comes back; this worker never replays writes itself. */
 "use strict";
-const VERSION = "co-shell-v4.0.0";
+const VERSION = "co-shell-v5.0.0";
 const API_CACHE = "co-api-v1";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js",
   "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Read-only lists the field needs offline (network-first, cached copy when offline)
 const CACHEABLE_API = [/^\/v1\/jobs$/, /^\/v1\/cost-codes$/, /^\/v1\/crew$/, /^\/v1\/employees$/, /^\/v1\/auth\/me$/,
-  /^\/v1\/auth\/config$/, /^\/v1\/companies$/];
+  /^\/v1\/auth\/config$/, /^\/v1\/companies$/, /^\/v1\/timeclock\/active$/];
 
 self.addEventListener("install", ev => {
   ev.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
