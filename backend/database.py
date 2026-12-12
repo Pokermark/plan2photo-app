@@ -1,0 +1,81 @@
+"""Database engine/session setup (SQLAlchemy 2.0).
+
+SQLite by default (zero setup for in-house use); any SQLAlchemy URL works, e.g.
+CONTRACTOR_OPS_DATABASE_URL=postgresql+psycopg://user:pass@host/contractor_ops
+"""
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator, Optional
+
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("CONTRACTOR_OPS_DATA_DIR", str(ROOT / "data")))
+
+
+def uploads_dir() -> Path:
+    p = data_dir() / "uploads"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def database_url() -> str:
+    return os.environ.get("CONTRACTOR_OPS_DATABASE_URL") or f"sqlite:///{data_dir() / 'contractor_ops.db'}"
+
+
+_engine: Optional[Engine] = None
+SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False)
+
+
+def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine:
+    """(Re)create the global engine. Safe to call more than once (tests do)."""
+    global _engine
+    url = url or database_url()
+    if _engine is not None:
+        _engine.dispose()
+    kwargs: dict = {}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
+        if ":///" in url and ":memory:" not in url:
+            Path(url.split(":///", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
+    _engine = create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        @event.listens_for(_engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record):  # pragma: no cover - trivial
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.close()
+    SessionLocal.configure(bind=_engine)
+    if create_tables:
+        from . import models  # noqa: F401  (register tables)
+        Base.metadata.create_all(_engine)
+    return _engine
+
+
+def get_engine() -> Engine:
+    return _engine if _engine is not None else init_engine()
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    get_engine()
+    session = SessionLocal()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()

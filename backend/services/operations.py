@@ -1,0 +1,618 @@
+"""Shared service layer.
+
+The REST API, the web UI (through the REST API) and the MCP server (Grok / Claude) all call
+these same functions, so people and AI assistants get identical validation, identical math
+and one audit log.
+"""
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from .. import models as m
+from ..database import uploads_dir
+from .csi import CSI_DIVISIONS, CSI_TITLES, normalize_csi_code
+from .tax import calculate_ms_contractors_tax, money
+
+
+class ServiceError(Exception):
+    status_code = 400
+
+
+class NotFoundError(ServiceError):
+    status_code = 404
+
+
+class ValidationError(ServiceError):
+    status_code = 422
+
+
+class ConflictError(ServiceError):
+    status_code = 409
+
+
+ALLOWED_UPLOADS = {
+    "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+    "image/heic": ".heic", "image/heif": ".heif", "application/pdf": ".pdf",
+}
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
+DEFAULT_COMPANY_SETTINGS = {
+    "cost_code_system": "CSI MasterFormat divisions 01-33",
+    "default_overtime_multiplier": "1.5",
+    "budget_warning_percent": 85,
+    "timezone": "America/Chicago",
+}
+
+
+# ----------------------------------------------------------------------------- helpers
+def to_decimal(value: Any, field: str = "amount") -> Decimal:
+    if isinstance(value, Decimal):
+        d = value
+    else:
+        s = str(value if value is not None else "").strip().replace("$", "").replace(",", "")
+        if s.startswith("(") and s.endswith(")"):
+            s = "-" + s[1:-1]
+        try:
+            d = Decimal(s)
+        except InvalidOperation:
+            raise ValidationError(f"{field} must be a number (got {value!r})")
+    if not d.is_finite():
+        raise ValidationError(f"{field} must be a finite number")
+    return d
+
+
+def to_date(value: Any, field: str = "date") -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        raise ValidationError(f"{field} must be a date like 2026-12-11 (got {value!r})")
+
+
+def num(d: Optional[Decimal]) -> Optional[float]:
+    return None if d is None else float(money(d))
+
+
+def _jsonable(v: Any) -> Any:
+    if isinstance(v, Decimal):
+        return str(v)
+    if isinstance(v, (date, datetime)):
+        return v.isoformat()
+    if isinstance(v, dict):
+        return {k: _jsonable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_jsonable(x) for x in v]
+    return v
+
+
+def _iso(dt: Optional[datetime]) -> Optional[str]:
+    return dt.isoformat() if dt else None
+
+
+def audit(session: Session, company_id: int, action: str, entity_type: str, entity_id: Optional[int] = None,
+          actor: Optional[str] = None, channel: str = "api", detail: Optional[dict] = None) -> None:
+    session.add(m.AuditLog(company_id=company_id, actor=(actor or "unknown")[:120], channel=channel[:20],
+                           action=action, entity_type=entity_type, entity_id=entity_id,
+                           detail=_jsonable(detail or {})))
+
+
+def list_audit_log(session: Session, company_id: int, limit: int = 100) -> list[dict]:
+    rows = session.scalars(select(m.AuditLog).where(m.AuditLog.company_id == company_id)
+                           .order_by(m.AuditLog.id.desc()).limit(min(limit, 1000)))
+    return [{"id": r.id, "actor": r.actor, "channel": r.channel, "action": r.action, "entity_type": r.entity_type,
+             "entity_id": r.entity_id, "detail": r.detail, "created_at": _iso(r.created_at)} for r in rows]
+
+
+# ----------------------------------------------------------------------------- companies
+def seed_cost_codes(session: Session, company_id: int) -> int:
+    existing = set(session.scalars(select(m.CostCode.code).where(m.CostCode.company_id == company_id)))
+    added = 0
+    for code, title in CSI_DIVISIONS:
+        if code not in existing:
+            session.add(m.CostCode(company_id=company_id, code=code, title=title))
+            added += 1
+    session.flush()
+    return added
+
+
+def create_company(session: Session, name: str, state: str = "MS", settings: Optional[dict] = None,
+                   actor: str = "system", channel: str = "api") -> m.Company:
+    if not (name or "").strip():
+        raise ValidationError("Company name is required")
+    c = m.Company(name=name.strip(), state=(state or "MS").strip().upper()[:2],
+                  settings={**DEFAULT_COMPANY_SETTINGS, **(settings or {})})
+    session.add(c)
+    session.flush()
+    seed_cost_codes(session, c.id)
+    audit(session, c.id, "company.create", "company", c.id, actor, channel, {"name": c.name})
+    return c
+
+
+def serialize_company(c: m.Company) -> dict:
+    return {"id": c.id, "name": c.name, "state": c.state, "settings": c.settings, "created_at": _iso(c.created_at)}
+
+
+def list_companies(session: Session) -> list[dict]:
+    return [serialize_company(c) for c in session.scalars(select(m.Company).order_by(m.Company.id))]
+
+
+def resolve_company_id(session: Session, company_id: Optional[int] = None) -> int:
+    """Explicit company id (header/param) > CONTRACTOR_OPS_COMPANY_ID env > first company."""
+    if company_id is not None:
+        if session.get(m.Company, int(company_id)) is None:
+            raise NotFoundError(f"Company {company_id} not found")
+        return int(company_id)
+    env = os.environ.get("CONTRACTOR_OPS_COMPANY_ID")
+    if env:
+        return resolve_company_id(session, int(env))
+    cid = session.scalar(select(func.min(m.Company.id)))
+    if cid is None:
+        raise ConflictError("No company set up yet. Run 'python -m backend.seed --reset-empty' or POST /v1/companies.")
+    return cid
+
+
+def ensure_default_company(session: Session) -> None:
+    if session.scalar(select(func.count(m.Company.id))) == 0:
+        create_company(session, os.environ.get("CONTRACTOR_OPS_COMPANY_NAME", "My Company"), "MS",
+                       actor="system", channel="startup")
+
+
+# ----------------------------------------------------------------------------- cost codes
+def list_cost_codes(session: Session, company_id: int) -> list[dict]:
+    rows = session.scalars(select(m.CostCode).where(m.CostCode.company_id == company_id).order_by(m.CostCode.code))
+    return [{"code": r.code, "title": r.title, "label": f"{r.code} {r.title}", "active": r.active} for r in rows]
+
+
+def require_cost_code(session: Session, company_id: int, raw: Any) -> str:
+    try:
+        code = normalize_csi_code(raw)
+    except ValueError as exc:
+        raise ValidationError(str(exc))
+    cc = session.scalar(select(m.CostCode).where(m.CostCode.company_id == company_id, m.CostCode.code == code))
+    if cc is None or not cc.active:
+        raise ValidationError(f"CSI division {code} is not active for this company")
+    return code
+
+
+# ----------------------------------------------------------------------------- employees
+def serialize_employee(e: m.Employee) -> dict:
+    return {"id": e.id, "company_id": e.company_id, "name": e.name, "role": e.role,
+            "burdened_hourly_rate": num(e.burdened_hourly_rate), "overtime_multiplier": float(e.overtime_multiplier),
+            "active": e.active}
+
+
+def get_employee(session: Session, company_id: int, employee_id: int) -> m.Employee:
+    e = session.get(m.Employee, int(employee_id))
+    if e is None or e.company_id != company_id:
+        raise NotFoundError(f"Employee {employee_id} not found")
+    return e
+
+
+def list_employees(session: Session, company_id: int, active_only: bool = False) -> list[dict]:
+    q = select(m.Employee).where(m.Employee.company_id == company_id)
+    if active_only:
+        q = q.where(m.Employee.active.is_(True))
+    return [serialize_employee(e) for e in session.scalars(q.order_by(m.Employee.name))]
+
+
+def _validate_employee_fields(data: dict) -> None:
+    if "role" in data and data["role"] not in m.EMPLOYEE_ROLES:
+        raise ValidationError(f"role must be one of {', '.join(m.EMPLOYEE_ROLES)}")
+    if "burdened_hourly_rate" in data:
+        data["burdened_hourly_rate"] = money(to_decimal(data["burdened_hourly_rate"], "burdened_hourly_rate"))
+        if data["burdened_hourly_rate"] < 0:
+            raise ValidationError("burdened_hourly_rate cannot be negative")
+    if "overtime_multiplier" in data:
+        data["overtime_multiplier"] = to_decimal(data["overtime_multiplier"], "overtime_multiplier")
+        if not (Decimal("1") <= data["overtime_multiplier"] <= Decimal("3")):
+            raise ValidationError("overtime_multiplier must be between 1.0 and 3.0")
+
+
+def create_employee(session: Session, company_id: int, data: dict, actor: str = "unknown",
+                    channel: str = "api") -> m.Employee:
+    data = {k: v for k, v in data.items() if v is not None}
+    if not str(data.get("name", "")).strip():
+        raise ValidationError("Employee name is required")
+    data.setdefault("role", "field")
+    data.setdefault("overtime_multiplier", Decimal("1.5"))
+    data.setdefault("burdened_hourly_rate", Decimal("0"))
+    _validate_employee_fields(data)
+    e = m.Employee(company_id=company_id, name=str(data["name"]).strip(), role=data["role"],
+                   burdened_hourly_rate=data["burdened_hourly_rate"], overtime_multiplier=data["overtime_multiplier"],
+                   active=bool(data.get("active", True)))
+    session.add(e)
+    session.flush()
+    audit(session, company_id, "employee.create", "employee", e.id, actor, channel, serialize_employee(e))
+    return e
+
+
+def update_employee(session: Session, company_id: int, employee_id: int, changes: dict, actor: str = "unknown",
+                    channel: str = "api") -> m.Employee:
+    e = get_employee(session, company_id, employee_id)
+    changes = {k: v for k, v in changes.items() if v is not None}
+    _validate_employee_fields(changes)
+    for k in ("name", "role", "burdened_hourly_rate", "overtime_multiplier", "active"):
+        if k in changes:
+            setattr(e, k, changes[k])
+    session.flush()
+    audit(session, company_id, "employee.update", "employee", e.id, actor, channel, changes)
+    return e
+
+
+# ----------------------------------------------------------------------------- jobs
+def _apply_tax(job: m.Job) -> None:
+    r = calculate_ms_contractors_tax(job.pre_tax_contract_amount or 0, job.project_type)
+    job.pre_tax_contract_amount = r.pre_tax_amount
+    job.ms_contractors_tax = r.ms_contractors_tax
+    job.total_contract_amount = r.total_with_tax
+
+
+def serialize_job(job: m.Job) -> dict:
+    r = calculate_ms_contractors_tax(job.pre_tax_contract_amount or 0, job.project_type)
+    return {
+        "id": job.id, "company_id": job.company_id, "job_number": job.job_number, "name": job.name,
+        "client_name": job.client_name, "city_state": job.city_state, "project_type": job.project_type,
+        "status": job.status, "jobtread_job_id": job.jobtread_job_id,
+        "pre_tax_contract_amount": num(job.pre_tax_contract_amount),
+        "ms_contractors_tax": num(job.ms_contractors_tax),
+        "total_contract_amount": num(job.total_contract_amount),
+        "ms_tax_applies": r.taxable, "ms_tax_note": r.reason,
+        "created_at": _iso(job.created_at), "updated_at": _iso(job.updated_at),
+    }
+
+
+def get_job(session: Session, company_id: int, job_id: int) -> m.Job:
+    job = session.get(m.Job, int(job_id))
+    if job is None or job.company_id != company_id:      # never reveal other companies' jobs
+        raise NotFoundError(f"Job {job_id} not found")
+    return job
+
+
+def list_jobs(session: Session, company_id: int, status: Optional[str] = None) -> list[dict]:
+    q = select(m.Job).where(m.Job.company_id == company_id)
+    if status:
+        q = q.where(m.Job.status == status)
+    return [serialize_job(j) for j in session.scalars(q.order_by(m.Job.job_number))]
+
+
+def _validate_job_fields(data: dict) -> None:
+    if "project_type" in data and data["project_type"] not in m.PROJECT_TYPES:
+        raise ValidationError("project_type must be 'commercial' or 'residential'")
+    if "status" in data and data["status"] not in m.JOB_STATUSES:
+        raise ValidationError(f"status must be one of {', '.join(m.JOB_STATUSES)}")
+    if "pre_tax_contract_amount" in data:
+        data["pre_tax_contract_amount"] = money(to_decimal(data["pre_tax_contract_amount"], "pre_tax_contract_amount"))
+        if data["pre_tax_contract_amount"] < 0:
+            raise ValidationError("pre_tax_contract_amount cannot be negative")
+
+
+def create_job(session: Session, company_id: int, data: dict, actor: str = "unknown", channel: str = "api") -> m.Job:
+    data = {k: v for k, v in data.items() if v is not None}
+    for req in ("job_number", "name", "project_type"):
+        if not str(data.get(req, "")).strip():
+            raise ValidationError(f"{req} is required")
+    data.setdefault("status", "bidding")
+    data.setdefault("pre_tax_contract_amount", Decimal("0"))
+    _validate_job_fields(data)
+    dup = session.scalar(select(m.Job.id).where(m.Job.company_id == company_id,
+                                                m.Job.job_number == str(data["job_number"]).strip()))
+    if dup:
+        raise ConflictError(f"Job number {data['job_number']} already exists")
+    job = m.Job(company_id=company_id, job_number=str(data["job_number"]).strip(), name=str(data["name"]).strip(),
+                client_name=data.get("client_name", ""), city_state=data.get("city_state", ""),
+                project_type=data["project_type"], pre_tax_contract_amount=data["pre_tax_contract_amount"],
+                status=data["status"], jobtread_job_id=data.get("jobtread_job_id"))
+    _apply_tax(job)
+    session.add(job)
+    session.flush()
+    audit(session, company_id, "job.create", "job", job.id, actor, channel, serialize_job(job))
+    return job
+
+
+def update_job(session: Session, company_id: int, job_id: int, changes: dict, actor: str = "unknown",
+               channel: str = "api") -> m.Job:
+    job = get_job(session, company_id, job_id)
+    changes = {k: v for k, v in changes.items() if v is not None}
+    _validate_job_fields(changes)
+    if "job_number" in changes and changes["job_number"] != job.job_number:
+        dup = session.scalar(select(m.Job.id).where(m.Job.company_id == company_id,
+                                                    m.Job.job_number == changes["job_number"]))
+        if dup:
+            raise ConflictError(f"Job number {changes['job_number']} already exists")
+    for k in ("job_number", "name", "client_name", "city_state", "project_type", "pre_tax_contract_amount",
+              "status", "jobtread_job_id"):
+        if k in changes:
+            setattr(job, k, changes[k])
+    _apply_tax(job)
+    session.flush()
+    audit(session, company_id, "job.update", "job", job.id, actor, channel, changes)
+    return job
+
+
+# ----------------------------------------------------------------------------- budget lines
+def serialize_budget_line(b: m.JobBudgetLine) -> dict:
+    return {"id": b.id, "job_id": b.job_id, "csi_code": b.csi_code, "csi_title": CSI_TITLES.get(b.csi_code, ""),
+            "description": b.description, "budget_amount": num(b.budget_amount), "source": b.source}
+
+
+def list_budget_lines(session: Session, company_id: int, job_id: int) -> list[dict]:
+    get_job(session, company_id, job_id)
+    rows = session.scalars(select(m.JobBudgetLine).where(m.JobBudgetLine.company_id == company_id,
+                                                         m.JobBudgetLine.job_id == job_id)
+                           .order_by(m.JobBudgetLine.csi_code, m.JobBudgetLine.id))
+    return [serialize_budget_line(b) for b in rows]
+
+
+def add_budget_line(session: Session, company_id: int, job_id: int, csi_code: Any, description: str,
+                    budget_amount: Any, source: str = "manual", actor: str = "unknown",
+                    channel: str = "api", _audit: bool = True) -> m.JobBudgetLine:
+    get_job(session, company_id, job_id)
+    code = require_cost_code(session, company_id, csi_code)
+    amt = money(to_decimal(budget_amount, "budget_amount"))
+    b = m.JobBudgetLine(company_id=company_id, job_id=job_id, csi_code=code, description=(description or "")[:300],
+                        budget_amount=amt, source=source)
+    session.add(b)
+    session.flush()
+    if _audit:
+        audit(session, company_id, "budget_line.create", "job_budget_line", b.id, actor, channel,
+              serialize_budget_line(b))
+    return b
+
+
+def import_estimate(session: Session, company_id: int, job_id: int, lines: Iterable[dict], mode: str = "replace",
+                    set_contract_from_total: bool = False, contract_amount: Any = None,
+                    source: str = "estimate_import", actor: str = "unknown", channel: str = "api") -> dict:
+    """Load CSI MasterFormat line items as the job budget. mode='replace' clears existing budget lines first."""
+    job = get_job(session, company_id, job_id)
+    if mode not in ("replace", "append"):
+        raise ValidationError("mode must be 'replace' or 'append'")
+    lines = list(lines)
+    if not lines:
+        raise ValidationError("Estimate has no line items")
+    prepared = []
+    for i, ln in enumerate(lines, start=1):
+        try:
+            code = require_cost_code(session, company_id, ln.get("csi_code"))
+        except ValidationError as exc:
+            raise ValidationError(f"Line {i}: {exc}")
+        prepared.append((code, str(ln.get("description") or "")[:300], money(to_decimal(ln.get("amount"), f"line {i} amount"))))
+    if mode == "replace":
+        session.execute(delete(m.JobBudgetLine).where(m.JobBudgetLine.company_id == company_id,
+                                                      m.JobBudgetLine.job_id == job.id))
+    for code, desc, amt in prepared:
+        session.add(m.JobBudgetLine(company_id=company_id, job_id=job.id, csi_code=code, description=desc,
+                                    budget_amount=amt, source=source))
+    session.flush()
+    imported_total = sum((a for _, _, a in prepared), Decimal("0"))
+    if contract_amount not in (None, ""):
+        job.pre_tax_contract_amount = money(to_decimal(contract_amount, "contract_amount"))
+        _apply_tax(job)
+    elif set_contract_from_total:
+        job.pre_tax_contract_amount = imported_total
+        _apply_tax(job)
+    by_div: dict[str, Decimal] = {}
+    for code, _, amt in prepared:
+        by_div[code] = by_div.get(code, Decimal("0")) + amt
+    budget_total = session.scalar(select(func.coalesce(func.sum(m.JobBudgetLine.budget_amount), 0))
+                                  .where(m.JobBudgetLine.company_id == company_id, m.JobBudgetLine.job_id == job.id))
+    result = {
+        "job_id": job.id, "mode": mode, "lines_imported": len(prepared), "imported_total": num(imported_total),
+        "by_division": [{"csi_code": c, "csi_title": CSI_TITLES[c], "amount": num(a)} for c, a in sorted(by_div.items())],
+        "job_budget_total": num(Decimal(str(budget_total))), "job": serialize_job(job),
+    }
+    audit(session, company_id, "estimate.import", "job", job.id, actor, channel,
+          {"mode": mode, "lines": len(prepared), "imported_total": str(imported_total)})
+    return result
+
+
+# ----------------------------------------------------------------------------- receipts
+def serialize_receipt(r: m.Receipt) -> dict:
+    return {
+        "id": r.id, "company_id": r.company_id, "job_id": r.job_id,
+        "job_name": r.job.name if r.job else None, "job_number": r.job.job_number if r.job else None,
+        "csi_code": r.csi_code, "csi_title": CSI_TITLES.get(r.csi_code, ""), "submitted_by": r.submitted_by,
+        "vendor": r.vendor, "receipt_date": r.receipt_date.isoformat(), "amount": num(r.amount),
+        "payment_method": r.payment_method, "description": r.description, "has_file": bool(r.file_path),
+        "file_url": f"/v1/receipts/{r.id}/file" if r.file_path else None, "status": r.status,
+        "approved_by": r.approved_by, "reviewed_by": r.reviewed_by, "reviewed_at": _iso(r.reviewed_at),
+        "review_note": r.review_note, "created_at": _iso(r.created_at),
+    }
+
+
+def get_receipt(session: Session, company_id: int, receipt_id: int) -> m.Receipt:
+    r = session.get(m.Receipt, int(receipt_id))
+    if r is None or r.company_id != company_id:
+        raise NotFoundError(f"Receipt {receipt_id} not found")
+    return r
+
+
+def receipt_file_path(r: m.Receipt) -> Optional[Path]:
+    if not r.file_path:
+        return None
+    p = (uploads_dir() / r.file_path).resolve()
+    if uploads_dir().resolve() not in p.parents or not p.exists():
+        return None
+    return p
+
+
+def _save_upload(company_id: int, data: bytes, filename: Optional[str], content_type: Optional[str]) -> str:
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValidationError("Receipt file is larger than 15 MB")
+    if not data:
+        raise ValidationError("Receipt file is empty")
+    ct = (content_type or "").split(";")[0].strip().lower()
+    ext = ALLOWED_UPLOADS.get(ct)
+    if ext is None and filename:
+        suffix = Path(filename).suffix.lower()
+        if suffix in set(ALLOWED_UPLOADS.values()) | {".jpeg"}:
+            ext = ".jpg" if suffix == ".jpeg" else suffix
+    if ext is None:
+        raise ValidationError("Receipt file must be a photo (JPG, PNG, WEBP, HEIC) or PDF")
+    rel = Path(f"company_{company_id}") / "receipts" / f"{uuid.uuid4().hex}{ext}"
+    dest = uploads_dir() / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    return rel.as_posix()
+
+
+def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: Any, vendor: str, amount: Any,
+                   receipt_date: Any, submitted_by: str, payment_method: str = "company_card",
+                   description: str = "", file_bytes: Optional[bytes] = None, file_name: Optional[str] = None,
+                   content_type: Optional[str] = None, actor: Optional[str] = None, channel: str = "api",
+                   status: str = "pending") -> m.Receipt:
+    job = get_job(session, company_id, job_id)
+    code = require_cost_code(session, company_id, csi_code)
+    if not (vendor or "").strip():
+        raise ValidationError("vendor is required")
+    amt = money(to_decimal(amount, "amount"))
+    if amt == 0:
+        raise ValidationError("amount cannot be zero (use a negative amount for returns/credits)")
+    pm = (payment_method or "company_card").strip().lower()
+    if pm not in m.PAYMENT_METHODS:
+        raise ValidationError(f"payment_method must be one of {', '.join(m.PAYMENT_METHODS)}")
+    if status not in m.REVIEW_STATUSES:
+        raise ValidationError("invalid status")
+    rel = _save_upload(company_id, file_bytes, file_name, content_type) if file_bytes else None
+    r = m.Receipt(company_id=company_id, job_id=job.id, csi_code=code, submitted_by=(submitted_by or "").strip()[:120],
+                  vendor=vendor.strip()[:200], receipt_date=to_date(receipt_date, "receipt_date"), amount=amt,
+                  payment_method=pm, description=description or "", file_path=rel, status=status)
+    session.add(r)
+    session.flush()
+    audit(session, company_id, "receipt.create", "receipt", r.id, actor or submitted_by, channel,
+          {"job_id": job.id, "csi_code": code, "vendor": r.vendor, "amount": str(amt), "has_file": bool(rel)})
+    return r
+
+
+def _review(obj, status: str, reviewed_by: Optional[str], note: Optional[str]) -> None:
+    if status not in m.REVIEW_STATUSES:
+        raise ValidationError("status must be 'pending', 'approved' or 'flagged'")
+    who = (reviewed_by or "Office").strip()[:120]
+    obj.status = status
+    obj.reviewed_by = who if status != "pending" else None
+    obj.reviewed_at = datetime.now(timezone.utc) if status != "pending" else None
+    obj.approved_by = who if status == "approved" else None
+    obj.review_note = note or None
+
+
+def set_receipt_status(session: Session, company_id: int, receipt_id: int, status: str,
+                       reviewed_by: Optional[str] = None, note: Optional[str] = None,
+                       channel: str = "api") -> m.Receipt:
+    r = get_receipt(session, company_id, receipt_id)
+    old = r.status
+    _review(r, status, reviewed_by, note)
+    session.flush()
+    audit(session, company_id, f"receipt.{status}", "receipt", r.id, reviewed_by or "Office", channel,
+          {"from": old, "to": status, "note": note})
+    return r
+
+
+def list_receipts(session: Session, company_id: int, job_id: Optional[int] = None, status: Optional[str] = None,
+                  limit: int = 200) -> list[dict]:
+    q = select(m.Receipt).where(m.Receipt.company_id == company_id)
+    if job_id is not None:
+        q = q.where(m.Receipt.job_id == job_id)
+    if status:
+        q = q.where(m.Receipt.status == status)
+    q = q.order_by(m.Receipt.receipt_date.desc(), m.Receipt.id.desc()).limit(min(limit, 2000))
+    return [serialize_receipt(r) for r in session.scalars(q)]
+
+
+# ----------------------------------------------------------------------------- timesheets
+def labor_cost(regular_hours: Decimal, overtime_hours: Decimal, rate: Decimal, ot_multiplier: Decimal) -> Decimal:
+    """Burdened labor cost = reg x rate + OT x rate x OT multiplier (rounded to cents)."""
+    return money(regular_hours * rate + overtime_hours * rate * ot_multiplier)
+
+
+def serialize_timesheet(t: m.TimesheetEntry) -> dict:
+    return {
+        "id": t.id, "company_id": t.company_id, "job_id": t.job_id,
+        "job_name": t.job.name if t.job else None, "job_number": t.job.job_number if t.job else None,
+        "csi_code": t.csi_code, "csi_title": CSI_TITLES.get(t.csi_code, ""), "employee_id": t.employee_id,
+        "employee_name": t.employee.name if t.employee else None, "work_date": t.work_date.isoformat(),
+        "regular_hours": float(t.regular_hours), "overtime_hours": float(t.overtime_hours),
+        "hourly_rate_snapshot": num(t.hourly_rate_snapshot),
+        "overtime_multiplier_snapshot": float(t.overtime_multiplier_snapshot), "labor_cost": num(t.labor_cost),
+        "notes": t.notes, "status": t.status, "approved_by": t.approved_by, "reviewed_by": t.reviewed_by,
+        "reviewed_at": _iso(t.reviewed_at), "review_note": t.review_note, "created_at": _iso(t.created_at),
+    }
+
+
+def get_timesheet(session: Session, company_id: int, entry_id: int) -> m.TimesheetEntry:
+    t = session.get(m.TimesheetEntry, int(entry_id))
+    if t is None or t.company_id != company_id:
+        raise NotFoundError(f"Timesheet entry {entry_id} not found")
+    return t
+
+
+def create_timesheet(session: Session, company_id: int, *, job_id: int, csi_code: Any, employee_id: int,
+                     work_date: Any, regular_hours: Any = 0, overtime_hours: Any = 0, notes: str = "",
+                     actor: Optional[str] = None, channel: str = "api", status: str = "pending") -> m.TimesheetEntry:
+    job = get_job(session, company_id, job_id)
+    code = require_cost_code(session, company_id, csi_code)
+    emp = get_employee(session, company_id, employee_id)
+    if not emp.active:
+        raise ValidationError(f"Employee {emp.name} is inactive")
+    reg = to_decimal(regular_hours or 0, "regular_hours")
+    ot = to_decimal(overtime_hours or 0, "overtime_hours")
+    if reg < 0 or ot < 0:
+        raise ValidationError("hours cannot be negative")
+    if reg + ot == 0:
+        raise ValidationError("enter regular and/or overtime hours")
+    if reg + ot > 24:
+        raise ValidationError("regular + overtime hours cannot exceed 24 in one day")
+    if status not in m.REVIEW_STATUSES:
+        raise ValidationError("invalid status")
+    rate = money(emp.burdened_hourly_rate)
+    mult = Decimal(emp.overtime_multiplier)
+    t = m.TimesheetEntry(company_id=company_id, job_id=job.id, csi_code=code, employee_id=emp.id,
+                         work_date=to_date(work_date, "work_date"), regular_hours=reg, overtime_hours=ot,
+                         hourly_rate_snapshot=rate, overtime_multiplier_snapshot=mult,
+                         labor_cost=labor_cost(reg, ot, rate, mult), notes=notes or "", status=status)
+    session.add(t)
+    session.flush()
+    audit(session, company_id, "timesheet.create", "timesheet_entry", t.id, actor or emp.name, channel,
+          {"job_id": job.id, "employee": emp.name, "reg": str(reg), "ot": str(ot), "labor_cost": str(t.labor_cost)})
+    return t
+
+
+def set_timesheet_status(session: Session, company_id: int, entry_id: int, status: str,
+                         reviewed_by: Optional[str] = None, note: Optional[str] = None,
+                         channel: str = "api") -> m.TimesheetEntry:
+    t = get_timesheet(session, company_id, entry_id)
+    old = t.status
+    _review(t, status, reviewed_by, note)
+    session.flush()
+    audit(session, company_id, f"timesheet.{status}", "timesheet_entry", t.id, reviewed_by or "Office", channel,
+          {"from": old, "to": status, "note": note})
+    return t
+
+
+def list_timesheets(session: Session, company_id: int, job_id: Optional[int] = None, status: Optional[str] = None,
+                    employee_id: Optional[int] = None, limit: int = 200) -> list[dict]:
+    q = select(m.TimesheetEntry).where(m.TimesheetEntry.company_id == company_id)
+    if job_id is not None:
+        q = q.where(m.TimesheetEntry.job_id == job_id)
+    if status:
+        q = q.where(m.TimesheetEntry.status == status)
+    if employee_id is not None:
+        q = q.where(m.TimesheetEntry.employee_id == employee_id)
+    q = q.order_by(m.TimesheetEntry.work_date.desc(), m.TimesheetEntry.id.desc()).limit(min(limit, 2000))
+    return [serialize_timesheet(t) for t in session.scalars(q)]
+
+
+def pending_approvals(session: Session, company_id: int, job_id: Optional[int] = None) -> dict:
+    rec = list_receipts(session, company_id, job_id, "pending")
+    ts = list_timesheets(session, company_id, job_id, "pending")
+    return {"receipts": rec, "timesheets": ts, "counts": {"receipts": len(rec), "timesheets": len(ts),
+                                                           "total": len(rec) + len(ts)}}

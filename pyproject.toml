@@ -1,0 +1,26 @@
+[project]
+name = "contractor-ops"
+version = "0.1.0"
+description = "In-house contractor management: live job costing, field receipts and crew timesheets by CSI MasterFormat division, with REST API + MCP server for Grok/Claude."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30",
+  "sqlalchemy>=2.0,<3",
+  "pydantic>=2.7,<3",
+  "python-multipart>=0.0.9",
+  "mcp>=2.3,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+postgres = ["psycopg[binary]>=3.1"]
+
+[tool.setuptools.packages.find]
+include = ["backend*", "mcp_server*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

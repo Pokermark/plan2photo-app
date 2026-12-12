@@ -1,0 +1,32 @@
+{
+  "mode": "replace",
+  "set_contract_from_total": false,
+  "contract_amount": 61500,
+  "line_items": [
+    {
+      "csi_code": "01",
+      "description": "General conditions",
+      "amount": 6500
+    },
+    {
+      "csi_code": "06 10 00",
+      "description": "Rough carpentry",
+      "amount": 14200
+    },
+    {
+      "csi_code": "07",
+      "description": "Metal roofing & flashing",
+      "amount": 11800
+    },
+    {
+      "csi_code": "09",
+      "description": "Drywall & paint",
+      "amount": 9800
+    },
+    {
+      "csi_code": "26",
+      "description": "Electrical allowance",
+      "amount": 5200
+    }
+  ]
+}

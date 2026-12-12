@@ -1,0 +1,17 @@
+PROPRIETARY SOFTWARE LICENSE - PLACEHOLDER (pending attorney review)
+
+Copyright (c) 2026 [Company Legal Name]. All rights reserved.
+
+This software and its source code ("Contractor Ops") are proprietary and confidential.
+No license, express or implied, is granted to any person to use, copy, modify, merge,
+publish, distribute, sublicense, or sell copies of the software, except by prior written
+agreement with the copyright holder.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+[Placeholder - replace with final license/EULA terms after attorney review before any
+distribution to other contractors.]
+
+Third-party open-source dependencies (FastAPI, SQLAlchemy, Pydantic, Uvicorn,
+python-multipart, MCP Python SDK) are used under their own permissive licenses (MIT/BSD/Apache-2.0
+family); confirm during the attorney review.

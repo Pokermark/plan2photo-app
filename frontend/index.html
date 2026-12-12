@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11151c">
+<title>Contractor Ops</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small id="companyName">Job costing by CSI MasterFormat</small></div></div>
+  <div class="topctl">
+    <select id="companySelect" aria-label="Company"></select>
+    <button class="icon" id="settingsBtn" title="Settings" aria-label="Settings">&#9881;</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="dashboard" class="active"><span>&#9638;</span>Job Costing</button>
+  <button data-tab="receipts"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
+  <button data-tab="timesheets"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
+  <button data-tab="tools"><span>&#8681;</span>Exports &amp; Tools</button>
+</nav>
+
+<main>
+  <div class="jobbar">
+    <label>Job <select id="jobSelect"></select></label>
+    <button class="ghost" id="refreshBtn">Refresh</button>
+  </div>
+
+  <section id="tab-dashboard" class="tab active">
+    <div class="jobhead" id="jobHead"></div>
+    <div class="cards" id="cards"></div>
+    <div class="panel">
+      <div class="panel-h"><h2>Budget vs Actual by CSI Division</h2>
+        <div class="legend"><span class="dot ok"></span>OK &lt;85% <span class="dot warning"></span>Warning 85&ndash;100% <span class="dot over_budget"></span>Over Budget</div></div>
+      <div class="tablewrap"><table class="costing" id="costTable"></table></div>
+      <p class="fine">Actual = approved + pending (field-submitted). Flagged items are excluded until resolved.</p>
+    </div>
+  </section>
+
+  <section id="tab-receipts" class="tab">
+    <div class="panel">
+      <h2>Field Receipt Capture</h2>
+      <form id="receiptForm" class="form">
+        <label class="photo">
+          <input type="file" name="file" id="rcFile" accept="image/*,application/pdf" capture="environment">
+          <span id="rcFileLabel">&#128247; Snap or upload receipt photo</span>
+          <img id="rcPreview" alt="">
+        </label>
+        <div class="grid2">
+          <label>Job<select name="job_id" class="jobPick" required></select></label>
+          <label>CSI Division<select name="csi_code" class="csiPick" required></select></label>
+          <label>Vendor<input name="vendor" required placeholder="e.g. Lumber yard"></label>
+          <label>Amount ($)<input name="amount" required inputmode="decimal" placeholder="0.00"></label>
+          <label>Receipt date<input name="receipt_date" type="date" required></label>
+          <label>Paid with<select name="payment_method">
+            <option value="company_card">Company card</option><option value="vendor_account">Vendor account</option>
+            <option value="cash">Cash</option><option value="check">Check</option>
+            <option value="personal_reimbursable">Personal (reimburse me)</option><option value="other">Other</option></select></label>
+          <label>Submitted by<input name="submitted_by" required class="myName"></label>
+          <label>Description<input name="description" placeholder="What was bought / for what"></label>
+        </div>
+        <button class="primary big" type="submit">Submit Receipt</button>
+      </form>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>Receipt Approval Queue</h2><label class="inline"><input type="checkbox" id="rcAllJobs"> all jobs</label></div>
+      <div id="rcQueue" class="queue"></div>
+    </div>
+    <div class="panel"><h2>Recent Receipts</h2><div id="rcRecent" class="queue compact"></div></div>
+  </section>
+
+  <section id="tab-timesheets" class="tab">
+    <div class="panel">
+      <h2>Crew Timesheet</h2>
+      <form id="tsForm" class="form">
+        <div class="grid2">
+          <label>Crew member<select name="employee_id" id="empPick" required></select></label>
+          <label>Job<select name="job_id" class="jobPick" required></select></label>
+          <label>CSI Division<select name="csi_code" class="csiPick" required></select></label>
+          <label>Work date<input name="work_date" type="date" required></label>
+          <label>Regular hrs<input name="regular_hours" type="number" step="0.25" min="0" max="24" value="8" inputmode="decimal"></label>
+          <label>OT hrs<input name="overtime_hours" type="number" step="0.25" min="0" max="24" value="0" inputmode="decimal"></label>
+          <label class="span2">Notes<input name="notes" placeholder="Work performed"></label>
+        </div>
+        <div class="calc" id="tsCalc"></div>
+        <button class="primary big" type="submit">Log Hours</button>
+      </form>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>Timesheet Approval Queue</h2><label class="inline"><input type="checkbox" id="tsAllJobs"> all jobs</label></div>
+      <div id="tsQueue" class="queue"></div>
+    </div>
+  </section>
+
+  <section id="tab-tools" class="tab">
+    <div class="panel">
+      <h2>Exports</h2>
+      <label class="inline"><input type="checkbox" id="exPending"> include pending (default: approved only)</label>
+      <div class="btnrow">
+        <button class="primary" data-export="jt-csv">JobTread CSV</button>
+        <button class="primary" data-export="jt-json">JobTread JSON</button>
+        <button class="primary" data-export="qb-exp">QuickBooks Expenses CSV</button>
+        <button class="primary" data-export="qb-time">QuickBooks Timesheets CSV</button>
+      </div>
+      <p class="fine">Exports the job selected above. Column layouts should be checked against JobTread / QuickBooks import mapping on first use.</p>
+    </div>
+    <div class="panel">
+      <h2>Import Estimate (CSI line items &rarr; job budget)</h2>
+      <form id="estForm" class="form">
+        <label>Paste JSON or CSV<textarea name="text" rows="7" placeholder='[{"csi_code":"03","description":"Slab","amount":18500}]  or  csi_code,description,amount'></textarea></label>
+        <label>&hellip;or upload a .json / .csv file<input type="file" name="file" accept=".json,.csv,application/json,text/csv"></label>
+        <div class="grid2">
+          <label>Mode<select name="mode"><option value="replace">Replace current budget</option><option value="append">Append to budget</option></select></label>
+          <label class="inline"><input type="checkbox" name="set_contract_from_total"> Set pre-tax contract = estimate total</label>
+        </div>
+        <button class="primary" type="submit">Import to Selected Job</button>
+        <pre id="estResult" class="result"></pre>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>MS Contractor's Tax Calculator</h2>
+      <form id="taxForm" class="form">
+        <div class="grid2">
+          <label>Pre-tax total ($)<input name="pre_tax_amount" inputmode="decimal" required placeholder="0.00"></label>
+          <label>Project type<select name="project_type"><option value="commercial">Commercial</option><option value="residential">Residential</option></select></label>
+        </div>
+        <button class="primary" type="submit">Calculate</button>
+        <div id="taxResult" class="taxout"></div>
+      </form>
+      <p class="fine">Commercial contracts over $10,000: pre-tax total &times; 1.0362694 (3.5% incl. tax on the tax). Commercial &le; $10,000 and all residential: $0.00.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="settingsDlg">
+  <form method="dialog" class="form">
+    <h2>Settings</h2>
+    <label>Your name (used on approvals)<input id="setName"></label>
+    <label>API key (only if the server requires one)<input id="setKey" type="password" autocomplete="off"></label>
+    <div class="btnrow"><button value="cancel" class="ghost">Cancel</button><button id="saveSettings" value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>
