@@ -21,6 +21,7 @@
     <span id="netPill" class="net on" role="status">&#9679; Online</span>
     <span id="userChip" class="userchip"></span>
     <button class="ghost sm" id="logoutBtn" hidden>Sign out</button>
+    <button class="askai" id="askAiBtn" type="button" aria-haspopup="dialog" aria-controls="aiDrawer" title="Ask AI" hidden><span aria-hidden="true">&#10022;</span><b class="full">Ask AI</b><b class="short">AI</b></button>
     <select id="companySelect" aria-label="Company"></select>
     <button class="icon" id="settingsBtn" title="Settings" aria-label="Settings">&#9881;</button>
   </div>
@@ -300,10 +301,31 @@
     <p class="fine">Office automation / AI assistants use an API key instead &mdash; <a href="#" id="useKeyLink">enter API key</a>.</p>
   </form>
 </div>
+<div id="aiBackdrop" class="ai-backdrop"></div>
+<aside id="aiDrawer" class="ai-drawer" role="dialog" aria-modal="true" aria-labelledby="aiTitle" aria-hidden="true">
+  <header class="ai-head">
+    <div class="ai-title"><span class="ai-spark" aria-hidden="true">&#10022;</span><h2 id="aiTitle">Ask AI</h2></div>
+    <div class="ai-headbtns"><button type="button" class="ghost sm" id="aiClear" title="Start a new chat">New chat</button>
+      <button type="button" class="icon" id="aiClose" aria-label="Close Ask AI">&times;</button></div>
+  </header>
+  <div class="ai-sub">
+    <label class="ai-prov"><span>Assistant</span><select id="aiProvider" aria-label="AI provider"></select></label>
+    <span id="aiRole" class="ai-role" title="What the assistant may do for your login"></span>
+  </div>
+  <div id="aiOffline" class="ai-note offline" role="status" hidden>&#9888; You're offline. Ask AI needs a connection &mdash; your receipts and hours still save on this device.</div>
+  <div id="aiSetup" class="ai-note setup" role="status" hidden></div>
+  <div id="aiLog" class="ai-log" aria-live="polite"></div>
+  <div id="aiChips" class="ai-chips"></div>
+  <form id="aiForm" class="ai-form">
+    <textarea id="aiInput" rows="1" maxlength="4000" aria-label="Message"></textarea>
+    <button class="primary" id="aiSend" type="submit">Send</button>
+  </form>
+</aside>
 <div id="toast" role="status"></div>
 <script src="/app.js"></script>
 <script src="/offline.js"></script>
 <script src="/setup.js"></script>
 <script src="/cos_subs.js"></script>
+<script src="/ai_drawer.js"></script>
 </body>
 </html>

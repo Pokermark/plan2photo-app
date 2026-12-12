@@ -18,15 +18,15 @@ In-house contractor management software, built for our own company first and des
 ```
 backend/
   database.py  models.py  schemas.py  seed.py  auth.py   <- auth.py: logins, sessions, role permissions
-  services/  tax.py  csi.py  costing.py  ocr.py  operations.py  contracts.py   <- shared service layer (API + MCP)
+  services/  tax.py  csi.py  costing.py  ocr.py  operations.py  contracts.py  ai_assistant.py   <- shared service layer (API + MCP)
   integrations/  jobtread.py  quickbooks.py  estimate_import.py
   api/main.py                                            <- FastAPI app (REST + serves frontend/)
-frontend/  index.html  styles.css  app.js  setup.js  cos_subs.js  offline.js   <- mobile-first vanilla UI, no build step
+frontend/  index.html  styles.css  app.js  setup.js  cos_subs.js  offline.js  ai_drawer.js   <- mobile-first vanilla UI, no build step
            manifest.webmanifest  sw.js  icons/                  <- PWA (installable, offline shell + queue)
 mcp_server/server.py                                     <- MCP server (stdio + Streamable HTTP)
 tests/                                                   <- pytest suite
 examples/  estimate-sample.json  estimate-sample.csv  mcp-client-config.json
-docs/screenshots/   (login-desktop, field-role-mobile, field-offline-sync-mobile, cos-subs-desktop, dashboard-desktop, receipts, receipts-ocr-mobile, timesheets, tools, setup-desktop)
+docs/screenshots/   (login-desktop, field-role-mobile, field-offline-sync-mobile, cos-subs-desktop, dashboard-desktop, receipts, receipts-ocr-mobile, timesheets, tools, setup-desktop, ask-ai-owner-desktop, ask-ai-field-mobile)
 ```
 
 ## Run it locally
@@ -166,6 +166,30 @@ The web app is an installable PWA. It has `/manifest.webmanifest`, `/sw.js` (ser
   - When the phone comes back **online**, the queue sends automatically and the screen refreshes. An entry the server rejects (for example, a job that was closed) stays in the banner with the reason and a Discard button.
 - **Service workers and install need HTTPS** (or `localhost`). Put the app behind HTTPS (for example Caddy, Cloudflare Tunnel, or Tailscale HTTPS) before phones use it. The session cookie is marked `Secure` automatically on HTTPS (`CONTRACTOR_OPS_COOKIE_SECURE` overrides this).
 - You need to be signed in before going offline. Entries are sent under the login that's signed in when they sync.
+
+## Ask AI button (Phase 4)
+Every signed-in person gets an **Ask AI** button in the top bar. It opens a slide-over drawer (right side on desktop, full screen on a phone) where they pick **Grok (xAI)**, **Claude (Anthropic)** or **ChatGPT (OpenAI)** and chat about their jobs. Nobody types a key: the company keys live once in Railway.
+
+| Provider | Railway variable (Variables tab) | Optional model variable (default) |
+|---|---|---|
+| Grok (xAI) | `XAI_API_KEY` | `XAI_MODEL` (`grok-3`) |
+| Claude (Anthropic) | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-sonnet-4-20250514`) |
+| ChatGPT (OpenAI) | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-4o`) |
+
+Add one or all, let Railway redeploy, and the dropdown shows **(Ready)**. With no key the drawer shows a setup banner naming the variable. If a provider retires a model name, set the matching `*_MODEL` variable.
+
+**The server decides what each role can do** (`backend/services/ai_assistant.py`, using the same permissions as `backend/auth.py`). The model is only sent its role's tools, and every tool call is re-checked on the server, so a made-up tool name from the model is refused.
+
+| Role | Ask AI tools |
+|---|---|
+| Owner / PM | jobs, job costing, CSI + crew (with rates), pending approvals, MS tax, log receipt / hours, change orders (list, create), subcontracts (list, create), log sub draw, plus confirm-gated approvals |
+| Bookkeeper | jobs, job costing, pending approvals, MS tax, list change orders / subcontracts, confirm-gated receipt approval and sub-draw status |
+| Superintendent | jobs and costing **without** contract values / margins, CSI + crew names (no pay rates), log receipt / hours, list subcontracts, log sub draw |
+| Field | job names, CSI divisions, own receipts and hours, log receipt / hours as themselves. No costing, rates, change orders, subcontracts or approvals |
+
+**One-tap confirmation:** approving a receipt, timesheet or change order, or changing a sub-draw status, is never done by the AI directly. The assistant proposes it and the drawer shows a **Confirm / Cancel** card. The proposal is stored on the server for 15 minutes, tied to that user and company. `POST /v1/ai/confirm` only runs it for the same person, re-checks their permission, and records it in the audit log as channel `ai`, actor `<name> via Grok (xAI)` (or Claude / ChatGPT). Logging receipts and hours, and creating change orders or subcontracts, run immediately (still audited as channel `ai`; receipts and hours still land as pending for approval).
+
+Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/chat` (`{provider, messages, job_id?}`), `POST /v1/ai/confirm` (`{action_id, approve}`). Up to 6 tool rounds per question; 60 questions per person per hour (`CONTRACTOR_OPS_AI_MAX_PER_HOUR`). Calls use only Python's standard library (no new dependency). Chat text goes to the provider you pick. Chat history is kept only in the open browser tab.
 
 ## Tests
 ```bash

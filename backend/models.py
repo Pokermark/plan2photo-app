@@ -269,3 +269,19 @@ class SubcontractorDraw(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     subcontract: Mapped[Subcontract] = relationship()
 
+
+# ============================================================================= Phase 4 (Ask AI)
+class AiPendingAction(Base):
+    """A money / approval change the AI assistant proposed. Nothing runs until the same signed-in user taps Confirm."""
+    __tablename__ = "ai_pending_actions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(nullable=True, index=True)       # None = API-key service caller
+    provider: Mapped[str] = mapped_column(String(20))
+    tool: Mapped[str] = mapped_column(String(40))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    summary: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(12), default="pending")    # pending | executed | cancelled | expired
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -34,11 +34,11 @@ from ..integrations.estimate_import import EstimateParseError, parse_csv_text, p
 from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, ChangeOrderStatus, ChangeOrderUpdate,
                        CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
-                       UserCreate, UserUpdate)
+                       UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest)
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
-from ..services import ocr
+from ..services import ai_assistant, ocr
 from ..services.tax import calculate_ms_contractors_tax
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
@@ -101,6 +101,11 @@ async def _service_error(_req: Request, exc: ops.ServiceError):
 @app.exception_handler(EstimateParseError)
 async def _estimate_error(_req: Request, exc: EstimateParseError):
     return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.exception_handler(ai_assistant.AIError)
+async def _ai_error(_req: Request, exc: ai_assistant.AIError):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
 
 
 @app.exception_handler(PermissionError)
@@ -715,6 +720,23 @@ def export_quickbooks(job_id: int, db: DB, cid: CID, kind: Literal["expenses", "
 @v1.get("/audit-log", tags=["system"], dependencies=[need("audit.view")])
 def get_audit_log(db: DB, cid: CID, limit: int = 100):
     return ops.list_audit_log(db, cid, limit)
+
+
+# ----------------------------------------------------------------------------- Ask AI (Phase 4)
+@v1.get("/ai/providers", tags=["ai"], summary="Ask AI: which providers have a key, and what this login's role may do")
+def ai_providers(p: P):
+    return {"providers": ai_assistant.provider_list(), "role": p.role, "role_summary": ai_assistant.role_summary(p),
+            "allowed_tools": ai_assistant.tools_for(p)}
+
+
+@v1.post("/ai/chat", tags=["ai"], summary="Ask AI: chat with Grok, Claude or ChatGPT using only your role's tools")
+def ai_chat(body: AiChatRequest, p: P, db: DB):
+    return ai_assistant.chat(db, p, body.provider, [x.model_dump() for x in body.messages], body.job_id)
+
+
+@v1.post("/ai/confirm", tags=["ai"], summary="Ask AI: confirm (approve=true) or cancel a proposed approval")
+def ai_confirm(body: AiConfirmRequest, p: P, db: DB):
+    return ai_assistant.confirm_action(db, p, body.action_id, body.approve)
 
 
 app.include_router(auth_router)

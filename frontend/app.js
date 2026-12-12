@@ -41,6 +41,7 @@ const ROLE_LABEL = { owner: "Owner", pm: "Project Manager", bookkeeper: "Bookkee
 function showLogin(msg) {
   $("#loginView").hidden = false; document.body.classList.add("locked");
   $("#loginMsg").textContent = msg || ""; loadDemo();
+  window.dispatchEvent(new Event("co:signed-out"));
   setTimeout(() => $("#loginForm").elements.username.focus(), 50);
 }
 function hideLogin() { $("#loginView").hidden = true; document.body.classList.remove("locked"); }
@@ -94,6 +95,7 @@ function applyRole() {
     ? `<b>${esc(me.display_name)}</b><small>${ROLE_LABEL[me.role] || me.role}</small>`
     : `<b>${me.kind === "dev" ? "Local dev" : "API key"}</b><small>no login</small>`;
   document.body.dataset.role = me.role;
+  window.dispatchEvent(new Event("co:signed-in"));
   if (me.kind === "user") {
     S.name = me.display_name;
     $$(".myName").forEach(i => { i.value = me.display_name; i.readOnly = !can("receipts.view_all"); });

@@ -174,3 +174,18 @@ class DrawStatus(_Base):
     reviewed_by: Optional[str] = None
     note: Optional[str] = None
 
+
+class AiMessage(_Base):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=8000)
+
+
+class AiChatRequest(_Base):
+    provider: Literal["grok", "claude", "chatgpt"]
+    messages: list[AiMessage] = Field(min_length=1, max_length=60)
+    job_id: Optional[int] = None
+
+
+class AiConfirmRequest(_Base):
+    action_id: str = Field(min_length=4, max_length=80)
+    approve: bool

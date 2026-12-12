@@ -137,3 +137,50 @@ button.demo b{color:var(--accent2);font-size:13px}button.demo span{font-size:12p
 .costing .bar{width:64px}.costing td,.costing th{padding-left:5px;padding-right:5px}
 html,body{overflow-x:hidden}
 .costing.list td.div{white-space:normal;min-width:240px}
+
+/* ---------- Ask AI (Phase 4) ---------- */
+button.askai{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 14px;border-radius:99px;border:1.5px solid var(--accent);background:linear-gradient(180deg,#2a1c0d,#1f1509);color:var(--accent2);font-weight:700;letter-spacing:.01em;white-space:nowrap}
+button.askai b{font-weight:700}button.askai span{color:var(--accent);font-size:16px;line-height:1}
+button.askai:hover{background:var(--accent);color:#141414}button.askai:hover span{color:#141414}
+button.askai[hidden]{display:none}button.askai .short{display:none}
+.ai-backdrop{position:fixed;inset:0;z-index:38;background:rgba(5,8,12,.55);opacity:0;pointer-events:none;transition:opacity .2s}.ai-backdrop.show{opacity:1;pointer-events:auto}
+.ai-drawer{position:fixed;top:0;right:0;bottom:0;z-index:40;width:min(460px,100vw);display:flex;flex-direction:column;background:var(--bg);border-left:3px solid var(--accent);box-shadow:-12px 0 40px rgba(0,0,0,.5);transform:translateX(105%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s}
+.ai-drawer.open{transform:none;visibility:visible;transition:transform .22s ease}
+body.ai-open{overflow:hidden}
+.ai-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;background:#11151c;border-bottom:1px solid var(--line);padding-top:max(12px,env(safe-area-inset-top))}
+.ai-title{display:flex;align-items:center;gap:8px}.ai-title h2{margin:0;font-size:18px}.ai-spark{color:var(--accent);font-size:20px}
+.ai-headbtns{display:flex;gap:6px;align-items:center}.ai-headbtns button.icon{font-size:26px;line-height:1;width:44px}
+.ai-sub{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.ai-prov{flex:1 1 200px;font-size:12px;color:var(--muted)}.ai-prov select{margin-top:3px;min-height:42px;padding:8px 10px}
+.ai-role{display:inline-flex;align-items:center;border-radius:99px;padding:6px 12px;font-size:13px;font-weight:700;border:1px solid var(--accent);color:var(--accent2);background:#2a1c0d;white-space:nowrap}
+.ai-role[data-role=field]{border-color:var(--blue);color:#bae6fd;background:#10283a}.ai-role[data-role=superintendent]{border-color:var(--warn);color:#fde68a;background:#2e2808}
+.ai-role[data-role=bookkeeper]{border-color:#a78bfa;color:#ddd6fe;background:#221a3d}
+.ai-note{margin:10px 14px 0;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.45}
+.ai-note.setup{background:#2a1c0d;border:1px solid var(--accent);color:#ffe2c2}.ai-note.offline{background:#3f1414;border:1px solid var(--bad);color:#fecaca}
+.ai-note code,.aimsg code{background:#0b0e13;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12px;color:var(--accent2)}
+.ai-log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+.aimsg{max-width:92%;padding:10px 13px;border-radius:14px;font-size:15px;line-height:1.45;word-wrap:break-word}
+.aimsg p{margin:0 0 6px}.aimsg p:last-child{margin:0}.aimsg ul{margin:4px 0 6px 18px;padding:0}
+.aimsg.me{align-self:flex-end;background:var(--accent);color:#141414;border-bottom-right-radius:4px;font-weight:500}
+.aimsg.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.aimsg.welcome{background:transparent;border:1px dashed var(--line);color:var(--muted)}.aimsg.err{border-color:var(--bad);color:#fecaca}.aimsg.wait{color:var(--muted)}
+.aitools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.aitool{font-size:11.5px;font-weight:600;border-radius:99px;padding:2px 9px;background:#10283a;border:1px solid #1d4f73;color:#bae6fd}
+.aitool.blocked{background:#3f1414;border-color:#7f1d1d;color:#fecaca}
+.aimsg.pending{border:1.5px solid var(--accent);background:#1f1509;width:92%}
+.aipend-h{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:800;color:var(--accent2);margin-bottom:4px}.aipend-h.ok{color:#86efac}
+.aipend-s{font-size:15px;font-weight:600}
+.aipend-a{display:flex;gap:8px;margin-top:10px}.aipend-a button{flex:1;min-height:46px;font-size:16px}
+.aimsg.done{border-color:#166534;background:#0f2417}
+.aidots{display:inline-flex;gap:3px;vertical-align:middle}.aidots i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:aib 1s infinite ease-in-out}
+.aidots i:nth-child(2){animation-delay:.15s}.aidots i:nth-child(3){animation-delay:.3s}@keyframes aib{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.ai-chips{display:flex;flex-wrap:wrap;gap:8px;max-height:118px;overflow-y:auto;padding:8px 14px;border-top:1px solid var(--line)}
+button.aichip{flex:0 0 auto;min-height:38px;padding:6px 13px;border-radius:99px;font-size:13.5px;background:var(--panel2);border:1px solid var(--line);color:var(--text)}
+button.aichip:hover:not(:disabled){border-color:var(--accent);color:var(--accent2)}button.aichip:disabled{opacity:.45;cursor:not-allowed}
+.ai-form{display:flex;gap:8px;align-items:flex-end;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#11151c}
+.ai-form textarea{flex:1;min-height:46px;max-height:120px;resize:none;font-family:inherit;font-size:16px;padding:11px 12px}
+.ai-form button{min-width:76px;min-height:46px}.ai-form button:disabled,.ai-form textarea:disabled{opacity:.5;cursor:not-allowed}
+@media (max-width:640px){.ai-drawer{width:100vw;height:100dvh;border-left:none}.ai-backdrop{display:none}.aimsg{max-width:96%}
+  button.askai{padding:6px 11px;min-height:38px}button.askai b{font-size:13px}}
+@media (max-width:520px){button.askai .full{display:none}button.askai .short{display:inline}button.askai{padding:6px 10px;gap:4px}.ai-chips{max-height:none}}
+@media (prefers-reduced-motion:reduce){.ai-drawer,.ai-backdrop{transition:none}.aidots i{animation:none}}
