@@ -45,6 +45,7 @@ from ..services import ai_assistant, ocr, timeclock
 from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
+from ..services import photos as photo_svc
 from ..services import jobtread_sync
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
@@ -1046,6 +1047,70 @@ def chat_attachment(message_id: int, db: DB, p: P):
          summary="Translate a message's text to English or Spanish (cached on the message; needs an AI key)")
 def chat_translate(message_id: int, body: ChatTranslateRequest, db: DB, p: P):
     return chat_svc.translate_message(db, p, message_id, body.target_lang)
+
+
+# ----------------------------------------------------------------------------- Phase 12: Job Photos
+_PHOTO_UP = need("photos.upload")
+_PHOTO_VIEW = need("photos.view")
+_PHOTO_BODY_DOC = {"requestBody": {"content": {
+    "application/json": {"schema": {"type": "object", "required": ["job_id", "photo_base64"], "properties": {
+        "job_id": {"type": "integer"}, "photo_base64": {"type": "string", "description": "JPEG/PNG/WebP/GIF, max 10 MB, data-URL ok"},
+        "photo_mime": {"type": "string"}, "category": {"type": "string", "enum": list(photo_svc.CATEGORIES), "default": "progress"},
+        "caption": {"type": "string"}, "lat": {"type": "number"}, "lng": {"type": "number"}}}},
+    "multipart/form-data": {"schema": {"type": "object", "required": ["job_id", "photo"], "properties": {
+        "job_id": {"type": "integer"}, "photo": {"type": "string", "format": "binary"}, "category": {"type": "string"},
+        "caption": {"type": "string"}, "lat": {"type": "number"}, "lng": {"type": "number"}}}}}, "required": True}}
+
+
+@v1.post("/job-photos", status_code=201, tags=["photos"], dependencies=[_PHOTO_UP], openapi_extra=_PHOTO_BODY_DOC,
+         summary="Send in a jobsite photo: JSON (job_id + photo_base64) or multipart (job_id + photo file). Max 10 MB.")
+async def post_job_photo(request: Request, db: DB, p: P, actor: ACTOR):
+    ctype = (request.headers.get("content-type") or "").lower()
+    raw, data = None, {}
+    if ctype.startswith("multipart/form-data") or ctype.startswith("application/x-www-form-urlencoded"):
+        form = await request.form()
+        for k, v in form.multi_items():
+            if hasattr(v, "read"):
+                if k == "photo":
+                    raw = await v.read(photo_svc.MAX_PHOTO_BYTES + 1)
+                continue
+            data[k] = v
+    else:
+        try:
+            data = await request.json() if (await request.body()) else {}
+        except ValueError:
+            raise HTTPException(422, "Send JSON or multipart/form-data")
+        if not isinstance(data, dict):
+            raise HTTPException(422, "Send a JSON object")
+    if data.get("job_id") in (None, ""):
+        raise HTTPException(422, "job_id is required")
+    photo = photo_svc.decode_photo(raw=raw, b64=data.get("photo_base64"))
+    return photo_svc.upload(db, p, actor[0], job_id=data.get("job_id"), photo=photo, category=data.get("category"),
+                            caption=data.get("caption"), lat=data.get("lat"), lng=data.get("lng"))
+
+
+@v1.get("/job-photos", tags=["photos"], dependencies=[_PHOTO_VIEW],
+        summary="Job photo metadata (never bytes). Office roles: all company photos; field: only your own. Newest first.")
+def get_job_photos(db: DB, p: P, job_id: Optional[int] = None, category: Optional[str] = None,
+                   uploaded_by_user_id: Optional[int] = None, date_from: Optional[date] = None, date_to: Optional[date] = None,
+                   limit: int = Query(100, ge=1, le=500)):
+    return photo_svc.list_photos(db, p, job_id=job_id, category=category, uploaded_by_user_id=uploaded_by_user_id,
+                                 date_from=date_from, date_to=date_to, limit=limit)
+
+
+@v1.get("/job-photos/{photo_id}/image", tags=["photos"], dependencies=[_PHOTO_VIEW],
+        summary="The photo itself (authenticated). Office: any company photo; field: only your own; subcontractors: 403.")
+def get_job_photo_image(photo_id: int, db: DB, p: P):
+    ph = photo_svc.get_photo(db, p, photo_id, with_bytes=True)
+    return Response(ph.photo_bytes, media_type=ph.photo_mime, headers={"Cache-Control": "private, max-age=86400",
+                                                                         "X-Content-Type-Options": "nosniff"})
+
+
+@v1.delete("/job-photos/{photo_id}", tags=["photos"], dependencies=[_PHOTO_VIEW],
+           summary="Delete a photo: owner, PM, or the person who sent it.")
+def delete_job_photo(photo_id: int, db: DB, p: P, actor: ACTOR):
+    photo_svc.delete(db, p, actor[0], photo_id)
+    return {"deleted": True, "id": photo_id}
 
 
 # ----------------------------------------------------------------------------- Phase 8: subcontractor portal

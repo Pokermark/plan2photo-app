@@ -476,3 +476,26 @@ class ExternalAccount(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ============================================================================= Phase 12 (Job Photos)
+PHOTO_CATEGORIES = ("progress", "issue", "delivery", "inspection", "safety", "before_after", "other")
+
+
+class JobPhoto(Base):
+    """A jobsite photo sent in from the field. Bytes live in the database (survive Railway redeploys); the API only
+    ever returns metadata + image_url, and serves the bytes from an authenticated endpoint."""
+    __tablename__ = "job_photos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    uploaded_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    uploaded_by_name: Mapped[str] = mapped_column(String(120), default="")
+    category: Mapped[str] = mapped_column(String(20), default="progress", index=True)
+    caption: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    photo_bytes: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    photo_mime: Mapped[str] = mapped_column(String(64))
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    job: Mapped[Job] = relationship()

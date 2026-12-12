@@ -52,6 +52,9 @@ PERMISSIONS = {
     "timeclock.view_all": "See everyone's time clock punches and who is clocked in (with GPS)",
     "subportal.use": "Subcontractor portal: own assigned jobs, upload COI / W-9 / invoices / photos (subcontractor logins only)",
     "integrations.manage": "Connect JobTread and run the read-only JobTread sync (owner only)",
+    "photos.upload": "Job Photos: send in photos of the job from the field",
+    "photos.view": "Job Photos: see photos (your own, or everyone's with photos.view_all)",
+    "photos.view_all": "Job Photos: see every company photo (office roles)",
     "chat.use": "Team Chat: company / job channels, direct messages, photos and EN/ES translation (every role)",
 }
 _ALL = set(PERMISSIONS)
@@ -60,10 +63,13 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage"},
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
-                   "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use"},
+                   "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
+                   "photos.upload", "photos.view", "photos.view_all"},
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
-                       "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use"},
-    "field": {"jobs.view", "receipts.submit", "timesheets.submit", "timeclock.use", "chat.use"},
+                       "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
+                       "photos.upload", "photos.view", "photos.view_all"},
+    "field": {"jobs.view", "receipts.submit", "timesheets.submit", "timeclock.use", "chat.use",
+              "photos.upload", "photos.view"},
     # Outside subcontractor: NOTHING internal (no jobs list, costing, pay, timesheets, time clock, Ask AI, All-Hands chat).
     # Every /v1 route outside /v1/subportal, /v1/chat and /v1/sub-docs is refused for this role (see api/main.py).
     "subcontractor": {"subportal.use", "chat.use"},

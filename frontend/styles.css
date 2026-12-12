@@ -297,3 +297,39 @@ body[data-role=subcontractor] .jobbar{display:none}
 .punchphotos img{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#334155)}
 .photomodal{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .photomodal img{max-width:100%;max-height:90vh;border-radius:10px}
+
+/* Phase 12: Job Photos */
+.phsend h2{margin:0 0 8px}.phlabel{display:block;font-weight:700;margin:4px 0}
+.phjob{width:100%;min-height:54px;font-size:18px;padding:10px 12px}
+.phhint{color:#86efac;min-height:1.1em;margin:4px 0}
+.phbtns{display:grid;grid-template-columns:1fr;gap:10px;margin:8px 0}
+.phbtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;padding:12px 16px;border-radius:14px;border:2px solid var(--line);background:var(--panel2);color:var(--text);font-size:19px;font-weight:700;cursor:pointer;text-align:center;-webkit-tap-highlight-color:transparent}
+.phbtn.primary{min-height:84px;font-size:24px;background:var(--accent);color:#141414;border-color:var(--accent)}
+.phbtn:active{transform:scale(.98)}
+.phstage{display:flex;gap:8px;overflow-x:auto;padding:6px 0}.phstage[hidden]{display:none}
+.phchip{position:relative;flex:0 0 auto}.phchip img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:2px solid var(--ok)}
+.phx{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;padding:0;line-height:1;font-size:18px;background:#111;color:#fff;border:1px solid var(--line)}
+.phopt{margin:8px 0}.phpills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.phpill{min-height:44px;padding:8px 14px;border-radius:999px;border:2px solid var(--line);background:var(--panel2);color:var(--text);font-weight:600}
+.phpill.on{background:var(--accent);color:#141414;border-color:var(--accent)}
+.phnote{width:100%;min-height:48px;font-size:16px}
+.phsendbtn{min-height:64px;font-size:22px;margin-top:6px}.phsendbtn:disabled{opacity:.45}
+.phneed{min-height:1.1em;margin:4px 0}
+.phdone{margin-top:8px;padding:16px;border-radius:14px;background:#052e16;border:2px solid var(--ok);color:#86efac;font-size:24px;font-weight:800;text-align:center}
+.phdone[hidden]{display:none}
+.phfilters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.phfilters h2{margin:0;flex:1 1 100%}
+.phfilters select{flex:1 1 140px;min-height:44px}#phFUserWrap{display:contents}#phFUserWrap[hidden]{display:none}
+.phgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.phcard{position:relative;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--text);text-align:left}
+.phcard img{width:100%;aspect-ratio:1/1;object-fit:cover;display:block;background:#0b0e13}
+.phmeta{display:flex;flex-direction:column;gap:2px;padding:6px 8px;font-size:13px}.phmeta small{color:var(--muted)}.phmeta em{font-style:normal;color:var(--accent2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phbadge{position:absolute;top:6px;left:6px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#334155;color:#fff}
+.phbadge.inl{position:static;display:inline-block}
+.phbadge.progress{background:#0369a1}.phbadge.issue{background:#b91c1c}.phbadge.delivery{background:#7c3aed}.phbadge.inspection{background:#0f766e}.phbadge.safety{background:#b45309}.phbadge.before_after{background:#be185d}
+.phempty{grid-column:1/-1;text-align:center;padding:20px}
+.phbox .phboxin{display:flex;flex-direction:column;gap:8px;max-width:960px;width:100%;max-height:100%}
+.phbox img{max-height:68vh;object-fit:contain}
+.phboxcap{background:var(--panel);border-radius:10px;padding:10px 12px;color:var(--text);font-size:14px}
+.phboxbtns{display:flex;gap:8px;margin-top:8px}.phboxbtns button{flex:1;min-height:46px}
+.phboxbtns .danger{background:#7f1d1d;color:#fff;border:1px solid #b91c1c}
+@media (min-width:700px){.phbtns{grid-template-columns:2fr 1fr}.phgrid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}

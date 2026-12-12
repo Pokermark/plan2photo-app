@@ -37,6 +37,7 @@
   <button data-tab="dashboard" class="active" data-perm="costing.full|costing.budget"><span>&#9638;</span>Job Costing</button>
   <button data-tab="receipts" data-perm="receipts.submit"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
   <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
+  <button data-tab="photos" data-perm="photos.upload|photos.view"><span>&#128247;</span>Job Photos</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
   <button data-tab="tools" data-perm="exports|jobs.manage"><span>&#8681;</span>Exports</button>
@@ -191,6 +192,38 @@
       <div id="tsQueue" class="queue"></div>
     </div>
     <div class="panel"><h2 id="tsRecentTitle">Recent Hours</h2><div id="tsRecent" class="queue compact"></div></div>
+  </section>
+
+  <section id="tab-photos" class="tab">
+    <div class="card phsend">
+      <h2>&#128247; Job Photos</h2>
+      <label class="phlabel" for="phJob">Which job?</label>
+      <select id="phJob" class="phjob" aria-label="Job"></select>
+      <p class="fine phhint" id="phJobHint" role="status"></p>
+      <div class="phbtns">
+        <label class="phbtn primary">&#128247; Take Photo<input type="file" id="phCam" accept="image/*" capture="environment" hidden></label>
+        <label class="phbtn">&#128444; Choose from Library<input type="file" id="phLib" accept="image/*" multiple hidden></label>
+      </div>
+      <div id="phStage" class="phstage" hidden></div>
+      <div class="phopt">
+        <div id="phPills" class="phpills" role="group" aria-label="What kind of photo (optional)"></div>
+        <input id="phNote" class="phnote" maxlength="500" placeholder="Quick note (optional)" autocomplete="off" aria-label="Quick note (optional)">
+      </div>
+      <button type="button" id="phSend" class="primary big phsendbtn" disabled>Send Photo</button>
+      <p class="fine phneed" id="phNeed" role="status"></p>
+      <div id="phDone" class="phdone" role="status" aria-live="polite" hidden></div>
+    </div>
+    <div class="card">
+      <div class="phfilters">
+        <h2>Photo gallery</h2>
+        <select id="phFJob" aria-label="Filter by job"></select>
+        <select id="phFCat" aria-label="Filter by type"><option value="">All types</option>
+          <option value="progress">Progress</option><option value="issue">Issue</option><option value="delivery">Delivery</option>
+          <option value="inspection">Inspection</option><option value="safety">Safety</option><option value="before_after">Before / After</option><option value="other">Other</option></select>
+        <span id="phFUserWrap"><select id="phFUser" aria-label="Filter by who sent it"><option value="">Everyone</option></select></span>
+      </div>
+      <div id="phGrid" class="phgrid"></div>
+    </div>
   </section>
 
   <section id="tab-cos" class="tab">
@@ -507,5 +540,6 @@
 <script src="/crewmap.js"></script>
 <script src="/subportal.js"></script>
 <script src="/jobtread.js"></script>
+<script src="/photos.js"></script>
 </body>
 </html>
