@@ -23,9 +23,19 @@
 
   function row(label, v) { return "<tr><td>" + esc(label) + "</td><td class='num'>" + v + "</td></tr>"; }
 
+  const ROLE_LABEL = { owner: "Owner", pm: "Project Manager", superintendent: "Superintendent", bookkeeper: "Bookkeeper", field: "Field" };
+
+  function renderEmployees(list) {
+    if (!list || !list.length) return "";
+    return "<h4>Team members</h4><table class='costing list'><tr><th>Name</th><th>Email</th><th>JobTread role</th><th>Contractor Ops role</th><th>Result</th></tr>" +
+      list.map(e => "<tr><td>" + esc(e.name) + "</td><td>" + esc(e.email || "") + "</td><td>" + esc(e.jobtread_role || "") + "</td><td>" +
+        esc(ROLE_LABEL[e.role || e.mapped_role] || e.role || e.mapped_role || "") + "</td><td>" + esc(e.action ? e.action + (e.reason ? " (" + e.reason + ")" : "") : "") + "</td></tr>").join("") + "</table>";
+  }
+
   function renderPreview(r) {
     const w = r.would_import, j = r.jobtread;
     let h = "<h3>Preview &mdash; nothing saved yet</h3><table class='costing list'>" +
+      row("Employees (new / updated / unchanged)", w.employees_created + " / " + w.employees_updated + " / " + w.employees_unchanged) +
       row("Jobs (new / updated / unchanged)", w.jobs_created + " / " + w.jobs_updated + " / " + w.jobs_unchanged) +
       row("Skipped Template / test jobs", w.jobs_skipped) +
       row("Vendors / customers", j.vendors + " / " + j.customers) +
@@ -35,18 +45,20 @@
     h += "<table class='costing list'><tr><th>Job</th><th>Status</th><th class='num'>Contract</th><th class='num'>Budget</th><th class='num'>Approved bills</th></tr>" +
       j.jobs.map(x => "<tr><td>" + esc(x.name) + "<div class='fine'>" + esc(x.site) + (x.budget_basis === "price" ? " &middot; budget from JobTread prices (no costs entered)" : "") + "</div></td><td>" + esc(x.status) +
         "</td><td class='num'>" + money(x.contract_price) + "</td><td class='num'>" + money(x.budget_total) + "</td><td class='num'>" + x.approved_bills + " &middot; " + money(x.approved_bills_total) + "</td></tr>").join("") + "</table>";
+    h += renderEmployees(w.employees);
     if (j.skipped_jobs.length) h += "<p class='fine'>Skipped: " + j.skipped_jobs.map(x => esc(x.name)).join(", ") + "</p>";
     return h;
   }
 
   function renderSync(r) {
     return "<h3>&#10003; Synced from JobTread</h3><table class='costing list'>" +
+      row("Employees created / updated / unchanged", r.employees_created + " / " + r.employees_updated + " / " + r.employees_unchanged) +
       row("Jobs created / updated / unchanged", r.jobs_created + " / " + r.jobs_updated + " / " + r.jobs_unchanged) +
       row("Vendors synced", r.vendors_synced) + row("Customers synced", r.customers_synced) +
       row("Budget lines synced", r.budget_lines_synced + " (" + money(r.budget_total) + ")") +
       row("Approved vendor bills synced", r.bills_synced + " (" + money(r.actuals_imported) + ")") +
-      row("New bill lines this run", r.bill_lines_created) + row("Skipped Template / test jobs", r.jobs_skipped) + "</table>" +
-      "<p class='fine'>Running it again only updates what changed in JobTread &mdash; it never creates duplicates. New jobs come in as Residential; switch any commercial job to Commercial under Setup so MS contractor's tax is applied.</p>";
+      row("New bill lines this run", r.bill_lines_created) + row("Skipped Template / test jobs", r.jobs_skipped) + "</table>" + renderEmployees(r.employees) +
+      "<p class='fine'>New team members get a random password they never see: set their 4-digit clock PIN or password under Setup &rarr; Users. Running it again only updates what changed in JobTread &mdash; it never creates duplicates. New jobs come in as Residential; switch any commercial job to Commercial under Setup so MS contractor's tax is applied.</p>";
   }
 
   async function run(kind) {

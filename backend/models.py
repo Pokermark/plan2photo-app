@@ -197,6 +197,8 @@ class UserAccount(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     # Phase 10: 4-digit time-clock PIN (salted PBKDF2-SHA256, never plaintext, never returned - only has_clock_pin)
     clock_pin_hash: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    # Phase 11 (v7.3.0): JobTread user id (read-only employee sync links logins to JobTread team members by it)
+    jobtread_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     employee: Mapped[Optional[Employee]] = relationship()

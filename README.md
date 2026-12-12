@@ -290,3 +290,12 @@ punches / hours. The Crew Timesheet form needs `timesheets.submit_any` and the C
 - A manager clocking a crew member in/out may leave the PIN blank (override); the photo is still required.
 - API: POST /v1/timeclock/clock-in and /clock-out accept JSON (pin, photo_base64, photo_mime) or multipart (form fields + file field "photo"). POST /v1/users/{id}/clock-pin sets a PIN. Photos: GET /v1/timeclock/punches/{id}/photo/in or /out (office roles any punch, field only their own, subcontractors never).
 - Startup migration adds user_accounts.clock_pin_hash and the four time_punches photo columns with no data loss.
+
+
+## Phase 11 (v7.3.0): read-only JobTread employee sync
+
+- Setup > Integrations > JobTread Sync (Preview + Sync) now also reads the JobTread team (organization memberships: role + user name/email) - read-only, nothing is ever written to JobTread.
+- Roles: Admin / Owner -> owner, Project Manager -> pm, Superintendent -> superintendent, Bookkeeper / Accountant / Accounting -> bookkeeper, Field Employee / Field / Crew / anything else -> field.
+- New team members become active logins (lower-case email as username, JobTread name, mapped role, jobtread_user_id) with a random unguessable password (secrets.token_urlsafe(32), hashed). Nobody can sign in until the owner sets a password or 4-digit clock PIN in Setup > Users. Field logins are linked to a crew member (an existing one with the same name, or a new one at a $0 rate for the owner to set).
+- Existing logins are matched by jobtread_user_id first, then case-insensitive email. A matching login keeps its password, clock PIN, active flag and role (an owner is never downgraded); only jobtread_user_id and the display name are filled in/updated. People without an email, and test records (when "Skip Template & test records" is on), are skipped.
+- Re-running creates zero duplicates. A startup migration adds the nullable user_accounts.jobtread_user_id column (SQLite + PostgreSQL, no data loss).

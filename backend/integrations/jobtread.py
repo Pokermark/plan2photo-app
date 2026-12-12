@@ -224,6 +224,12 @@ class JobTreadClient:
     def list_documents(self, org_id: str) -> list[dict]:
         return self._org_list(org_id, "documents", self.DOCUMENT_NODES)
 
+    MEMBERSHIP_NODES = {"id": {}, "role": {"id": {}, "name": {}}, "user": {"id": {}, "name": {}, "emailAddress": {}}}
+
+    def list_memberships(self, org_id: str) -> list[dict]:
+        """Phase 11: the organization's team (read-only): membership id, role {id name}, user {id name emailAddress}."""
+        return self._org_list(org_id, "memberships", self.MEMBERSHIP_NODES)
+
     def list_job_cost_items(self, job_id: str) -> list[dict]:
         """Budget items (document = null) AND document line items (vendor bills, customer orders...) of one job."""
         return self.paginate("job", {"id": job_id}, "costItems", self.COST_ITEM_NODES)
@@ -236,6 +242,7 @@ class JobTreadClient:
         items = {j["id"]: self.list_job_cost_items(j["id"]) for j in jobs if job_filter is None or job_filter(j)}
         return {"organization": org, "jobs": jobs, "accounts": self.list_accounts(oid),
                 "cost_codes": self.list_cost_codes(oid), "documents": self.list_documents(oid),
+                "memberships": self.list_memberships(oid),
                 "job_cost_items": items, "requests": self.requests_made}
 
     # ------------------------------------------------------------------ (future) write side - intentionally disabled

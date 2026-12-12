@@ -15,13 +15,14 @@ line PRICE is used and the job is flagged budget_basis='price'.
 from __future__ import annotations
 
 import re
+import secrets
 import time
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -91,6 +92,51 @@ def job_display_name(jt: dict) -> str:
 
 def is_test_job(jt: dict) -> bool:
     return is_test_name(_customer(jt).get("name")) or is_test_name(jt.get("name"))
+
+
+# ----------------------------------------------------------------------------- Phase 11: employees (JobTread team)
+def map_role(jobtread_role: Optional[str]) -> str:
+    """JobTread membership role name -> Contractor Ops user role (default: field)."""
+    r = re.sub(r"[^a-z]+", " ", (jobtread_role or "").lower()).strip()
+    if r in ("admin", "administrator", "owner") or r.endswith(" admin") or r.startswith("owner"):
+        return "owner"
+    if "project manager" in r or r == "pm":
+        return "pm"
+    if "superintendent" in r:
+        return "superintendent"
+    if any(w in r for w in ("bookkeeper", "accountant", "accounting")):
+        return "bookkeeper"
+    return "field"                                     # Field Employee / Field / Crew / anything else
+
+
+def _employees_from_memberships(memberships: list[dict], skip_test_records: bool) -> tuple[list[dict], list[dict]]:
+    """(importable team members, skipped) - one entry per JobTread user; the highest mapped role wins when a
+    user holds several memberships."""
+    rank = {"owner": 0, "pm": 1, "superintendent": 2, "bookkeeper": 3, "field": 4}
+    by_user: dict[str, dict] = {}
+    skipped = []
+    for mem in memberships or []:
+        u = mem.get("user") or {}
+        uid = u.get("id")
+        name = (u.get("name") or "").strip()
+        email = (u.get("emailAddress") or "").strip().lower()
+        role_name = (mem.get("role") or {}).get("name")
+        if not uid:
+            continue
+        if not email or "@" not in email or len(email) < 5:
+            skipped.append({"jobtread_user_id": uid, "name": name, "email": email, "jobtread_role": role_name,
+                            "mapped_role": map_role(role_name), "action": "skipped", "reason": "no email address in JobTread"})
+            continue
+        if skip_test_records and is_test_name(name):
+            skipped.append({"jobtread_user_id": uid, "name": name, "email": email, "jobtread_role": role_name,
+                            "mapped_role": map_role(role_name), "action": "skipped", "reason": "test record"})
+            continue
+        e = {"jobtread_user_id": uid, "name": name or email, "email": email, "jobtread_role": role_name,
+             "mapped_role": map_role(role_name)}
+        old = by_user.get(uid)
+        if old is None or rank[e["mapped_role"]] < rank[old["mapped_role"]]:
+            by_user[uid] = e
+    return sorted(by_user.values(), key=lambda x: (x["name"].lower(), x["email"])), skipped
 
 
 # ============================================================================= plan (pure: no database)
@@ -182,8 +228,10 @@ def build_plan(snap: dict, skip_test_records: bool = True) -> dict:
     ccs = snap.get("cost_codes") or []
     divisions_used = sorted({ln["csi_code"] for j in plan_jobs for ln in j["budget_lines"]}
                             | {ln["csi_code"] for b in bills for ln in b["lines"]})
+    employees, employees_skipped = _employees_from_memberships(snap.get("memberships") or [], skip_test_records)
     return {
         "organization": snap.get("organization") or {}, "skip_test_records": skip_test_records,
+        "employees": employees, "employees_skipped": employees_skipped,
         "jobs": plan_jobs, "skipped_jobs": [{"jobtread_job_id": j["id"], "number": j.get("number"),
                                              "name": job_display_name(j)} for j in skipped_jobs],
         "accounts": accounts, "accounts_skipped": accounts_skipped, "bills": bills, "bills_skipped": bills_skipped,
@@ -212,10 +260,65 @@ def _set(obj, field: str, value) -> bool:
     return False
 
 
+def _apply_employees(session: Session, company_id: int, plan: dict, actor: str, channel: str) -> list[dict]:
+    """JobTread team -> user_accounts. Existing logins keep their password, PIN, active flag and role (an owner is never
+    downgraded); only jobtread_user_id and the display name are filled in. New logins get a random unguessable password."""
+    from .. import auth
+    out: list[dict] = [dict(e) for e in plan.get("employees_skipped") or []]
+    for e in plan.get("employees") or []:
+        row = {k: e[k] for k in ("jobtread_user_id", "name", "email", "jobtread_role", "mapped_role")}
+        u = session.scalar(select(m.UserAccount).where(m.UserAccount.company_id == company_id,
+                                                       m.UserAccount.jobtread_user_id == e["jobtread_user_id"]))
+        if u is None:
+            u = session.scalar(select(m.UserAccount).where(func.lower(m.UserAccount.username) == e["email"]))
+            if u is not None and u.company_id != company_id:
+                out.append({**row, "action": "skipped", "reason": "email already used by a login in another company"})
+                continue
+            if u is not None and u.jobtread_user_id and u.jobtread_user_id != e["jobtread_user_id"]:
+                out.append({**row, "action": "skipped", "reason": "login already linked to a different JobTread user"})
+                continue
+        if u is None:
+            emp = None
+            if e["mapped_role"] == "field":      # the app requires every field login to be linked to a crew member
+                emp = session.scalar(select(m.Employee).where(
+                    m.Employee.company_id == company_id, func.lower(m.Employee.name) == e["name"].lower(),
+                    m.Employee.active.is_(True)))
+                if emp is not None and session.scalar(select(m.UserAccount.id).where(
+                        m.UserAccount.company_id == company_id, m.UserAccount.employee_id == emp.id)):
+                    emp = None                   # that crew member already has a login
+                if emp is None:
+                    emp = m.Employee(company_id=company_id, name=e["name"][:120], role="field")
+                    session.add(emp)
+                    session.flush()
+            u = m.UserAccount(company_id=company_id, username=e["email"], display_name=e["name"][:120],
+                              password_hash=auth.hash_password(secrets.token_urlsafe(32)), role=e["mapped_role"],
+                              employee_id=emp.id if emp else None, active=True, is_demo=False,
+                              jobtread_user_id=e["jobtread_user_id"])
+            session.add(u)
+            session.flush()
+            audit(session, company_id, "user.create", "user_account", u.id, actor, channel,
+                  {"username": u.username, "role": u.role, "source": SOURCE, "jobtread_user_id": u.jobtread_user_id})
+            out.append({**row, "action": "created", "role": u.role})
+            continue
+        changed = _set(u, "jobtread_user_id", e["jobtread_user_id"]) | (bool(e["name"]) and _set(u, "display_name", e["name"][:120]))
+        if changed:
+            audit(session, company_id, "user.jobtread_link", "user_account", u.id, actor, channel,
+                  {"username": u.username, "jobtread_user_id": u.jobtread_user_id})
+        out.append({**row, "action": "updated" if changed else "unchanged", "role": u.role})
+    session.flush()
+    return out
+
+
 def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobTread sync", channel: str = "api") -> dict:
     c: dict[str, Any] = defaultdict(int)
     c["divisions_created"] = _ensure_divisions(session, company_id, plan["divisions_used"])
     now = utcnow()
+
+    # ---- employees (JobTread team members -> logins)
+    employees = _apply_employees(session, company_id, plan, actor, channel)
+    ecount = defaultdict(int)
+    for e in employees:
+        ecount[e["action"]] += 1
 
     # ---- accounts
     existing = {a.external_id: a for a in session.scalars(select(m.ExternalAccount).where(
@@ -361,6 +464,10 @@ def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobT
     result = {
         "organization_name": org.get("name"), "organization_id": org.get("id"),
         "skip_test_records": plan["skip_test_records"],
+        "employees_synced": ecount["created"] + ecount["updated"] + ecount["unchanged"],
+        "employees_created": ecount["created"], "employees_updated": ecount["updated"],
+        "employees_unchanged": ecount["unchanged"], "employees_skipped": ecount["skipped"],
+        "employees": employees,
         "jobs_created": c["jobs_created"], "jobs_updated": c["jobs_updated"], "jobs_unchanged": c["jobs_unchanged"],
         "jobs_linked": c["jobs_linked"], "jobs_skipped": len(plan["skipped_jobs"]),
         "vendors_synced": c["vendors_created"] + c["vendors_updated"] + c["vendors_unchanged"],
@@ -396,6 +503,9 @@ def plan_summary(plan: dict) -> dict:
     f = float
     return {
         "organization": plan["organization"],
+        "employees": [{k: e[k] for k in ("name", "email", "jobtread_role", "mapped_role")} for e in plan["employees"]],
+        "employees_skipped": [{k: e.get(k) for k in ("name", "email", "jobtread_role", "reason")}
+                              for e in plan["employees_skipped"]],
         "jobs": [{"jobtread_job_id": j["jobtread_job_id"], "number": j["number"], "name": j["name"],
                   "client_name": j["client_name"], "site": j["site"], "status": j["status"],
                   "jobtread_status": j["jobtread_status"], "contract_price": f(j["contract_price"]),
@@ -480,5 +590,5 @@ def status(session: Session, company_id: int, client: Optional[JobTreadClient] =
     return out
 
 
-__all__ = ["build_plan", "apply_plan", "preview", "sync", "status", "fetch_plan", "plan_summary", "is_test_name",
+__all__ = ["map_role", "build_plan", "apply_plan", "preview", "sync", "status", "fetch_plan", "plan_summary", "is_test_name",
            "division_of", "cost_type_of", "JobTreadError", "JobTreadNotConfigured"]

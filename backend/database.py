@@ -104,6 +104,8 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("time_punches", "clock_in_photo_mime", String(64), None),
     ("time_punches", "clock_out_photo_bytes", LargeBinary(), None),
     ("time_punches", "clock_out_photo_mime", String(64), None),
+    # Phase 11: JobTread employee sync key
+    ("user_accounts", "jobtread_user_id", String(64), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (

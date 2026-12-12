@@ -83,7 +83,23 @@ def make_data():
     codes = [{"id": f"cc{k}", "name": f"code {k}", "number": f"{k:02d}", "parentCostCode": None} for k in (0, 1, 3, 6)] + \
             [{"id": f"cd{k}", "name": f"detail {k}", "number": f"01 {k:02d} 00.01", "parentCostCode": {"id": "cc1"}} for k in range(150)]
     return {"jobs": jobs, "job_items": {"J1": j1, "J2": j2, "J3": [], "J4": j4}, "documents": docs, "accounts": accounts,
-            "cost_codes": codes}
+            "cost_codes": codes, "memberships": make_memberships()}
+
+
+def mem(i, name, email, role):
+    return {"id": f"m{i}", "role": {"id": f"r{role}", "name": role}, "user": {"id": f"u{i}", "name": name, "emailAddress": email}}
+
+
+def make_memberships():
+    """The 7 Calhoun & Co team members (+ a test user, one with no email) as JobTread returns them."""
+    return [mem(1, "Allen Mize", "Allen@Calhoun.test", "Admin"), mem(2, "Bethany Hungerford", "bethany@calhoun.test", "Admin"),
+            mem(3, "Hailey Hungerford", "hailey@calhoun.test", "Admin"),
+            mem(4, "Israel Broussard", "israel@calhoun.test", "Project Manager"),
+            mem(5, "Erik Jackson", "erik@calhoun.test", "Field Employee"),
+            mem(6, "Isaac Sanchez", "isaac@calhoun.test", "Field Employee"),
+            mem(7, "James Graves", "james@calhoun.test", "Field Employee"),
+            mem(8, "Jason test", "jason@calhoun.test", "Admin"),
+            mem(9, "No Email", "", "Field Employee")]
 
 
 class FakePave:
@@ -114,7 +130,8 @@ class FakePave:
             o = q["organization"]
             assert o["$"]["id"] == ORG
             res = {}
-            for field, key in (("jobs", "jobs"), ("accounts", "accounts"), ("costCodes", "cost_codes"), ("documents", "documents")):
+            for field, key in (("jobs", "jobs"), ("accounts", "accounts"), ("costCodes", "cost_codes"), ("documents", "documents"),
+                               ("memberships", "memberships")):
                 if field in o:
                     res[field] = self._page(self.data[key], o[field])
             out["organization"] = res
@@ -409,7 +426,7 @@ def test_frontend_jobtread_card():
     js = (FRONTEND / "jobtread.js").read_text()
     assert "/v1/integrations/jobtread/" in js and 'run("sync")' in js and 'run("preview")' in js and "skip_test_records" in js
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v7.2.0" in sw and "/jobtread.js" in sw
+    assert "co-shell-v7.3.0" in sw and "/jobtread.js" in sw
 
 
 # ----------------------------------------------------------------------------- v7.1.0 field-role crew timesheet lock-down
@@ -461,3 +478,215 @@ def test_frontend_hides_crew_timesheet_from_field():
     for role in ("owner", "pm", "bookkeeper", "superintendent"):
         assert {"timesheets.view_all", "timeclock.view_all"} <= ROLE_PERMISSIONS[role]
     assert "integrations.manage" in ROLE_PERMISSIONS["owner"] and "integrations.manage" not in ROLE_PERMISSIONS["pm"]
+
+
+
+# ----------------------------------------------------------------------------- Phase 11 (v7.3.0): employee sync
+NEW_PEOPLE = {"allen@calhoun.test": "owner", "bethany@calhoun.test": "owner", "hailey@calhoun.test": "owner",
+              "israel@calhoun.test": "pm", "erik@calhoun.test": "field", "isaac@calhoun.test": "field",
+              "james@calhoun.test": "field"}
+
+
+def _users(s):
+    from backend import models as m
+    return {u.username: u for u in s.scalars(select(m.UserAccount))}
+
+
+def test_role_mapping():
+    cases = {"Admin": "owner", "admin": "owner", "Owner": "owner", "Administrator": "owner", "Project Manager": "pm",
+             "project-manager": "pm", "Superintendent": "superintendent", "Bookkeeper": "bookkeeper",
+             "Accountant": "bookkeeper", "Accounting": "bookkeeper", "Field Employee": "field", "Field": "field",
+             "Crew": "field", "Estimator": "field", "": "field", None: "field"}
+    for name, want in cases.items():
+        assert jts.map_role(name) == want, name
+    from backend import models as m
+    assert set(cases.values()) <= set(m.USER_ROLES)
+
+
+def test_client_reads_memberships_read_only(pave):
+    c = JobTreadClient()
+    rows = c.list_memberships(ORG)
+    assert len(rows) == 9 and rows[0]["user"]["emailAddress"] == "Allen@Calhoun.test" and rows[0]["role"]["name"] == "Admin"
+    q = [p["query"]["organization"]["memberships"] for p in pave.calls if "organization" in p["query"]]
+    assert q and q[0]["nodes"] == {"id": {}, "role": {"id": {}, "name": {}},
+                                   "user": {"id": {}, "name": {}, "emailAddress": {}}}
+    assert set(pave.calls[0]["query"]) - {"$"} == {"organization"}                      # a read root only
+
+
+def test_memberships_paginate(monkeypatch, pave):
+    pave.data["memberships"] = [mem(i, f"Person {i}", f"p{i}@calhoun.test", "Field") for i in range(130)]
+    assert len(JobTreadClient().list_memberships(ORG)) == 130                           # 3 pages (cap 50)
+
+
+def test_build_plan_employees(pave):
+    plan = jts.build_plan(JobTreadClient().snapshot())
+    assert {e["email"]: e["mapped_role"] for e in plan["employees"]} == NEW_PEOPLE
+    assert [x["name"] for x in plan["employees_skipped"]] == ["Jason test", "No Email"]
+    allen = next(e for e in plan["employees"] if e["name"] == "Allen Mize")
+    assert allen["jobtread_role"] == "Admin" and allen["jobtread_user_id"] == "u1"
+    keep = jts.build_plan(JobTreadClient().snapshot(), skip_test_records=False)
+    assert "jason@calhoun.test" in {e["email"] for e in keep["employees"]}
+    assert [x["name"] for x in keep["employees_skipped"]] == ["No Email"]
+
+
+def test_new_employees_created_with_random_passwords(seeded, pave):
+    from backend import auth, models as m
+    from backend.database import SessionLocal
+    with SessionLocal() as s:
+        r = jts.sync(s, 1)
+        s.commit()
+        assert (r["employees_created"], r["employees_updated"], r["employees_unchanged"]) == (7, 0, 0)
+        assert r["employees_skipped"] == 2 and r["employees_synced"] == 7
+        users = _users(s)
+        for email, role in NEW_PEOPLE.items():
+            u = users[email]
+            assert u.role == role and u.active and not u.is_demo and u.jobtread_user_id and u.clock_pin_hash is None
+            assert u.password_hash.startswith("scrypt$")
+        assert users["allen@calhoun.test"].display_name == "Allen Mize"           # lower-cased email, JobTread name
+        hashes = [users[e].password_hash for e in NEW_PEOPLE]
+        assert len(set(hashes)) == 7                                              # every password is different
+        for pw in ("password", "changeme", "Demo-Owner-2026", "allen@calhoun.test", "Calhoun2026", ""):
+            assert not any(auth.verify_password(pw, h) for h in hashes)
+        assert "jason@calhoun.test" not in users and "" not in users
+        # the field logins are linked to crew members (the app requires it so they can only clock themselves)
+        for e in ("erik", "isaac", "james"):
+            u = users[f"{e}@calhoun.test"]
+            assert u.employee_id and s.get(m.Employee, u.employee_id).name.lower().startswith(e)
+        assert users["israel@calhoun.test"].employee_id is None
+        by = {e["email"]: e for e in r["employees"] if e["action"] == "created"}
+        assert by["israel@calhoun.test"]["mapped_role"] == "pm" and by["israel@calhoun.test"]["jobtread_role"] == "Project Manager"
+        assert "password" not in json.dumps(r).lower()
+
+
+def test_resync_is_idempotent_zero_duplicates(seeded, pave):
+    from backend import models as m
+    from backend.database import SessionLocal
+    with SessionLocal() as s:
+        jts.sync(s, 1)
+        s.commit()
+        n_users, n_emps = s.scalar(select(func.count(m.UserAccount.id))), s.scalar(select(func.count(m.Employee.id)))
+        hashes = {u.username: u.password_hash for u in s.scalars(select(m.UserAccount))}
+        r2 = jts.sync(s, 1)
+        s.commit()
+        assert (r2["employees_created"], r2["employees_updated"], r2["employees_unchanged"]) == (0, 0, 7)
+        assert s.scalar(select(func.count(m.UserAccount.id))) == n_users and s.scalar(select(func.count(m.Employee.id))) == n_emps
+        assert {u.username: u.password_hash for u in s.scalars(select(m.UserAccount))} == hashes
+        assert s.scalar(select(func.count(m.UserAccount.jobtread_user_id))) == 7
+        # name change in JobTread is picked up, nothing else moves
+        pave.data["memberships"][4]["user"]["name"] = "Erik T. Jackson"
+        r3 = jts.sync(s, 1)
+        s.commit()
+        assert r3["employees_updated"] == 1 and r3["employees_unchanged"] == 6
+        assert _users(s)["erik@calhoun.test"].display_name == "Erik T. Jackson"
+
+
+def test_existing_users_keep_password_pin_active_and_owner(seeded, pave):
+    from backend import auth, models as m
+    from backend.database import SessionLocal
+    pave.data["memberships"] = [
+        mem(1, "Demo Owner Renamed", "OWNER@demo.local", "Field Employee"),     # JobTread says field, but is an owner here
+        mem(2, "Pat PM", "pm@demo.local", "Superintendent"),
+        mem(3, "Fran Field", "field@demo.local", "Admin"),
+        mem(4, "Inactive Ivy", "super@demo.local", "Field")]
+    with SessionLocal() as s:
+        users = _users(s)
+        users["super@demo.local"].active = False
+        s.commit()
+        before = {k: (u.password_hash, u.clock_pin_hash, u.active, u.role, u.employee_id) for k, u in _users(s).items()}
+        assert before["owner@demo.local"][1] and before["owner@demo.local"][3] == "owner"
+        n = len(before)
+        r = jts.sync(s, 1)
+        s.commit()
+        assert (r["employees_created"], r["employees_updated"]) == (0, 4)
+        after = _users(s)
+        assert len(after) == n
+        for k, u in after.items():
+            assert (u.password_hash, u.clock_pin_hash, u.active, u.role, u.employee_id) == before[k], k
+        assert auth.verify_password("Demo-Owner-2026", after["owner@demo.local"].password_hash)
+        assert after["owner@demo.local"].role == "owner" and after["super@demo.local"].active is False
+        assert after["owner@demo.local"].jobtread_user_id == "u1" and after["owner@demo.local"].display_name == "Demo Owner Renamed"
+        assert after["pm@demo.local"].role == "pm" and after["field@demo.local"].role == "field"
+        assert r2_unchanged(s) == 4
+
+
+def r2_unchanged(s):
+    return jts.sync(s, 1)["employees_unchanged"]
+
+
+def test_match_by_jobtread_user_id_first(seeded, pave):
+    from backend.database import SessionLocal
+    pave.data["memberships"] = [mem(1, "Allen Mize", "allen@calhoun.test", "Admin")]
+    with SessionLocal() as s:
+        jts.sync(s, 1)
+        s.commit()
+        pave.data["memberships"] = [mem(1, "Allen Mize", "allen.new@calhoun.test", "Admin")]    # email changed in JobTread
+        r = jts.sync(s, 1)
+        s.commit()
+        assert r["employees_created"] == 0 and r["employees_unchanged"] == 1
+        assert list(_users(s).keys()).count("allen.new@calhoun.test") == 0 and "allen@calhoun.test" in _users(s)
+
+
+def test_preview_includes_employees_and_saves_nothing(seeded, pave):
+    from backend import models as m
+    from backend.database import SessionLocal
+    with SessionLocal() as s:
+        n = s.scalar(select(func.count(m.UserAccount.id)))
+    from backend.database import SessionLocal as SL
+    pv = jts.preview(SL, 1)
+    assert pv["would_import"]["employees_created"] == 7 and pv["would_import"]["employees_synced"] == 7
+    assert len(pv["jobtread"]["employees"]) == 7 and pv["jobtread"]["employees"][0].keys() >= {"name", "email", "jobtread_role", "mapped_role"}
+    assert {e["action"] for e in pv["would_import"]["employees"] if e["action"] != "skipped"} == {"created"}
+    with SL() as s:
+        assert s.scalar(select(func.count(m.UserAccount.id))) == n
+
+
+def test_startup_migration_adds_user_jobtread_user_id(tmp_path):
+    from sqlalchemy import create_engine, inspect, text
+    from backend.database import migration_statements, run_startup_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 'old2.db'}")
+    with eng.begin() as c:
+        c.execute(text("CREATE TABLE user_accounts (id INTEGER PRIMARY KEY, username VARCHAR(200), password_hash VARCHAR(300), "
+                       "clock_pin_hash VARCHAR(200), role VARCHAR(20), active BOOLEAN)"))
+        c.execute(text("INSERT INTO user_accounts VALUES (1, 'owner@x.test', 'scrypt$keep', 'pinhash', 'owner', 1)"))
+        c.execute(text("CREATE TABLE receipts (id INTEGER PRIMARY KEY, company_id INTEGER, amount NUMERIC)"))
+        c.execute(text("CREATE TABLE job_budget_lines (id INTEGER PRIMARY KEY, company_id INTEGER)"))
+        c.execute(text("CREATE TABLE jobs (id INTEGER PRIMARY KEY, geofence_radius_ft INTEGER, site_lat FLOAT, site_lng FLOAT)"))
+    added = run_startup_migrations(eng)
+    assert "user_accounts.jobtread_user_id" in added
+    assert "jobtread_user_id" in {c["name"] for c in inspect(eng).get_columns("user_accounts")}
+    assert "user_accounts.jobtread_user_id" not in run_startup_migrations(eng)               # idempotent
+    with eng.connect() as c:
+        row = c.execute(text("SELECT username, password_hash, clock_pin_hash, role, jobtread_user_id FROM user_accounts")).one()
+    assert tuple(row) == ("owner@x.test", "scrypt$keep", "pinhash", "owner", None)           # zero data loss
+    stmts = migration_statements("postgresql", {"user_accounts": {"id", "username"}})
+    assert "ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS jobtread_user_id VARCHAR(64)" in stmts
+
+
+def test_employee_sync_endpoints(login, pave):
+    o = login("owner")
+    pv = o.post("/v1/integrations/jobtread/preview", json={"skip_test_records": True}).json()
+    assert pv["would_import"]["employees_created"] == 7 and len(pv["jobtread"]["employees"]) == 7
+    users = {u["username"] for u in o.get("/v1/auth/users").json()}
+    assert "allen@calhoun.test" not in users                                               # preview saved nothing
+    r1 = o.post("/v1/integrations/jobtread/sync", json={"skip_test_records": True}).json()
+    assert r1["employees_created"] == 7 and len(r1["employees"]) == 9
+    roles = {u["username"]: u["role"] for u in o.get("/v1/auth/users").json()}
+    assert {k: roles[k] for k in NEW_PEOPLE} == NEW_PEOPLE
+    r2 = o.post("/v1/integrations/jobtread/sync").json()
+    assert r2["employees_created"] == 0 and r2["employees_unchanged"] == 7
+    assert len(o.get("/v1/auth/users").json()) == len(roles)
+    assert SECRET not in json.dumps(r1) + json.dumps(pv)
+    # the new logins can't be used with a guessed password
+    from fastapi.testclient import TestClient
+    from backend.api.main import app
+    with TestClient(app) as c:
+        for pw in ("password", "Demo-Owner-2026", "allen@calhoun.test"):
+            assert c.post("/v1/auth/login", json={"username": "allen@calhoun.test", "password": pw}).status_code in (400, 401, 403)
+
+
+def test_frontend_shows_employees():
+    js = (FRONTEND / "jobtread.js").read_text()
+    assert "employees_created" in js and "renderEmployees" in js and "Team members" in js
+    assert "co-shell-v7.3.0" in (FRONTEND / "sw.js").read_text()
+    from backend import __version__
+    assert __version__ == "7.3.0"
