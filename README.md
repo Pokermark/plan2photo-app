@@ -206,6 +206,20 @@ Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/cha
 - Ask AI: `list_active_time_punches` ("Who is clocked in right now?") for owner / PM / superintendent / bookkeeper (no GPS sent to the AI provider).
 - Overtime is not auto-split by the clock: all clocked hours land as regular hours; the office adjusts overtime when approving payroll.
 
+## Team Chat (Phase 6)
+
+- **Team Chat tab** (every role, including field; needs a personal login): a **Company \u2014 All Hands** channel, one **Job** channel per active job
+  (everyone can read and post), and private **Direct Messages** (`+ New DM`). Unread counts show on the tab badge and each channel.
+- **Direct messages are private**: only the two people can read, post, open photos or translate - not even the owner.
+- **Jobsite photos**: attach or take a photo (JPEG / PNG / WebP / GIF, max 5 MB). Photos are stored **in the database** (PostgreSQL on Railway),
+  so they survive redeploys, and are served at `GET /v1/chat/messages/{id}/attachment` with the same access rules as the channel.
+- **EN / ES translate**: one tap under a message. Uses `XAI_API_KEY` (Grok `grok-4.3`), else `ANTHROPIC_API_KEY`, else `OPENAI_API_KEY`;
+  the translation is saved on the message so it is only paid for once. Without a key the endpoint answers 503 with setup help.
+  Limit: 120 translations per person per hour (`CONTRACTOR_OPS_CHAT_TRANSLATE_MAX_PER_HOUR`).
+- Endpoints: `GET /v1/chat/channels`, `GET /v1/chat/unread`, `POST /v1/chat/dm`, `GET|POST /v1/chat/channels/{id}/messages` (JSON or multipart; `after_id` for polling),
+  `GET /v1/chat/messages/{id}/attachment`, `POST /v1/chat/messages/{id}/translate`. The app polls every 5 s while the chat tab is open and refreshes the unread badge about every 18 s (paused when the phone screen/tab is hidden).
+- Tables `chat_channels`, `chat_messages`, `chat_read_states` are created automatically on startup (PostgreSQL and SQLite).
+
 ## Tests
 ```bash
 .venv/bin/python -m pytest

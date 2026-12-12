@@ -37,6 +37,7 @@
   <button data-tab="receipts" data-perm="receipts.submit"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
   <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
+  <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
   <button data-tab="tools" data-perm="exports|jobs.manage"><span>&#8681;</span>Exports</button>
   <button data-tab="setup" data-perm="jobs.manage|employees.manage|users.manage"><span>&#9881;</span>Setup</button>
 </nav>
@@ -301,6 +302,32 @@
       </div>
     </div>
   </section>
+  <section id="tab-chat" class="tab">
+    <div class="chat" id="chatRoot" data-view="list">
+      <aside class="chat-side" aria-label="Chat channels">
+        <div class="chat-side-h"><h2>Team Chat</h2><button type="button" class="ghost sm" id="chatNewDm">+ New DM</button></div>
+        <div class="chat-dmpick" id="chatDmPick" hidden>
+          <select id="chatUserSel" aria-label="Person to message"></select>
+          <button type="button" class="primary sm" id="chatDmGo">Start</button>
+        </div>
+        <div id="chatList" class="chat-list"></div>
+      </aside>
+      <div class="chat-main">
+        <header class="chat-head">
+          <button type="button" class="ghost sm" id="chatBack" aria-label="Back to channels">&lsaquo; Channels</button>
+          <div class="chat-title"><strong id="chatTitle">Pick a channel</strong><small id="chatSub"></small></div>
+        </header>
+        <div id="chatLog" class="chat-log" aria-live="polite"></div>
+        <div id="chatChip" class="chat-chip" hidden><span id="chatChipName"></span><button type="button" class="ghost sm" id="chatChipX" aria-label="Remove photo">&times;</button></div>
+        <form id="chatForm" class="chat-form" autocomplete="off">
+          <label class="chat-attach" title="Take or attach a photo" aria-label="Attach a photo">&#128247;<input type="file" id="chatFile" accept="image/*" hidden></label>
+          <textarea id="chatInput" rows="1" maxlength="4000" placeholder="Message (English o Español)" aria-label="Message"></textarea>
+          <button class="primary" id="chatSend" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
 </main>
 
 <dialog id="settingsDlg">
@@ -348,5 +375,6 @@
 <script src="/setup.js"></script>
 <script src="/cos_subs.js"></script>
 <script src="/ai_drawer.js"></script>
+<script src="/chat.js"></script>
 </body>
 </html>

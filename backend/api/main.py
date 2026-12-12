@@ -35,11 +35,12 @@ from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, Ch
                        CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
                        UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
-                       ClockOutRequest)
+                       ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest)
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
 from ..services import ai_assistant, ocr, timeclock
+from ..services import chat as chat_svc
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
@@ -803,6 +804,72 @@ def ai_chat(body: AiChatRequest, p: P, db: DB):
 @v1.post("/ai/confirm", tags=["ai"], summary="Ask AI: confirm (approve=true) or cancel a proposed approval")
 def ai_confirm(body: AiConfirmRequest, p: P, db: DB):
     return ai_assistant.confirm_action(db, p, body.action_id, body.approve)
+
+
+# ----------------------------------------------------------------------------- Phase 6: Team Chat (every role)
+_CHAT = need("chat.use")
+
+
+@v1.get("/chat/channels", tags=["chat"], dependencies=[_CHAT],
+        summary="Team Chat: company, job and my direct-message channels (with unread counts) + people I can DM")
+def chat_channels(db: DB, p: P):
+    return chat_svc.list_channels(db, p)
+
+
+@v1.get("/chat/unread", tags=["chat"], dependencies=[_CHAT], summary="Team Chat: total unread messages (for the tab badge)")
+def chat_unread(db: DB, p: P):
+    return {"unread_total": chat_svc.unread_total(db, p)}
+
+
+@v1.post("/chat/dm", tags=["chat"], dependencies=[_CHAT], summary="Open (or get) my private 1:1 chat with another person")
+def chat_open_dm(body: ChatDmRequest, db: DB, p: P):
+    ch = chat_svc.open_dm(db, p, body.target_user_id)
+    users = {u.id: u for u in db.scalars(select(m.UserAccount).where(m.UserAccount.company_id == p.company_id))}
+    return chat_svc.serialize_channel(ch, p.user_id, 0, None, users)
+
+
+@v1.get("/chat/channels/{channel_id}/messages", tags=["chat"], dependencies=[_CHAT],
+        summary="Read a channel (oldest -> newest). after_id = only newer messages (polling). Marks it read.")
+def chat_messages(channel_id: int, db: DB, p: P, after_id: Optional[int] = Query(None, ge=0),
+                  limit: int = Query(100, ge=1, le=200)):
+    return chat_svc.list_messages(db, p, channel_id, after_id, limit)
+
+
+@v1.post("/chat/channels/{channel_id}/messages", status_code=201, tags=["chat"], dependencies=[_CHAT],
+         summary="Post a message: JSON {body} or multipart (body + optional image file, max 5 MB)")
+async def chat_post(channel_id: int, request: Request, db: DB, p: P):
+    ctype = (request.headers.get("content-type") or "").lower()
+    body, data, fname, ftype = "", None, None, None
+    if ctype.startswith("multipart/form-data") or ctype.startswith("application/x-www-form-urlencoded"):
+        form = await request.form()
+        body = str(form.get("body") or "")
+        up = form.get("file")
+        if up is not None and not isinstance(up, str) and getattr(up, "filename", ""):
+            data = await up.read(chat_svc.MAX_ATTACHMENT_BYTES + 1)
+            fname, ftype = up.filename, up.content_type
+    else:
+        try:
+            payload = ChatMessageCreate.model_validate(await request.json())
+        except Exception as exc:
+            raise HTTPException(422, "Send JSON like {\"body\": \"text\"} or a multipart form with body and file") from exc
+        body = payload.body
+    msg = chat_svc.post_message(db, p, channel_id, body, data, fname, ftype)
+    return chat_svc.serialize_message(msg)
+
+
+@v1.get("/chat/messages/{message_id}/attachment", tags=["chat"], dependencies=[_CHAT],
+        summary="A chat photo (same access rules as its channel - DM photos are participants-only)")
+def chat_attachment(message_id: int, db: DB, p: P):
+    data, mime, name = chat_svc.get_attachment(db, p, message_id)
+    return Response(content=data, media_type=mime, headers={
+        "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": 'inline; filename="' + name.replace('"', "") .encode("ascii", "ignore").decode() + '"'})
+
+
+@v1.post("/chat/messages/{message_id}/translate", tags=["chat"], dependencies=[_CHAT],
+         summary="Translate a message's text to English or Spanish (cached on the message; needs an AI key)")
+def chat_translate(message_id: int, body: ChatTranslateRequest, db: DB, p: P):
+    return chat_svc.translate_message(db, p, message_id, body.target_lang)
 
 
 app.include_router(auth_router)

@@ -6,8 +6,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Numeric, String, Text,
-                        UniqueConstraint, text)
+from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, LargeBinary, Numeric, String,
+                        Text, UniqueConstraint, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -324,3 +324,51 @@ class TimePunch(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
     crew_member: Mapped[Employee] = relationship()
+
+
+# ============================================================================= Phase 6 (Team Chat)
+CHAT_KINDS = ("company", "job", "dm")
+
+
+class ChatChannel(Base):
+    """A chat room: one company-wide channel, one per active job, and private 1:1 direct messages."""
+    __tablename__ = "chat_channels"
+    __table_args__ = (_check_in("chat_channels", "kind", CHAT_KINDS),
+                      UniqueConstraint("company_id", "job_id", name="uq_chat_channels_company_job"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(10), index=True)
+    job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=True, index=True)
+    dm_key: Mapped[Optional[str]] = mapped_column(String(60), unique=True, nullable=True)     # "dm:{min_uid}:{max_uid}"
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatMessage(Base):
+    """One chat message. Jobsite photos are stored in the database itself (attachment_bytes) so they survive
+    Railway redeploys (the container disk is wiped on every deploy)."""
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("chat_channels.id", ondelete="CASCADE"), index=True)
+    sender_user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id"), index=True)
+    sender_name: Mapped[str] = mapped_column(String(120))
+    sender_role: Mapped[str] = mapped_column(String(20), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    translated_en: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    translated_es: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attachment_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    attachment_mime: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    attachment_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatReadState(Base):
+    """How far each person has read in each channel (drives unread badges)."""
+    __tablename__ = "chat_read_states"
+    __table_args__ = (UniqueConstraint("channel_id", "user_id", name="uq_chat_read_channel_user"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("chat_channels.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), index=True)
+    last_read_message_id: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

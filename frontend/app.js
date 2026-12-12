@@ -83,7 +83,8 @@ async function ensureMe() {
 }
 function applyRole() {
   const me = S.me;
-  $$("#tabs button").forEach(b => (b.hidden = !!b.dataset.perm && !can(...b.dataset.perm.split("|"))));
+  $$("#tabs button").forEach(b => (b.hidden = (!!b.dataset.perm && !can(...b.dataset.perm.split("|"))) ||
+    (b.dataset.tab === "chat" && me.kind !== "user")));      // chat needs a personal login (messages carry the sender)
   const vis = $$("#tabs button").filter(b => !b.hidden);
   $("#tabs").style.gridTemplateColumns = `repeat(${Math.max(vis.length, 1)},1fr)`;
   $$("[data-perm]").forEach(el => { if (!el.closest("#tabs")) el.hidden = !can(...el.dataset.perm.split("|")); });
@@ -396,6 +397,8 @@ function showTab(name) {
   if (!b) return;
   $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
   $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
+  document.body.dataset.tab = b.dataset.tab;
+  window.dispatchEvent(new CustomEvent("co:tab", { detail: b.dataset.tab }));
 }
 $$("#tabs button").forEach(b => b.addEventListener("click", () => {
   showTab(b.dataset.tab); history.replaceState(null, "", "#" + b.dataset.tab); window.scrollTo(0, 0);

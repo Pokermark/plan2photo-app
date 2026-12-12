@@ -232,3 +232,16 @@ class ClockOutRequest(_Gps):
     work_description: Optional[str] = Field(default=None, max_length=300)
     break_minutes: int = Field(default=0, ge=0, le=720)
     clock_out_at: Optional[datetime] = Field(default=None, description="ISO timestamp from the device (offline sync)")
+
+
+# ----------------------------------------------------------------------------- Phase 6: Team Chat
+class ChatDmRequest(_Base):
+    target_user_id: int
+
+
+class ChatMessageCreate(_Base):
+    body: str = Field(default="", max_length=4000)
+
+
+class ChatTranslateRequest(_Base):
+    target_lang: Literal["en", "es"]
