@@ -50,19 +50,24 @@ PERMISSIONS = {
     "companies.manage": "Create companies (platform admin / service key only)",
     "timeclock.use": "Clock in / out (yourself; any crew member if you can log hours for anyone)",
     "timeclock.view_all": "See everyone's time clock punches and who is clocked in (with GPS)",
+    "subportal.use": "Subcontractor portal: own assigned jobs, upload COI / W-9 / invoices / photos (subcontractor logins only)",
     "chat.use": "Team Chat: company / job channels, direct messages, photos and EN/ES translation (every role)",
 }
 _ALL = set(PERMISSIONS)
 ROLE_PERMISSIONS: dict[str, set[str]] = {
-    "owner": _ALL - {"companies.manage"},
-    "pm": _ALL - {"companies.manage"},
+    "owner": _ALL - {"companies.manage", "subportal.use"},
+    "pm": _ALL - {"companies.manage", "subportal.use"},
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use"},
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use"},
     "field": {"jobs.view", "receipts.submit", "timesheets.submit", "timeclock.use", "chat.use"},
+    # Outside subcontractor: NOTHING internal (no jobs list, costing, pay, timesheets, time clock, Ask AI, All-Hands chat).
+    # Every /v1 route outside /v1/subportal, /v1/chat and /v1/sub-docs is refused for this role (see api/main.py).
+    "subcontractor": {"subportal.use", "chat.use"},
 }
+INTERNAL_ROLES = ("owner", "pm", "bookkeeper", "superintendent", "field")
 
 
 @dataclass
@@ -225,14 +230,19 @@ def login(session: Session, username: str, password: str, user_agent: str = "") 
         _FAILS[uname] = fails + [now]
         raise PermissionError("Wrong email or password")
     _FAILS.pop(uname, None)
+    return start_session(session, u, user_agent), u
+
+
+def start_session(session: Session, u: m.UserAccount, user_agent: str = "", how: str = "password") -> str:
+    """New server-side session for an already-verified user (login, or accepting an invite / reset link)."""
     token = secrets.token_urlsafe(32)
     now_dt = datetime.now(timezone.utc)
     session.add(m.UserSession(company_id=u.company_id, user_id=u.id, token_hash=_hash_token(token),
                               expires_at=now_dt + session_ttl(), user_agent=(user_agent or "")[:200]))
     u.last_login_at = now_dt
     session.flush()
-    audit(session, u.company_id, "auth.login", "user_account", u.id, u.display_name, "web", {"username": uname})
-    return token, u
+    audit(session, u.company_id, "auth.login", "user_account", u.id, u.display_name, "web", {"username": u.username, "via": how})
+    return token
 
 
 def _aware(dt: datetime) -> datetime:

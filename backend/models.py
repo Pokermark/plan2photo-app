@@ -170,7 +170,7 @@ class AuditLog(Base):
 
 
 # ============================================================================= Phase 3
-USER_ROLES = EMPLOYEE_ROLES
+USER_ROLES = EMPLOYEE_ROLES + ("subcontractor",)        # subcontractor = outside portal login (Phase 8), never an Employee
 CO_STATUSES = ("draft", "submitted", "approved", "rejected")
 SUB_STATUSES = ("active", "completed", "closed")
 DRAW_STATUSES = ("pending", "approved", "paid", "flagged")
@@ -381,3 +381,67 @@ class ChatReadState(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), index=True)
     last_read_message_id: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ============================================================================= Phase 8 (invite links + subcontractor portal)
+INVITE_KINDS = ("invite", "reset")
+SUB_DOC_TYPES = ("coi", "w9", "invoice", "photo", "other")
+
+
+def _in_7_days() -> datetime:
+    from datetime import timedelta
+    return utcnow() + timedelta(days=7)
+
+
+class UserInvite(Base):
+    """One-time sign-up / password-reset link. Only the SHA-256 of the token is stored (the link is shown once)."""
+    __tablename__ = "user_invites"
+    __table_args__ = (_check_in("user_invites", "kind", INVITE_KINDS),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=True, index=True)
+    email: Mapped[str] = mapped_column(String(200), index=True)
+    display_name: Mapped[str] = mapped_column(String(120), default="")
+    role: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(10), default="invite")
+    employee_id: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    assigned_job_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    vendor_name: Mapped[str] = mapped_column(String(200), default="")
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id", ondelete="SET NULL"), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_in_7_days)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SubcontractorJobAccess(Base):
+    """Which jobs a subcontractor login may see (portal, uploads, job chat). No row = no access."""
+    __tablename__ = "subcontractor_job_access"
+    __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_sub_access_user_job"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    vendor_name: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class SubcontractorDocument(Base):
+    """COI / W-9 / invoice / progress photo uploaded by a sub. Bytes live in the database (survive Railway redeploys)."""
+    __tablename__ = "subcontractor_documents"
+    __table_args__ = (_check_in("subcontractor_documents", "doc_type", SUB_DOC_TYPES),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    uploaded_by_user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id"), index=True)
+    uploader_name: Mapped[str] = mapped_column(String(120), default="")
+    doc_type: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(200), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    file_name: Mapped[str] = mapped_column(String(200))
+    file_mime: Mapped[str] = mapped_column(String(60))
+    file_bytes: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()

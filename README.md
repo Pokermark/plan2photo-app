@@ -231,6 +231,18 @@ Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/cha
   popups with name, job, time and distance, a Refresh button and a pin table that still works offline. Field users never see other people's locations (`GET /v1/timeclock/map` returns only their own punches).
 - **Safe database upgrade**: on startup the app adds the new columns to existing `jobs` and `time_punches` tables (PostgreSQL `ADD COLUMN IF NOT EXISTS`, SQLite `PRAGMA table_info` check), backfills the 500 ft default, and is safe to run on every start or from several instances at once (`backend/database.py: run_startup_migrations`). Add future columns to `STARTUP_COLUMNS` there.
 
+## Invite links + Subcontractor portal (Phase 8)
+
+- **Invite links (Settings > Users > Create Invite Link):** owner/PM (users.manage) creates a one-time link for any role. The person opens `/?invite=...`, sees "Welcome — Set Your Password", picks a password and is signed in exactly like /login. Links last 7 days, work once, and only the SHA-256 of the token is stored. A new link for the same email supersedes older unused ones; open links can be revoked.
+- **Reset Link:** per-user button makes a one-time password-reset link; using it signs that user out everywhere. Only an owner can invite or reset an owner. Field invites must be linked to a crew member.
+- **Subcontractor role:** outside portal only (My Jobs & Documents + Team Chat). Sees assigned jobs' name, code, city, state and status — never contract values, budgets, costs, pay rates or other subs' paperwork. start_date/target_end_date are returned as null (jobs have no date fields yet).
+- **Uploads:** subs upload COI, W-9, invoice/pay app, progress photo or other (PDF/JPEG/PNG/WebP, magic-byte checked, max 10 MB) to assigned jobs; they see only their own uploads. Office users with subs.view (owner, PM, bookkeeper, superintendent) see them under "Subcontractor Uploads" on the job dashboard.
+- **Chat:** subs get no All-Hands channel, only channels for assigned jobs, and DMs only with owner/PM/superintendent.
+- **Hard boundary:** a router guard returns 403 to subcontractors on every /v1 path outside /v1/subportal/, /v1/chat/ and /v1/sub-docs/ (tests walk every route).
+- Endpoints: POST/GET /v1/auth/invites, DELETE /v1/auth/invites/{id}, GET /v1/auth/invite-info (public), POST /v1/auth/accept-invite (public), GET /v1/subcontractors, POST /v1/subcontractors/{user_id}/jobs, DELETE /v1/subcontractors/{user_id}/jobs/{job_id}, GET /v1/jobs/{job_id}/sub-docs, GET /v1/sub-docs/{id}/file, GET /v1/subportal/jobs, GET/POST /v1/subportal/jobs/{job_id}/docs.
+- Set CONTRACTOR_OPS_PUBLIC_URL to force the host used in links (otherwise taken from the request's forwarded headers).
+- Startup migration creates the three new tables and widens the user_accounts role CHECK to allow subcontractor (PostgreSQL and SQLite).
+
 ## Tests
 ```bash
 .venv/bin/python -m pytest

@@ -33,6 +33,7 @@
 </div>
 
 <nav class="tabs" id="tabs">
+  <button data-tab="myjobs" data-perm="subportal.use"><span>&#128193;</span>My Jobs</button>
   <button data-tab="dashboard" class="active" data-perm="costing.full|costing.budget"><span>&#9638;</span>Job Costing</button>
   <button data-tab="receipts" data-perm="receipts.submit"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
   <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
@@ -48,6 +49,31 @@
     <button class="ghost" id="refreshBtn">Refresh</button>
   </div>
 
+  <section id="tab-myjobs" class="tab">
+    <div class="panel">
+      <h2>My Jobs &amp; Documents</h2>
+      <p class="fine">Jobs you're working on. Upload your COI, W-9, invoices / pay apps and progress photos here &mdash; questions go to your PM in <a href="#chat">Team Chat</a>.</p>
+      <div id="subJobs" class="queue"></div>
+    </div>
+    <div class="panel">
+      <h2>Upload a Document</h2>
+      <form id="subDocForm" class="form">
+        <div class="grid2">
+          <label>Job<select name="job_id" required></select></label>
+          <label>Type<select name="doc_type"><option value="coi">COI (certificate of insurance)</option><option value="w9">W-9</option>
+            <option value="invoice">Invoice / Pay App</option><option value="photo">Progress Photo</option><option value="other">Other</option></select></label>
+          <label>Title (optional)<input name="title" maxlength="200" placeholder="e.g. Pay App #3 - rough-in"></label>
+          <label>Notes (optional)<input name="notes" maxlength="2000" placeholder="e.g. COI expires 1/1/2028"></label>
+        </div>
+        <label class="photo"><input type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" required>
+          <span id="subFileLabel">&#128206; Choose a PDF or photo (max 10 MB)</span></label>
+        <button class="primary big" type="submit">Upload</button>
+      </form>
+      <h3>My uploads for this job</h3>
+      <div id="subDocList" class="queue compact"></div>
+    </div>
+  </section>
+
   <section id="tab-dashboard" class="tab active">
     <div class="jobhead" id="jobHead"></div>
     <div class="cards" id="cards"></div>
@@ -56,6 +82,10 @@
         <div class="legend"><span class="dot ok"></span>OK &lt;85% <span class="dot warning"></span>Warning 85&ndash;100% <span class="dot over_budget"></span>Over Budget</div></div>
       <div class="tablewrap"><table class="costing" id="costTable"></table></div>
       <p class="fine" id="costNote">Actual = approved + pending (field-submitted). Flagged items are excluded until resolved.</p>
+    </div>
+    <div class="panel" id="subUploadsPanel" data-perm="subs.view">
+      <h2>&#128193; Subcontractor Uploads <small class="fine">(COIs, W-9s, invoices, progress photos for this job)</small></h2>
+      <div id="subUploads" class="queue compact"></div>
     </div>
   </section>
 
@@ -330,6 +360,33 @@
         <div class="tablewrap"><table class="edit" id="usersTable"></table></div>
         <p class="fine">Field logins must be linked to a crew member (they log their own hours). Only an owner can create or change owner logins. Deactivating a login or resetting its password signs it out everywhere.</p>
       </div>
+      <div class="panel span-all" data-perm="users.manage">
+        <h2>&#128279; Create Invite Link</h2>
+        <p class="fine">No passwords to send: the person opens the one-time link (valid 7 days), picks their own password and lands in the app. Use <b>Reset Link</b> next to a login above when someone forgets their password.</p>
+        <form id="newInviteForm" class="form useradd">
+          <label>Name<input name="display_name" maxlength="120" placeholder="e.g. Carlos (Coastal Drywall)"></label>
+          <label>Email<input name="email" type="email" required autocomplete="off" placeholder="name@company.com"></label>
+          <label>Role<select name="role"></select></label>
+          <label>Crew link<select name="employee_id"></select></label>
+          <div id="inviteSubBox" class="geobox span2" hidden>
+            <label>Company / vendor name<input name="vendor_name" maxlength="200" placeholder="e.g. Coastal Drywall LLC"></label>
+            <p class="fine">Jobs this subcontractor can see (only these &mdash; never your numbers):</p>
+            <div id="inviteJobs" class="subjobs"></div>
+          </div>
+          <button class="ok" type="submit">Create Invite Link</button>
+        </form>
+        <div id="inviteResult" class="inviteresult" hidden>
+          <p id="inviteResultMsg" class="fine"></p>
+          <div class="copyrow"><input id="inviteLink" readonly aria-label="Invite link"><button type="button" class="primary" id="copyInvite">Copy Link</button></div>
+        </div>
+        <h3>Open links</h3>
+        <div class="tablewrap"><table class="edit" id="invitesTable"></table></div>
+      </div>
+      <div class="panel span-all" data-perm="subs.view">
+        <h2>Subcontractor Job Access</h2>
+        <p class="fine">Subcontractors only see the jobs checked here (job name, city and status &mdash; no contract values, budgets or costs), those jobs' chat channels, and their own uploads.</p>
+        <div id="subsAdmin" class="queue"></div>
+      </div>
     </div>
   </section>
   <section id="tab-chat" class="tab">
@@ -379,6 +436,20 @@
     <p class="fine">Office automation / AI assistants use an API key instead &mdash; <a href="#" id="useKeyLink">enter API key</a>.</p>
   </form>
 </div>
+<div id="inviteView" class="loginview inviteview" hidden>
+  <div class="form loginbox">
+    <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small>One-time sign-in link</small></div></div>
+    <h2 id="inviteTitle">Checking your link&hellip;</h2>
+    <div id="inviteWho" class="invitewho"></div>
+    <form id="inviteForm" class="form" hidden autocomplete="on">
+      <label>New password <small class="fine">(at least 10 characters)</small><input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+      <label>Confirm password<input name="confirm" type="password" minlength="10" autocomplete="new-password" required></label>
+      <button class="primary big" type="submit">Set Password &amp; Sign In</button>
+    </form>
+    <div id="inviteMsg" class="loginmsg" role="alert"></div>
+    <button type="button" class="ghost" id="inviteToLogin" hidden>Go to sign in</button>
+  </div>
+</div>
 <div id="aiBackdrop" class="ai-backdrop"></div>
 <aside id="aiDrawer" class="ai-drawer" role="dialog" aria-modal="true" aria-labelledby="aiTitle" aria-hidden="true">
   <header class="ai-head">
@@ -407,5 +478,6 @@
 <script src="/ai_drawer.js"></script>
 <script src="/chat.js"></script>
 <script src="/crewmap.js"></script>
+<script src="/subportal.js"></script>
 </body>
 </html>

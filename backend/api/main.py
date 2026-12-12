@@ -35,12 +35,15 @@ from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, Ch
                        CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
                        UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
-                       ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest)
+                       ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest,
+                       InviteCreate, AcceptInviteRequest, SubJobAssign)
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
 from ..services import ai_assistant, ocr, timeclock
 from ..services import chat as chat_svc
+from ..services import invites as invite_svc
+from ..services import subportal
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
@@ -195,7 +198,18 @@ def need(*perms: str) -> Callable:
     return Depends(_check)
 
 
-v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep)])
+SUB_ALLOWED_PREFIXES = ("/v1/subportal/", "/v1/chat/", "/v1/sub-docs/")
+
+
+def subcontractor_guard(request: Request, p: P) -> None:
+    """Defense in depth (Phase 8): a subcontractor login may ONLY reach the portal, Team Chat and its own documents.
+    Everything else under /v1 (jobs, costing, receipts, timesheets, time clock, crew, exports, Ask AI, companies,
+    cost codes, tax, ...) is refused here even if a route forgot its permission check."""
+    if p.role == "subcontractor" and not request.url.path.startswith(SUB_ALLOWED_PREFIXES):
+        raise HTTPException(403, "Subcontractor logins can only use the subcontractor portal and Team Chat")
+
+
+v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep), Depends(subcontractor_guard)])
 auth_router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
 # ----------------------------------------------------------------------------- role-based field stripping
@@ -331,6 +345,51 @@ def post_user(body: UserCreate, p: P, db: DB, actor: Annotated[tuple, Depends(ac
 @auth_router.patch("/users/{user_id}", dependencies=[need("users.manage")])
 def patch_user(user_id: int, body: UserUpdate, p: P, db: DB):
     return auth.serialize_user(auth.update_user(db, p.company_id, user_id, body.model_dump(exclude_unset=True), p))
+
+
+# ----------------------------------------------------------------------------- Phase 8: invite + reset links
+def _public_base(request: Request) -> str:
+    env = (os.environ.get("CONTRACTOR_OPS_PUBLIC_URL") or "").strip().rstrip("/")
+    if env:
+        return env
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+@auth_router.post("/invites", status_code=201, dependencies=[need("users.manage")],
+                  summary="Create a one-time invite link (or kind='reset' password-reset link). The link is shown ONCE.")
+def post_invite(body: InviteCreate, request: Request, p: P, db: DB):
+    inv, token = invite_svc.create_invite(db, p, **body.model_dump())
+    path = f"/?invite={token}"
+    return {**invite_svc.serialize_invite(inv), "invite_path": path, "invite_url": _public_base(request) + path}
+
+
+@auth_router.get("/invites", dependencies=[need("users.manage")], summary="Pending + recent invite / reset links (never the tokens)")
+def get_invites(p: P, db: DB):
+    return invite_svc.list_invites(db, p.company_id)
+
+
+@auth_router.delete("/invites/{invite_id}", dependencies=[need("users.manage")], summary="Revoke an unused invite / reset link")
+def delete_invite(invite_id: int, p: P, db: DB):
+    invite_svc.revoke_invite(db, p, invite_id)
+    return {"ok": True, "revoked": invite_id}
+
+
+@auth_router.get("/invite-info", summary="Public: check an invite / reset link before setting a password")
+def get_invite_info(db: DB, token: str = Query(min_length=10, max_length=200)):
+    return invite_svc.invite_info(db, token)
+
+
+@auth_router.post("/accept-invite", summary="Public: set your password from an invite / reset link and sign in")
+def post_accept_invite(body: AcceptInviteRequest, request: Request, response: Response, db: DB):
+    token, u = invite_svc.accept(db, body.token, body.password, request.headers.get("user-agent", ""))
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=_cookie_secure(request),
+                        max_age=int(auth.session_ttl().total_seconds()), path="/")
+    out = {"user": auth.serialize_user(u), "principal": auth.describe(auth.principal_for_user(u))}
+    if body.issue_token:
+        out["token"] = token
+    return out
 
 
 # ----------------------------------------------------------------------------- companies & reference
@@ -876,6 +935,68 @@ def chat_attachment(message_id: int, db: DB, p: P):
          summary="Translate a message's text to English or Spanish (cached on the message; needs an AI key)")
 def chat_translate(message_id: int, body: ChatTranslateRequest, db: DB, p: P):
     return chat_svc.translate_message(db, p, message_id, body.target_lang)
+
+
+# ----------------------------------------------------------------------------- Phase 8: subcontractor portal
+@v1.get("/subcontractors", tags=["subportal"], dependencies=[need("subs.view")],
+        summary="Subcontractor logins and the jobs each one can see")
+def get_subcontractors(db: DB, cid: CID):
+    return subportal.list_subcontractors(db, cid)
+
+
+@v1.post("/subcontractors/{user_id}/jobs", tags=["subportal"], dependencies=[need("subs.manage")],
+         summary="Give a subcontractor login access to jobs")
+def post_sub_jobs(user_id: int, body: SubJobAssign, db: DB, cid: CID, actor: ACTOR):
+    added = subportal.assign_jobs(db, cid, user_id, body.job_ids, body.vendor_name, actor=actor[0])
+    sub = next(s for s in subportal.list_subcontractors(db, cid) if s["user_id"] == user_id)
+    return {**sub, "added_job_ids": added}
+
+
+@v1.delete("/subcontractors/{user_id}/jobs/{job_id}", tags=["subportal"], dependencies=[need("subs.manage")],
+           summary="Remove a subcontractor's access to a job")
+def delete_sub_job(user_id: int, job_id: int, db: DB, cid: CID, actor: ACTOR):
+    subportal.unassign_job(db, cid, user_id, job_id, actor=actor[0])
+    return {"ok": True}
+
+
+@v1.get("/jobs/{job_id}/sub-docs", tags=["subportal"], dependencies=[need("subs.view")],
+        summary="Every COI / W-9 / invoice / photo subcontractors uploaded to this job")
+def get_job_sub_docs(job_id: int, db: DB, cid: CID):
+    return subportal.job_docs(db, cid, job_id)
+
+
+@v1.get("/sub-docs/{doc_id}/file", tags=["subportal"],
+        summary="Download a subcontractor document (the sub who uploaded it, or office roles with subs.view)")
+def get_sub_doc_file(doc_id: int, db: DB, p: P, download: bool = False):
+    d = subportal.get_doc_for(db, p, doc_id)
+    name = d.file_name.replace('"', "").encode("ascii", "ignore").decode() or "document"
+    return Response(content=bytes(d.file_bytes), media_type=d.file_mime, headers={
+        "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": ("attachment" if download else "inline") + f'; filename="{name}"'})
+
+
+@v1.get("/subportal/jobs", tags=["subportal"], dependencies=[need("subportal.use")],
+        summary="Subcontractor: my assigned jobs (no contract values, budgets or costs)")
+def get_subportal_jobs(db: DB, p: P):
+    return subportal.my_jobs(db, p)
+
+
+@v1.get("/subportal/jobs/{job_id}/docs", tags=["subportal"], dependencies=[need("subportal.use")],
+        summary="Subcontractor: my uploads on an assigned job")
+def get_subportal_docs(job_id: int, db: DB, p: P):
+    return subportal.my_docs(db, p, job_id)
+
+
+@v1.post("/subportal/jobs/{job_id}/docs", status_code=201, tags=["subportal"], dependencies=[need("subportal.use")],
+         summary="Subcontractor: upload a COI / W-9 / invoice / progress photo (PDF, JPEG, PNG, WebP; max 10 MB)")
+async def post_subportal_doc(job_id: int, db: DB, p: P, doc_type: Annotated[str, Form()],
+                             file: Annotated[UploadFile, File()], title: Annotated[str, Form()] = "",
+                             notes: Annotated[str, Form()] = ""):
+    subportal.require_assigned(db, p, job_id)                  # 403 before reading a big body for an unassigned job
+    data = await file.read(subportal.MAX_DOC_BYTES + 1)
+    d = subportal.upload_doc(db, p, job_id, doc_type=doc_type, title=title, notes=notes, file_bytes=data,
+                             file_name=file.filename, content_type=file.content_type)
+    return subportal.serialize_doc(d)
 
 
 app.include_router(auth_router)

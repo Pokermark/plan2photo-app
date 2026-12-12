@@ -2,6 +2,8 @@
 database, unread counts and on-demand EN/ES translation through the configured AI provider.
 
 Access rules (enforced here, not in the UI):
+- subcontractor logins (Phase 8): NO company channel, ONLY job channels of jobs they are assigned to, and DMs only
+  with owner / PM / superintendent (never with field, bookkeeper or other subcontractors).
 - company + job channels: every signed-in user of the company (all roles, including field) can read and post.
 - dm channels: ONLY the two participants (not even the owner) can read, post, fetch photos or translate.
 - Chat always needs a signed-in person (messages carry the sender), so API-key / dev principals are refused.
@@ -14,7 +16,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -41,6 +43,26 @@ class TooLargeError(ServiceError):
 
 class ChatUnavailable(ServiceError):
     status_code = 503
+
+
+DM_WITH_SUBS = ("owner", "pm", "superintendent")
+
+
+def _is_sub(p_or_role) -> bool:
+    return (p_or_role if isinstance(p_or_role, str) else p_or_role.role) == "subcontractor"
+
+
+def _sub_jobs(db: Session, p: Principal) -> set[int]:
+    from .subportal import assigned_job_ids
+    return assigned_job_ids(db, p.user_id, p.company_id)
+
+
+def dm_allowed(role_a: str, role_b: str) -> bool:
+    """Subcontractors may only talk 1:1 with owner / PM / superintendent; everyone internal may DM each other."""
+    if _is_sub(role_a) or _is_sub(role_b):
+        other = role_b if _is_sub(role_a) else role_a
+        return other in DM_WITH_SUBS
+    return True
 
 
 def require_user(p: Principal) -> int:
@@ -98,6 +120,11 @@ def get_channel(db: Session, p: Principal, channel_id: int) -> m.ChatChannel:
         raise NotFoundError(f"Channel {channel_id} not found")
     if ch.kind == "dm" and uid not in dm_participants(ch):
         raise ForbiddenError("This is a private conversation")
+    if _is_sub(p):
+        if ch.kind == "company":
+            raise ForbiddenError("The company-wide channel is for employees only")
+        if ch.kind == "job" and ch.job_id not in _sub_jobs(db, p):
+            raise ForbiddenError("You are not assigned to this job")
     if ch.kind == "job":
         job = db.get(m.Job, ch.job_id) if ch.job_id else None
         if job is None or job.company_id != p.company_id:
@@ -113,7 +140,7 @@ def chat_users(db: Session, p: Principal) -> list[dict]:
     uid = require_user(p)
     rows = db.scalars(select(m.UserAccount).where(m.UserAccount.company_id == p.company_id, m.UserAccount.active.is_(True),
                                                   m.UserAccount.id != uid))
-    return sorted((_user_brief(u) for u in rows), key=lambda x: x["name"].lower())
+    return sorted((_user_brief(u) for u in rows if dm_allowed(p.role, u.role)), key=lambda x: x["name"].lower())
 
 
 def open_dm(db: Session, p: Principal, target_user_id: int) -> m.ChatChannel:
@@ -125,6 +152,8 @@ def open_dm(db: Session, p: Principal, target_user_id: int) -> m.ChatChannel:
         raise NotFoundError(f"User {target_user_id} not found")
     if not target.active:
         raise ServiceError("That person's login is turned off")
+    if not dm_allowed(p.role, target.role):
+        raise ForbiddenError("Subcontractors can only message the owner, project managers and superintendents")
     key = dm_key(uid, target.id)
     ch = db.scalar(select(m.ChatChannel).where(m.ChatChannel.dm_key == key))
     if ch is None:
@@ -175,9 +204,12 @@ def visible_channels(db: Session, p: Principal) -> list[m.ChatChannel]:
     cid = p.company_id
     ensure_channels(db, cid)
     active_jobs = select(m.Job.id).where(m.Job.company_id == cid, m.Job.status == "active")
+    sub = _is_sub(p)
+    if sub:
+        active_jobs = active_jobs.where(m.Job.id.in_(_sub_jobs(db, p) or {-1}))
     return list(db.scalars(select(m.ChatChannel).where(
         m.ChatChannel.company_id == cid,
-        or_(m.ChatChannel.kind == "company",
+        or_((m.ChatChannel.kind == "company") & (false() if sub else true()),
             (m.ChatChannel.kind == "job") & m.ChatChannel.job_id.in_(active_jobs),
             (m.ChatChannel.kind == "dm") & or_(m.ChatChannel.dm_key.like(f"dm:{uid}:%"),
                                                m.ChatChannel.dm_key.like(f"dm:%:{uid}"))))

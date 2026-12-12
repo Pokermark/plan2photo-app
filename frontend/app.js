@@ -37,7 +37,7 @@ function toast(msg, err = false) {
 const fail = e => { if (e.message !== "401") toast(e.message, true); };
 
 /* ---------- sign-in & roles ---------- */
-const ROLE_LABEL = { owner: "Owner", pm: "Project Manager", bookkeeper: "Bookkeeper", superintendent: "Superintendent", field: "Field" };
+const ROLE_LABEL = { owner: "Owner", pm: "Project Manager", bookkeeper: "Bookkeeper", superintendent: "Superintendent", field: "Field", subcontractor: "Subcontractor" };
 function showLogin(msg) {
   $("#loginView").hidden = false; document.body.classList.add("locked");
   $("#loginMsg").textContent = msg || ""; loadDemo();
@@ -136,6 +136,11 @@ async function loadRefs() {
 async function refreshAll() {
   try {
     if (!(await ensureMe())) return;
+    if (S.me.role === "subcontractor") {                 // outside portal: no internal data is ever requested
+      $("#companyName").textContent = (S.me.company || {}).name || "";
+      if (typeof renderSubPortal === "function") await renderSubPortal();
+      return;
+    }
     await loadCompanies(); await loadRefs();
     await Promise.all([renderCosting(), renderQueues(), typeof renderCos === "function" ? renderCos() : null, typeof renderClock === "function" ? renderClock() : null]);
     if (typeof renderSetup === "function" && can("jobs.manage", "employees.manage", "users.manage")) await renderSetup();

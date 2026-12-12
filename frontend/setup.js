@@ -1,6 +1,6 @@
 /* Setup tab: jobs, CSI budget lines, crew & burdened rates. Uses globals from app.js (S, api, $, $$, usd, esc, toast, fail). */
 "use strict";
-const ROLES = ["field", "superintendent", "pm", "owner", "bookkeeper"];
+const ROLES = ["field", "superintendent", "pm", "owner", "bookkeeper", "subcontractor"];
 let SETUP = { crew: [], lines: [] };
 
 function csiOptions(sel) {
@@ -159,7 +159,8 @@ $("#newCrewForm").addEventListener("submit", async e => {
 
 /* ---------- user logins (owner / pm) ---------- */
 const ROLE_HELP = { owner: "everything", pm: "everything except company admin", bookkeeper: "costing, approvals, exports (no job edits / logins)",
-  superintendent: "receipts, crew hours, budgets & sub draws (no contract $ / pay rates)", field: "own receipts & hours only" };
+  superintendent: "receipts, crew hours, budgets & sub draws (no contract $ / pay rates)", field: "own receipts & hours only",
+  subcontractor: "outside portal: assigned jobs, own uploads, job chat + DMs with owner/PM/super - nothing else" };
 async function renderUsers() {
   if (!$("#usersTable") || !can("users.manage")) return;
   const users = await api("/v1/auth/users");
@@ -172,10 +173,11 @@ async function renderUsers() {
       <td><select name="role">${roleOpts(u.role)}</select></td><td><select name="employee_id">${empOpts(u.employee_id)}</select></td>
       <td><label class="switch"><input type="checkbox" name="active" ${u.active ? "checked" : ""}><span></span></label></td>
       <td><small>${u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "never"}</small></td>
-      <td class="acts"><button class="ok sm" data-usersave="${u.id}">Save</button><button class="ghost sm" data-userpw="${u.id}">Reset PW</button></td></tr>`).join("")}</tbody>`;
+      <td class="acts"><button class="ok sm" data-usersave="${u.id}">Save</button><button class="ghost sm" data-userreset="${u.id}" title="Make a one-time link so they can set a new password">Reset Link</button><button class="ghost sm" data-userpw="${u.id}">Set PW</button></td></tr>`).join("")}</tbody>`;
   $("#newUserForm").elements.employee_id.innerHTML = empOpts(null);
   $("#newUserForm").elements.role.innerHTML = roleOpts("field");
   $("#roleHelp").innerHTML = Object.entries(ROLE_HELP).map(([r, h]) => `<b>${r}</b>: ${h}`).join(" &middot; ");
+  if (typeof renderInviteAdmin === "function") await renderInviteAdmin();
 }
 document.addEventListener("click", async ev => {
   const s = ev.target.closest("[data-usersave]"), p = ev.target.closest("[data-userpw]");

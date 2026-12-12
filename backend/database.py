@@ -139,7 +139,58 @@ def run_startup_migrations(engine: Engine) -> list[str]:
         for stmt in STARTUP_BACKFILLS:
             with engine.begin() as conn:
                 conn.execute(text(stmt))
+    if ensure_role_check(engine):
+        added.append("user_accounts.role CHECK (+subcontractor)")
     return added
+
+
+def _role_check_sql() -> str:
+    from .models import USER_ROLES
+    return "role IN (" + ", ".join(f"'{r}'" for r in USER_ROLES) + ")"
+
+
+def ensure_role_check(engine: Engine) -> bool:
+    """Existing databases were created with CHECK (role IN (...5 roles...)) on user_accounts; Phase 8 adds
+    'subcontractor'. create_all() never changes an existing constraint, so widen it here (idempotent).
+    PostgreSQL: drop + re-add the named constraint in one transaction.
+    SQLite: rewrite only the CHECK text in the stored schema (sqlite.org/lang_altertable.html#otheralter: allowed for
+    changes that don't touch stored data, e.g. loosening a CHECK), then bump schema_version. Returns True if changed."""
+    import re
+    from sqlalchemy import inspect, text
+    from .models import USER_ROLES
+    if not inspect(engine).has_table("user_accounts"):
+        return False
+    name = "ck_user_accounts_role"
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            cur = conn.execute(text("SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
+                                    "WHERE t.relname = 'user_accounts' AND c.conname = :n"), {"n": name}).scalar()
+            if cur is not None and all(f"'{r}'" in cur for r in USER_ROLES):
+                return False
+            conn.execute(text(f"ALTER TABLE user_accounts DROP CONSTRAINT IF EXISTS {name}"))
+            conn.execute(text(f"ALTER TABLE user_accounts ADD CONSTRAINT {name} CHECK ({_role_check_sql()})"))
+        return True
+    if engine.dialect.name != "sqlite":
+        return False
+    with engine.begin() as conn:
+        sql = conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='table' AND name='user_accounts'").scalar() or ""
+        if all(f"'{r}'" in sql for r in USER_ROLES):
+            return False
+        pat = re.compile(r"(CONSTRAINT\s+" + name + r"\s+CHECK\s*\()\s*role\s+IN\s*\([^)]*\)\s*(\))", re.I)
+        if not pat.search(sql):
+            return False                                    # unknown shape: leave it alone
+        new_sql = pat.sub(lambda mm: mm.group(1) + _role_check_sql() + mm.group(2), sql, count=1)
+        ver = conn.exec_driver_sql("PRAGMA schema_version").scalar()
+        conn.exec_driver_sql("PRAGMA writable_schema=ON")
+        conn.exec_driver_sql("UPDATE sqlite_master SET sql=? WHERE type='table' AND name='user_accounts'", (new_sql,))
+        conn.exec_driver_sql(f"PRAGMA schema_version={int(ver) + 1}")
+        conn.exec_driver_sql("PRAGMA writable_schema=OFF")
+    engine.dispose()                                        # fresh connections re-read the schema
+    with engine.connect() as conn:
+        ok = conn.exec_driver_sql("PRAGMA integrity_check").scalar()
+    if ok != "ok":                                          # pragma: no cover - defensive
+        raise RuntimeError(f"SQLite integrity check failed after widening the role CHECK: {ok}")
+    return True
 
 
 def add_missing_columns(engine: Engine) -> list[str]:

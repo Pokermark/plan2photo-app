@@ -11,6 +11,7 @@ ProjectType = Literal["commercial", "residential"]
 JobStatus = Literal["bidding", "active", "completed"]
 ReviewStatus = Literal["pending", "approved", "flagged"]
 Role = Literal["owner", "pm", "superintendent", "field", "bookkeeper"]
+UserRole = Literal["owner", "pm", "superintendent", "field", "bookkeeper", "subcontractor"]
 
 
 class _Base(BaseModel):
@@ -119,13 +120,13 @@ class LoginRequest(_Base):
 class UserCreate(_Base):
     username: str = Field(min_length=5, max_length=200)
     password: str = Field(min_length=10, max_length=200)
-    role: Role
+    role: UserRole
     display_name: str = ""
     employee_id: Optional[int] = None
 
 
 class UserUpdate(_Base):
-    role: Optional[Role] = None
+    role: Optional[UserRole] = None
     display_name: Optional[str] = None
     employee_id: Optional[int] = None
     active: Optional[bool] = None
@@ -251,3 +252,26 @@ class ChatMessageCreate(_Base):
 
 class ChatTranslateRequest(_Base):
     target_lang: Literal["en", "es"]
+
+
+# ----------------------------------------------------------------------------- Phase 8: invite links + subcontractor portal
+class InviteCreate(_Base):
+    email: Optional[str] = Field(default=None, max_length=200)
+    display_name: str = Field(default="", max_length=120)
+    role: Optional[UserRole] = None
+    employee_id: Optional[int] = None
+    job_ids: list[int] = Field(default_factory=list, max_length=200)
+    vendor_name: str = Field(default="", max_length=200)
+    kind: Literal["invite", "reset"] = "invite"
+    user_id: Optional[int] = Field(default=None, description="For kind='reset' (or to re-invite an existing login)")
+
+
+class AcceptInviteRequest(_Base):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+    issue_token: bool = False
+
+
+class SubJobAssign(_Base):
+    job_ids: list[int] = Field(min_length=1, max_length=200)
+    vendor_name: str = Field(default="", max_length=200)

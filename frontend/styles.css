@@ -270,3 +270,16 @@ button.chtr:hover,button.chtr:focus{opacity:1;border-color:var(--line);color:var
 table.crewtable{min-width:520px}.crewtable td,.crewtable th{text-align:left!important;white-space:normal;vertical-align:top}
 .leaflet-container{font:14px/1.35 system-ui,sans-serif}
 @media (max-width:640px){.crewmap{height:300px}}
+
+
+/* ---------- Phase 8: invite links + subcontractor portal ---------- */
+.inviteview{z-index:30}.inviteview h2{margin:0;font-size:20px}
+.invitewho{display:flex;flex-direction:column;gap:2px;background:var(--panel2);border-radius:10px;padding:10px 12px}
+.invitewho:empty{display:none}.invitewho span{color:var(--muted);font-size:14px}.invitewho small{color:var(--accent2)}
+.inviteresult{border:2px solid var(--ok);border-radius:12px;padding:10px 12px;margin:10px 0;background:#052e16}
+.inviteresult[hidden],#inviteSubBox[hidden]{display:none}
+.copyrow{display:flex;gap:8px}.copyrow input{flex:1;font:13px ui-monospace,Menlo,monospace}
+.subjobs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}.subjobs label{font-size:14px}
+.span2{grid-column:1/-1}
+a.btnlink{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;background:var(--panel2)}
+body[data-role=subcontractor] .jobbar{display:none}
