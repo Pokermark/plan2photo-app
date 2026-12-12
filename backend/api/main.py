@@ -22,10 +22,11 @@ from .. import __version__
 from ..database import SessionLocal, get_engine, init_engine
 from ..integrations import jobtread, quickbooks
 from ..integrations.estimate_import import EstimateParseError, parse_csv_text, parse_json_payload, parse_json_text
-from ..schemas import (BudgetLineCreate, CompanyCreate, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
+from ..schemas import (BudgetLineCreate, BudgetLineUpdate, CompanyCreate, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        StatusUpdate, TaxRequest, TimesheetCreate)
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
+from ..services import ocr
 from ..services.tax import calculate_ms_contractors_tax
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
@@ -103,8 +104,10 @@ v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_api_key)])
 @app.get("/health", tags=["system"])
 def health():
     get_engine()
+    vc = ocr.vision_config()
     return {"status": "ok", "app": "contractor-ops", "version": __version__,
-            "auth_required": bool(os.environ.get("CONTRACTOR_OPS_API_KEY"))}
+            "auth_required": bool(os.environ.get("CONTRACTOR_OPS_API_KEY")),
+            "ocr_engine": ocr.tesseract_info(), "vision_provider": vc["provider"] if vc else None}
 
 
 # ----------------------------------------------------------------------------- companies & reference
@@ -187,6 +190,19 @@ def post_budget_line(job_id: int, body: BudgetLineCreate, db: DB, cid: CID, acto
                                                          body.budget_amount, actor=actor[0], channel=actor[1]))
 
 
+@v1.patch("/jobs/{job_id}/budget-lines/{line_id}", tags=["jobs"])
+def patch_budget_line(job_id: int, line_id: int, body: BudgetLineUpdate, db: DB, cid: CID, actor: ACTOR):
+    ops.get_job(db, cid, job_id)
+    return ops.serialize_budget_line(ops.update_budget_line(db, cid, job_id, line_id,
+                                                            body.model_dump(exclude_unset=True), actor[0], actor[1]))
+
+
+@v1.delete("/jobs/{job_id}/budget-lines/{line_id}", tags=["jobs"])
+def delete_budget_line(job_id: int, line_id: int, db: DB, cid: CID, actor: ACTOR):
+    ops.get_job(db, cid, job_id)
+    return ops.delete_budget_line(db, cid, job_id, line_id, actor[0], actor[1])
+
+
 @v1.get("/jobs/{job_id}/costing", tags=["costing"])
 def get_costing(job_id: int, db: DB, cid: CID):
     return job_costing(db, cid, job_id)
@@ -264,6 +280,20 @@ async def post_receipt(db: DB, cid: CID, actor: ACTOR,
                            description=description, file_bytes=data, file_name=fname, content_type=ctype,
                            actor=submitted_by if actor[0] == "API user" else actor[0], channel=actor[1])
     return ops.serialize_receipt(r)
+
+
+@v1.post("/receipts/scan", tags=["receipts"],
+         summary="Scan a receipt photo (OCR) -> vendor, date, total, description, suggested CSI division. Saves nothing.")
+async def scan_receipt(cid: CID, actor: ACTOR, file: Annotated[UploadFile, File()]):
+    data = await file.read()
+    try:
+        result = ocr.scan_receipt(data, file.content_type, file.filename)
+    except ocr.ImageError as exc:
+        raise HTTPException(422, str(exc))
+    except ocr.OcrUnavailable as exc:
+        raise HTTPException(503, f"OCR engine unavailable: {exc}")
+    result["company_id"] = cid
+    return result
 
 
 @v1.get("/receipts/{receipt_id}", tags=["receipts"])

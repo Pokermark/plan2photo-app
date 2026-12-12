@@ -58,7 +58,10 @@ async function loadRefs() {
   calcTs();
 }
 async function refreshAll() {
-  try { await loadCompanies(); await loadRefs(); await Promise.all([renderCosting(), renderQueues()]); } catch (e) { fail(e); }
+  try {
+    await loadCompanies(); await loadRefs(); await Promise.all([renderCosting(), renderQueues()]);
+    if (typeof renderSetup === "function") await renderSetup();
+  } catch (e) { fail(e); }
 }
 
 /* ---------- dashboard ---------- */
@@ -137,13 +140,39 @@ document.addEventListener("click", async ev => {
   }
 });
 
-/* ---------- receipt form ---------- */
+/* ---------- receipt photo: preview + automatic OCR scan ---------- */
+const AUTO_FIELDS = ["vendor", "amount", "receipt_date", "description", "csi_code"];
+function clearAutofill() {
+  const f = $("#receiptForm");
+  AUTO_FIELDS.forEach(n => f.elements[n].classList.remove("autofilled"));
+  $("#scanStatus").className = "scan"; $("#scanStatus").innerHTML = "";
+}
+async function scanReceipt(file) {
+  const st = $("#scanStatus"), f = $("#receiptForm");
+  st.className = "scan busy"; st.innerHTML = '<span class="spin"></span> Scanning receipt&hellip;';
+  const fd = new FormData(); fd.append("file", file);
+  try {
+    const r = await api("/v1/receipts/scan", { method: "POST", body: fd });
+    const set = (n, v) => { if (v !== null && v !== undefined && v !== "") { f.elements[n].value = v; f.elements[n].classList.add("autofilled"); } };
+    set("vendor", r.vendor); set("amount", r.amount != null ? r.amount.toFixed(2) : null); set("receipt_date", r.receipt_date);
+    set("description", r.description);
+    if (r.suggested_csi_code && [...f.elements.csi_code.options].some(o => o.value === r.suggested_csi_code)) set("csi_code", r.suggested_csi_code);
+    const warn = (r.warnings || []).length ? `<br><small>&#9888; ${r.warnings.map(esc).join(" &middot; ")}</small>` : "";
+    st.className = "scan done " + r.confidence;
+    st.innerHTML = `<b>&#10024; Auto-filled from photo &mdash; verify before submitting</b><br><small>Confidence: ${r.confidence} &middot; CSI ${r.suggested_csi_code} ${esc(r.suggested_csi_name)} (${r.csi_confidence}) &middot; ${esc(r.engine)}</small>${warn}`;
+  } catch (e) {
+    st.className = "scan err"; st.innerHTML = `Couldn't read this photo (${esc(e.message)}). Enter the fields by hand.`;
+  }
+}
 $("#rcFile").addEventListener("change", e => {
   const f = e.target.files[0], img = $("#rcPreview");
-  $("#rcFileLabel").textContent = f ? `&#128206; ${f.name}` : "Snap or upload receipt photo";
-  $("#rcFileLabel").innerHTML = f ? "&#128206; " + esc(f.name) : "&#128247; Snap or upload receipt photo";
-  if (f && f.type.startsWith("image/")) { img.src = URL.createObjectURL(f); img.className = "show"; } else { img.className = ""; }
+  clearAutofill();
+  $("#rcFileLabel").innerHTML = f ? "&#128206; " + esc(f.name) + " &middot; tap to retake" : "&#128247; Snap or upload receipt photo";
+  if (f && f.type.startsWith("image/")) { img.src = URL.createObjectURL(f); img.className = "show"; scanReceipt(f); } else { img.className = ""; }
 });
+$("#receiptForm").addEventListener("input", e => e.target.classList && e.target.classList.remove("autofilled"));
+
+/* ---------- receipt form ---------- */
 $("#receiptForm").addEventListener("submit", async e => {
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -154,7 +183,7 @@ $("#receiptForm").addEventListener("submit", async e => {
     const r = await api("/v1/receipts", { method: "POST", body: fd });
     toast(`Receipt #${r.id} submitted - ${usd(r.amount)}`);
     ["vendor", "amount", "description"].forEach(n => (e.target.elements[n].value = ""));
-    e.target.elements.file.value = ""; $("#rcPreview").className = ""; $("#rcFileLabel").innerHTML = "&#128247; Snap or upload receipt photo";
+    e.target.elements.file.value = ""; $("#rcPreview").className = ""; clearAutofill(); $("#rcFileLabel").innerHTML = "&#128247; Snap or upload receipt photo";
     await Promise.all([renderQueues(), renderCosting()]);
   } catch (err) { fail(err); } finally { btn.disabled = false; }
 });
@@ -241,10 +270,12 @@ $$("#tabs button").forEach(b => b.addEventListener("click", () => {
   showTab(b.dataset.tab); history.replaceState(null, "", "#" + b.dataset.tab); window.scrollTo(0, 0);
 }));
 if (location.hash) showTab(location.hash.slice(1));
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 $("#jobSelect").addEventListener("change", e => {
   S.jobId = e.target.value; localStorage.setItem("co.job", S.jobId);
   $$(".jobPick").forEach(s => (s.value = S.jobId));
   renderCosting().catch(fail); renderQueues().catch(fail);
+  if (typeof renderSetup === "function") renderSetup().catch(fail);
 });
 $("#companySelect").addEventListener("change", e => { S.companyId = e.target.value; localStorage.setItem("co.company", S.companyId); S.jobId = ""; refreshAll(); });
 $("#refreshBtn").addEventListener("click", refreshAll);
@@ -256,4 +287,4 @@ $("#saveSettings").addEventListener("click", () => {
   localStorage.setItem("co.name", S.name); localStorage.setItem("co.key", S.key);
   $$(".myName").forEach(i => (i.value = S.name)); setTimeout(refreshAll, 50);
 });
-refreshAll();
+window.addEventListener("DOMContentLoaded", refreshAll);

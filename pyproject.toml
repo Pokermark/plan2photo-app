@@ -1,7 +1,7 @@
 [project]
 name = "contractor-ops"
 version = "0.1.0"
-description = "In-house contractor management: live job costing, field receipts and crew timesheets by CSI MasterFormat division, with REST API + MCP server for Grok/Claude."
+description = "In-house contractor management: live job costing, field receipts (with local OCR) and crew timesheets by CSI MasterFormat division, with REST API + MCP server for Grok/Claude."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -12,6 +12,8 @@ dependencies = [
   "pydantic>=2.7,<3",
   "python-multipart>=0.0.9",
   "mcp>=2.3,<3",
+  "pytesseract>=0.3.10",
+  "Pillow>=10",
 ]
 
 [project.optional-dependencies]

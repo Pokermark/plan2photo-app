@@ -66,6 +66,12 @@ class BudgetLineCreate(_Base):
     budget_amount: Decimal
 
 
+class BudgetLineUpdate(_Base):
+    csi_code: Optional[str] = None
+    description: Optional[str] = None
+    budget_amount: Optional[Decimal] = None
+
+
 class TimesheetCreate(_Base):
     job_id: int
     csi_code: str

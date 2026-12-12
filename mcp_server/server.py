@@ -28,6 +28,7 @@ from backend.database import session_scope  # noqa: E402
 from backend.integrations import jobtread, quickbooks  # noqa: E402
 from backend.integrations.estimate_import import normalize_line  # noqa: E402
 from backend.services import operations as ops  # noqa: E402
+from backend.services import ocr  # noqa: E402
 from backend.services.costing import job_costing  # noqa: E402
 from backend.services.tax import calculate_ms_contractors_tax  # noqa: E402
 
@@ -77,13 +78,34 @@ def log_receipt(job_id: int, csi_code: str, vendor: str, amount: float, receipt_
                 description: str = "", submitted_by: str = DEFAULT_ACTOR,
                 payment_method: Literal["company_card", "cash", "check", "vendor_account",
                                         "personal_reimbursable", "other"] = "company_card",
-                company_id: Optional[int] = None) -> dict:
+                attach_file_path: Optional[str] = None, company_id: Optional[int] = None) -> dict:
+    data = name = None
+    if attach_file_path:
+        fp = Path(attach_file_path).expanduser()
+        if not fp.is_file():
+            raise ValueError(f"File not found: {attach_file_path}")
+        data, name = fp.read_bytes(), fp.name
     with session_scope() as s:
         r = ops.create_receipt(s, _cid(s, company_id), job_id=job_id, csi_code=csi_code, vendor=vendor,
                                amount=str(amount), receipt_date=receipt_date, submitted_by=submitted_by,
-                               payment_method=payment_method, description=description, actor=submitted_by,
-                               channel=CHANNEL)
+                               payment_method=payment_method, description=description, file_bytes=data,
+                               file_name=name, actor=submitted_by, channel=CHANNEL)
         return ops.serialize_receipt(r)
+
+
+@mcp.tool(description="Scan a receipt photo on this machine (JPG/PNG/WEBP path) with local OCR. Returns vendor, "
+                      "receipt_date, amount (final total), description, suggested CSI division, confidence and raw_text. "
+                      "Saves nothing - review the fields, then call log_receipt (pass the same file_path as attach_file_path "
+                      "to keep the photo with the receipt).")
+def scan_receipt_photo(file_path: str) -> dict:
+    p = Path(file_path).expanduser()
+    if not p.is_file():
+        raise ValueError(f"File not found: {file_path}")
+    if p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"):
+        raise ValueError("Use a JPG, PNG or WEBP receipt photo")
+    if p.stat().st_size > ocr.MAX_SCAN_BYTES:
+        raise ValueError("Image is larger than 15 MB")
+    return ocr.scan_receipt(p.read_bytes(), None, p.name)
 
 
 @mcp.tool(description="Approve or flag a receipt (status: approved | flagged | pending). Add a note when flagging.")

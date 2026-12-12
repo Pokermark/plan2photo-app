@@ -20,7 +20,8 @@
   <button data-tab="dashboard" class="active"><span>&#9638;</span>Job Costing</button>
   <button data-tab="receipts"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
   <button data-tab="timesheets"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
-  <button data-tab="tools"><span>&#8681;</span>Exports &amp; Tools</button>
+  <button data-tab="tools"><span>&#8681;</span>Exports</button>
+  <button data-tab="setup"><span>&#9881;</span>Setup</button>
 </nav>
 
 <main>
@@ -49,6 +50,7 @@
           <span id="rcFileLabel">&#128247; Snap or upload receipt photo</span>
           <img id="rcPreview" alt="">
         </label>
+        <div id="scanStatus" class="scan" role="status"></div>
         <div class="grid2">
           <label>Job<select name="job_id" class="jobPick" required></select></label>
           <label>CSI Division<select name="csi_code" class="csiPick" required></select></label>
@@ -133,6 +135,71 @@
       <p class="fine">Commercial contracts over $10,000: pre-tax total &times; 1.0362694 (3.5% incl. tax on the tax). Commercial &le; $10,000 and all residential: $0.00.</p>
     </div>
   </section>
+
+  <section id="tab-setup" class="tab">
+    <div class="setupgrid">
+      <div class="panel">
+        <h2>Jobs &amp; Budgets &middot; New Job</h2>
+        <form id="newJobForm" class="form">
+          <div class="grid2">
+            <label>Job number<input name="job_number" required placeholder="e.g. 2611"></label>
+            <label>Job name<input name="name" required placeholder="e.g. Gulfport Office Renovation"></label>
+            <label>Client<input name="client_name"></label>
+            <label>City / State<input name="city_state" placeholder="Gulfport, MS"></label>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Project type">
+            <label><input type="radio" name="project_type" value="commercial" checked><span>Commercial</span></label>
+            <label><input type="radio" name="project_type" value="residential"><span>Residential</span></label>
+          </div>
+          <div class="grid2">
+            <label>Pre-tax contract value ($)<input name="pre_tax_contract_amount" inputmode="decimal" placeholder="0.00"></label>
+            <label>Status<select name="status"><option value="bidding">Bidding</option><option value="active">Active</option><option value="completed">Completed</option></select></label>
+          </div>
+          <div id="newTax" class="taxprev"></div>
+          <button class="primary big" type="submit">Create Job</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>Edit Job <small id="editJobTitle" class="fine"></small></h2>
+        <p id="editJobEmpty" class="empty">No job selected.</p>
+        <form id="editJobForm" class="form">
+          <div class="grid2">
+            <label>Job number<input name="job_number" required></label>
+            <label>Job name<input name="name" required></label>
+            <label>Client<input name="client_name"></label>
+            <label>City / State<input name="city_state"></label>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Project type">
+            <label><input type="radio" name="project_type" value="commercial"><span>Commercial</span></label>
+            <label><input type="radio" name="project_type" value="residential"><span>Residential</span></label>
+          </div>
+          <div class="grid2">
+            <label>Pre-tax contract value ($)<input name="pre_tax_contract_amount" inputmode="decimal"></label>
+            <label>Status<select name="status"><option value="bidding">Bidding</option><option value="active">Active</option><option value="completed">Completed</option></select></label>
+            <label class="span2">JobTread job ID (optional)<input name="jobtread_job_id"></label>
+          </div>
+          <div id="editTax" class="taxprev"></div>
+          <button class="primary" type="submit">Save Job</button>
+        </form>
+      </div>
+      <div class="panel span-all" id="budgetPanel">
+        <h2>CSI MasterFormat Budget Lines <small class="fine">(selected job)</small></h2>
+        <div class="tablewrap"><table class="edit" id="linesTable"></table></div>
+      </div>
+      <div class="panel span-all">
+        <h2>Crew &amp; Burdened Rates</h2>
+        <form id="newCrewForm" class="form crewadd">
+          <label>Name<input name="name" required placeholder="Full name"></label>
+          <label>Role<select name="role"><option value="field">field</option><option value="superintendent">superintendent</option><option value="pm">pm</option><option value="owner">owner</option><option value="bookkeeper">bookkeeper</option></select></label>
+          <label>Burdened $/hr<input name="burdened_hourly_rate" inputmode="decimal" required placeholder="0.00"></label>
+          <label>OT multiplier<input name="overtime_multiplier" inputmode="decimal" value="1.5"></label>
+          <button class="ok" type="submit">+ Add Crew Member</button>
+        </form>
+        <div class="tablewrap"><table class="edit" id="crewTable"></table></div>
+        <p class="fine">Rate changes apply to new timesheets only. Past entries keep the rate saved when they were logged. Inactive crew members are hidden from the timesheet form.</p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <dialog id="settingsDlg">
@@ -145,5 +212,6 @@
 </dialog>
 <div id="toast" role="status"></div>
 <script src="/app.js"></script>
+<script src="/setup.js"></script>
 </body>
 </html>

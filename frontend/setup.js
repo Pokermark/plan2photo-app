@@ -1,0 +1,140 @@
+/* Setup tab: jobs, CSI budget lines, crew & burdened rates. Uses globals from app.js (S, api, $, $$, usd, esc, toast, fail). */
+"use strict";
+const ROLES = ["field", "superintendent", "pm", "owner", "bookkeeper"];
+let SETUP = { crew: [], lines: [] };
+
+function csiOptions(sel) {
+  return S.codes.filter(c => c.active).map(c => `<option value="${c.code}"${c.code === sel ? " selected" : ""}>${esc(c.label)}</option>`).join("");
+}
+const taxTimers = {};
+function taxPreview(form, outSel) {
+  clearTimeout(taxTimers[outSel]);
+  taxTimers[outSel] = setTimeout(async () => {
+    const el = form.elements, out = $(outSel);
+    const amt = String(el.pre_tax_contract_amount.value || "0").replace(/[$,]/g, "");
+    const ptype = (form.querySelector("input[name=project_type]:checked") || {}).value || "commercial";
+    if (isNaN(parseFloat(amt))) { out.innerHTML = ""; return; }
+    try {
+      const r = await api("/v1/tax/ms-contractors", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pre_tax_amount: amt, project_type: ptype }) });
+      out.className = "taxprev " + (r.taxable ? "tax" : "notax");
+      out.innerHTML = r.taxable
+        ? `<b>MS Contractor's Tax ${usd(r.ms_contractors_tax)}</b> &middot; ${usd(r.pre_tax_amount)} &times; 1.0362694 = <b>${usd(r.total_with_tax)}</b> total contract`
+        : `<b>MS Contractor's Tax $0.00</b> &middot; ${ptype === "residential" ? "residential contract" : "commercial &le; $10,000"} &middot; total ${usd(r.total_with_tax)}`;
+    } catch (e) { out.innerHTML = ""; }
+  }, 200);
+}
+
+async function renderSetup() {
+  if (!$("#tab-setup")) return;
+  const job = S.jobs.find(j => String(j.id) === S.jobId);
+  const f = $("#editJobForm");
+  $("#editJobEmpty").style.display = job ? "none" : "block";
+  f.style.display = job ? "block" : "none";
+  $("#budgetPanel").style.display = job ? "block" : "none";
+  if (job) {
+    $("#editJobTitle").textContent = job.job_number + " - " + job.name;
+    for (const k of ["job_number", "name", "client_name", "city_state", "status", "jobtread_job_id"]) f.elements[k].value = job[k] ?? "";
+    f.elements.pre_tax_contract_amount.value = job.pre_tax_contract_amount.toFixed(2);
+    f.querySelectorAll("input[name=project_type]").forEach(r => (r.checked = r.value === job.project_type));
+    taxPreview(f, "#editTax");
+    SETUP.lines = await api(`/v1/jobs/${job.id}/budget-lines`);
+    renderLines(job);
+  }
+  SETUP.crew = await api("/v1/employees");
+  renderCrew();
+  taxPreview($("#newJobForm"), "#newTax");
+}
+
+function renderLines(job) {
+  const total = SETUP.lines.reduce((a, l) => a + l.budget_amount, 0);
+  const rows = SETUP.lines.map(l => `<tr data-line="${l.id}">
+      <td><select name="csi_code">${csiOptions(l.csi_code)}</select></td>
+      <td><input name="description" value="${esc(l.description)}"></td>
+      <td><input name="budget_amount" inputmode="decimal" value="${l.budget_amount.toFixed(2)}"></td>
+      <td class="acts"><button class="primary sm" data-bl="save">Save</button><button class="flag sm" data-bl="del" title="Delete line">&times;</button></td></tr>`).join("");
+  const markup = job.pre_tax_contract_amount - total;
+  $("#linesTable").innerHTML = `<thead><tr><th>CSI Division</th><th>Description</th><th>Budget ($)</th><th></th></tr></thead><tbody>${rows ||
+    "<tr><td colspan=4 class='empty'>No budget lines yet - add one below or import an estimate.</td></tr>"}
+    <tr class="newline"><td><select name="csi_code">${csiOptions("01")}</select></td><td><input name="description" placeholder="New line description"></td>
+    <td><input name="budget_amount" inputmode="decimal" placeholder="0.00"></td><td class="acts"><button class="ok sm" data-bl="add">+ Add</button></td></tr>
+    <tr class="total"><td>Budget total</td><td class="fine">Pre-tax contract ${usd(job.pre_tax_contract_amount)} &middot; margin ${usd(markup)}</td><td>${usd(total)}</td><td></td></tr></tbody>`;
+}
+
+function renderCrew() {
+  $("#crewTable").innerHTML = `<thead><tr><th>Name</th><th>Role</th><th>Burdened $/hr</th><th>OT &times;</th><th>Active</th><th></th></tr></thead><tbody>${
+    SETUP.crew.map(e => `<tr data-emp="${e.id}" class="${e.active ? "" : "inactive"}">
+      <td><input name="name" value="${esc(e.name)}"></td>
+      <td><select name="role">${ROLES.map(r => `<option${r === e.role ? " selected" : ""}>${r}</option>`).join("")}</select></td>
+      <td><input name="burdened_hourly_rate" inputmode="decimal" value="${e.burdened_hourly_rate.toFixed(2)}"></td>
+      <td><input name="overtime_multiplier" inputmode="decimal" value="${e.overtime_multiplier}"></td>
+      <td><label class="switch"><input type="checkbox" name="active"${e.active ? " checked" : ""}><span></span></label></td>
+      <td class="acts"><button class="primary sm" data-emp-save>Save</button></td></tr>`).join("") || "<tr><td colspan=6 class='empty'>No crew yet.</td></tr>"}</tbody>`;
+}
+
+function rowVals(tr) { const o = {}; tr.querySelectorAll("input,select").forEach(i => (o[i.name] = i.type === "checkbox" ? i.checked : i.value)); return o; }
+const JSONH = { "Content-Type": "application/json" };
+
+document.addEventListener("click", async ev => {
+  const bl = ev.target.closest("button[data-bl]");
+  if (bl) {
+    ev.preventDefault();
+    const tr = bl.closest("tr"), v = rowVals(tr);
+    if (v.budget_amount !== undefined) v.budget_amount = String(v.budget_amount).replace(/[$,]/g, "");
+    try {
+      if (bl.dataset.bl === "add") {
+        if (!v.budget_amount) return toast("Enter a budget amount", true);
+        await api(`/v1/jobs/${S.jobId}/budget-lines`, { method: "POST", headers: JSONH, body: JSON.stringify(v) }); toast("Budget line added");
+      } else if (bl.dataset.bl === "save") {
+        await api(`/v1/jobs/${S.jobId}/budget-lines/${tr.dataset.line}`, { method: "PATCH", headers: JSONH, body: JSON.stringify(v) }); toast("Budget line saved");
+      } else {
+        if (!confirm("Delete this budget line?")) return;
+        await api(`/v1/jobs/${S.jobId}/budget-lines/${tr.dataset.line}`, { method: "DELETE" }); toast("Budget line deleted");
+      }
+      await renderSetup(); renderCosting().catch(fail);
+    } catch (e) { fail(e); }
+    return;
+  }
+  const es = ev.target.closest("button[data-emp-save]");
+  if (es) {
+    ev.preventDefault();
+    const tr = es.closest("tr"), v = rowVals(tr);
+    v.burdened_hourly_rate = String(v.burdened_hourly_rate).replace(/[$,]/g, "");
+    try {
+      const e = await api(`/v1/employees/${tr.dataset.emp}`, { method: "PATCH", headers: JSONH, body: JSON.stringify(v) });
+      toast(`Saved ${e.name} - new rate applies to new timesheets only`); await renderSetup(); await loadRefs();
+    } catch (err) { fail(err); }
+  }
+});
+
+function jobBody(form) {
+  const el = form.elements, o = {};
+  for (const k of ["job_number", "name", "client_name", "city_state", "status", "jobtread_job_id"]) if (el[k]) o[k] = el[k].value.trim();
+  o.project_type = (form.querySelector("input[name=project_type]:checked") || {}).value;
+  o.pre_tax_contract_amount = String(el.pre_tax_contract_amount.value || "0").replace(/[$,]/g, "");
+  return o;
+}
+$("#newJobForm").addEventListener("input", () => taxPreview($("#newJobForm"), "#newTax"));
+$("#editJobForm").addEventListener("input", () => taxPreview($("#editJobForm"), "#editTax"));
+$("#newJobForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    const j = await api("/v1/jobs", { method: "POST", headers: JSONH, body: JSON.stringify(jobBody(e.target)) });
+    toast(`Created job ${j.job_number}`); e.target.reset(); S.jobId = String(j.id); localStorage.setItem("co.job", S.jobId); await refreshAll();
+  } catch (err) { fail(err); }
+});
+$("#editJobForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    const j = await api(`/v1/jobs/${S.jobId}`, { method: "PATCH", headers: JSONH, body: JSON.stringify(jobBody(e.target)) });
+    toast(`Saved ${j.job_number} - MS tax ${usd(j.ms_contractors_tax)}`); await refreshAll();
+  } catch (err) { fail(err); }
+});
+$("#newCrewForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const el = e.target.elements;
+  const body = { name: el.name.value.trim(), role: el.role.value, burdened_hourly_rate: String(el.burdened_hourly_rate.value).replace(/[$,]/g, ""),
+    overtime_multiplier: el.overtime_multiplier.value || "1.5" };
+  try { const emp = await api("/v1/employees", { method: "POST", headers: JSONH, body: JSON.stringify(body) });
+    toast(`Added ${emp.name}`); e.target.reset(); el.overtime_multiplier.value = "1.5"; await renderSetup(); await loadRefs(); } catch (err) { fail(err); }
+});

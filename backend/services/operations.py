@@ -242,11 +242,16 @@ def update_employee(session: Session, company_id: int, employee_id: int, changes
     e = get_employee(session, company_id, employee_id)
     changes = {k: v for k, v in changes.items() if v is not None}
     _validate_employee_fields(changes)
+    if "name" in changes and not str(changes["name"]).strip():
+        raise ValidationError("Employee name cannot be blank")
+    before = serialize_employee(e)
     for k in ("name", "role", "burdened_hourly_rate", "overtime_multiplier", "active"):
         if k in changes:
             setattr(e, k, changes[k])
     session.flush()
-    audit(session, company_id, "employee.update", "employee", e.id, actor, channel, changes)
+    audit(session, company_id, "employee.update", "employee", e.id, actor, channel,
+          {"changes": changes, "before": before,
+           "note": "Existing timesheets keep their snapshotted rate; new rate applies to new entries only"})
     return e
 
 
@@ -368,6 +373,40 @@ def add_budget_line(session: Session, company_id: int, job_id: int, csi_code: An
         audit(session, company_id, "budget_line.create", "job_budget_line", b.id, actor, channel,
               serialize_budget_line(b))
     return b
+
+
+def get_budget_line(session: Session, company_id: int, job_id: int, line_id: int) -> m.JobBudgetLine:
+    b = session.get(m.JobBudgetLine, int(line_id))
+    if b is None or b.company_id != company_id or b.job_id != int(job_id):
+        raise NotFoundError(f"Budget line {line_id} not found")
+    return b
+
+
+def update_budget_line(session: Session, company_id: int, job_id: int, line_id: int, changes: dict,
+                       actor: str = "unknown", channel: str = "api") -> m.JobBudgetLine:
+    b = get_budget_line(session, company_id, job_id, line_id)
+    changes = {k: v for k, v in changes.items() if v is not None}
+    before = serialize_budget_line(b)
+    if "csi_code" in changes:
+        b.csi_code = require_cost_code(session, company_id, changes["csi_code"])
+    if "description" in changes:
+        b.description = str(changes["description"])[:300]
+    if "budget_amount" in changes:
+        b.budget_amount = money(to_decimal(changes["budget_amount"], "budget_amount"))
+    session.flush()
+    audit(session, company_id, "budget_line.update", "job_budget_line", b.id, actor, channel,
+          {"before": before, "after": serialize_budget_line(b)})
+    return b
+
+
+def delete_budget_line(session: Session, company_id: int, job_id: int, line_id: int, actor: str = "unknown",
+                       channel: str = "api") -> dict:
+    b = get_budget_line(session, company_id, job_id, line_id)
+    snap = serialize_budget_line(b)
+    session.delete(b)
+    session.flush()
+    audit(session, company_id, "budget_line.delete", "job_budget_line", int(line_id), actor, channel, snap)
+    return {"deleted": True, "budget_line": snap}
 
 
 def import_estimate(session: Session, company_id: int, job_id: int, lines: Iterable[dict], mode: str = "replace",
