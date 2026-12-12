@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="calhoun">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#11151c">
+<meta name="theme-color" content="#002366">
+<script>try{var t=localStorage.getItem("co.theme");if(["calhoun","gulf-coast","high-vis","blueprint","forest","dark"].indexOf(t)>-1)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <title>Contractor Ops</title>
 <link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/themes.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -16,13 +18,14 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small id="companyName">Job costing by CSI MasterFormat</small></div></div>
+  <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small id="companyName">Job costing by CSI MasterFormat</small></div></div>
   <div class="topctl">
     <span id="netPill" class="net on" role="status">&#9679; Online</span>
     <span id="userChip" class="userchip"></span>
     <button class="ghost sm" id="logoutBtn" hidden>Sign out</button>
     <button class="askai" id="askAiBtn" type="button" aria-haspopup="dialog" aria-controls="aiDrawer" title="Ask AI" hidden><span aria-hidden="true">&#10022;</span><b class="full">Ask AI</b><b class="short">AI</b></button>
     <select id="companySelect" aria-label="Company"></select>
+    <span class="themewrap"><button class="icon" id="themeBtn" type="button" title="Color theme" aria-label="Color theme" aria-haspopup="true" aria-expanded="false">&#127912;</button><div class="thmenu" id="themeMenu" role="menu" aria-label="Color theme" hidden></div></span>
     <button class="icon" id="settingsBtn" title="Settings" aria-label="Settings">&#9881;</button>
   </div>
 </header>
@@ -505,6 +508,7 @@
 <dialog id="settingsDlg">
   <form method="dialog" class="form">
     <h2>Settings</h2>
+    <label>Color theme<select id="setTheme" aria-label="Color theme"></select></label>
     <label>Your name (used on approvals)<input id="setName"></label>
     <label>API key (only if the server requires one)<input id="setKey" type="password" autocomplete="off"></label>
     <div class="btnrow"><button value="cancel" class="ghost">Cancel</button><button id="saveSettings" value="ok" class="primary">Save</button></div>
@@ -512,7 +516,7 @@
 </dialog>
 <div id="loginView" class="loginview" hidden>
   <form id="loginForm" class="form loginbox" autocomplete="on">
-    <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small>Sign in to continue</small></div></div>
+    <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small>Sign in to continue</small></div></div>
     <label>Email<input name="username" type="email" autocomplete="username" required placeholder="you@company.com"></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <div id="loginMsg" class="loginmsg" role="alert"></div>
@@ -523,7 +527,7 @@
 </div>
 <div id="inviteView" class="loginview inviteview" hidden>
   <div class="form loginbox">
-    <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small>One-time sign-in link</small></div></div>
+    <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small>One-time sign-in link</small></div></div>
     <h2 id="inviteTitle">Checking your link&hellip;</h2>
     <div id="inviteWho" class="invitewho"></div>
     <form id="inviteForm" class="form" hidden autocomplete="on">
@@ -556,6 +560,7 @@
   </form>
 </aside>
 <div id="toast" role="status"></div>
+<script src="/themes.js"></script>
 <script src="/app.js"></script>
 <script src="/offline.js"></script>
 <script src="/setup.js"></script>

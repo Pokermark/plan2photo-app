@@ -38,6 +38,7 @@ from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, Ch
                        UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
                        ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest,
                        InviteCreate, AcceptInviteRequest, SubJobAssign, JobTreadSyncRequest, QboSettingsUpdate)
+from . import legal
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
@@ -1334,6 +1335,9 @@ from starlette.routing import Route  # noqa: E402
 for _p in ("/mcp", "/mcp/"):
     app.router.routes.append(Route(_p, endpoint=mcp_gateway_app,
                                    methods=["GET", "POST", "DELETE", "OPTIONS", "HEAD"]))
+
+# Phase 14: public legal pages (Intuit Developer production) - registered before the static mount below
+app.include_router(legal.router)
 
 if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

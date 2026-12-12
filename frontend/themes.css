@@ -1,0 +1,54 @@
+/* Phase 14 (v7.6.0): selectable color themes. data-theme on <html> (persisted in localStorage "co.theme" by themes.js).
+   Every theme sets the same custom properties that styles.css consumes. Default = calhoun (Calhoun & Co brand). */
+html[data-theme="calhoun"],html:not([data-theme]){
+ --bg:#F6F2EA;--panel:#FFFFFF;--panel2:#FBF8F2;--line:#E4DDD1;--text:#1B2433;--muted:#5C6472;
+ --accent:#002366;--accent2:#1B3F8F;--accent-hover:#183C86;--on-accent:#F6F2EA;--ok:#34B36B;--warn:#E0A100;--bad:#C0392B;--blue:#1F5FA8;
+ --hdr-bg:#002366;--hdr-text:#F6F2EA;--hdr-muted:#BCC5DD;--hdr-accent:#D2C4A4;--hdr-active-bg:rgba(255,255,255,.13);--hdr-line:#A6977F;
+ --ok-bg:#E3F3E8;--ok-fg:#14532D;--ok-bd:#8CCB9F;--warn-bg:#FBF1D4;--warn-fg:#6B4A00;--warn-bd:#E2C06A;
+ --bad-bg:#FBE3E0;--bad-fg:#7F1D1D;--bad-bd:#E6A39B;--info-bg:#E1ECFA;--info-fg:#0F3D7A;--info-bd:#A9C4E8;
+ --acc-bg:#F1EBDD;--acc-fg:#3E3524;--acc-bd:#CFC3A8;--vio-bg:#EBE6F7;--vio-fg:#3B2A7A;--vio-bd:#B7A8E3;
+ --neu-bg:#E8E4DA;--neu-fg:#3B3F48;--sunk:#EDE7DB;--track:#D6CFC0;--toast-bg:#1B2433;--toast-fg:#F6F2EA;--login-glow:#E6DDC9;--shadow:rgba(20,30,50,.28);color-scheme:light}
+html[data-theme="gulf-coast"]{
+ --bg:#F5F1E8;--panel:#FFFFFF;--panel2:#F9F6EF;--line:#DCD5C4;--text:#12303A;--muted:#4C666E;
+ --accent:#0F5C66;--accent2:#0B4C55;--accent-hover:#147583;--on-accent:#FFFFFF;--ok:#2E9E6B;--warn:#E0A100;--bad:#D14B3A;--blue:#13708F;
+ --hdr-bg:#0B3C49;--hdr-text:#F3F8F6;--hdr-muted:#A9C7CB;--hdr-accent:#FF8F7A;--hdr-active-bg:rgba(255,255,255,.12);--hdr-line:#2A6F7C;
+ --ok-bg:#DFF3E9;--ok-fg:#125236;--ok-bd:#8ACDAE;--warn-bg:#FBF0D0;--warn-fg:#6B4A00;--warn-bd:#E2C06A;
+ --bad-bg:#FCE4DF;--bad-fg:#7C241A;--bad-bd:#EDA79B;--info-bg:#DDEFF5;--info-fg:#0B4A62;--info-bd:#9CCBDC;
+ --acc-bg:#DFF2EC;--acc-fg:#0B4C55;--acc-bd:#9FD3C7;--vio-bg:#EAE6F5;--vio-fg:#3B2A7A;--vio-bd:#B7A8E3;
+ --neu-bg:#E9E5DA;--neu-fg:#34444A;--sunk:#EDE8DB;--track:#D3CCBA;--toast-bg:#12303A;--toast-fg:#F5F1E8;--login-glow:#CDE8E4;--shadow:rgba(10,50,60,.28);color-scheme:light}
+html[data-theme="high-vis"]{
+ --bg:#ECEDEF;--panel:#FFFFFF;--panel2:#F5F5F3;--line:#BFC3C9;--text:#14171C;--muted:#4A515B;
+ --accent:#F5B301;--accent2:#7A4E00;--accent-hover:#FFC933;--on-accent:#14171C;--ok:#2FA35F;--warn:#E0A100;--bad:#C62E22;--blue:#0B5FA5;--focus:#14171C;
+ --hdr-bg:#23282F;--hdr-text:#FFFFFF;--hdr-muted:#B7BDC6;--hdr-accent:#FFC107;--hdr-active-bg:rgba(255,193,7,.18);--hdr-line:#3B424C;
+ --ok-bg:#DDF2E4;--ok-fg:#10492A;--ok-bd:#7FC79B;--warn-bg:#FFF1C2;--warn-fg:#5E4000;--warn-bd:#E0B73A;
+ --bad-bg:#FBDEDA;--bad-fg:#7A1A12;--bad-bd:#E39A92;--info-bg:#DEEBF8;--info-fg:#0A3D70;--info-bd:#A0C2E6;
+ --acc-bg:#FFF4CC;--acc-fg:#4F3500;--acc-bd:#E8C34A;--vio-bg:#EAE6F7;--vio-fg:#3B2A7A;--vio-bd:#B7A8E3;
+ --neu-bg:#E4E6EA;--neu-fg:#2C323A;--sunk:#E4E6E9;--track:#CDD1D6;--toast-bg:#23282F;--toast-fg:#FFFFFF;--login-glow:#FFE9A0;--shadow:rgba(20,23,28,.3);color-scheme:light}
+html[data-theme="blueprint"]{
+ --bg:#EEF3FA;--panel:#FFFFFF;--panel2:#F4F8FD;--line:#A9BEDC;--text:#0B1F3F;--muted:#415678;
+ --accent:#1D4E9E;--accent2:#173F80;--accent-hover:#2A63C0;--on-accent:#FFFFFF;--ok:#2A9D6B;--warn:#E0A100;--bad:#C23B2E;--blue:#1A5FB4;
+ --hdr-bg:#0F3A78;--hdr-text:#FFFFFF;--hdr-muted:#B7CDEB;--hdr-accent:#9CC9FF;--hdr-active-bg:rgba(255,255,255,.14);--hdr-line:#6F9AD6;
+ --ok-bg:#E0F2EA;--ok-fg:#12533A;--ok-bd:#8CCDB0;--warn-bg:#FBF1D4;--warn-fg:#6B4A00;--warn-bd:#E2C06A;
+ --bad-bg:#FBE3E0;--bad-fg:#7F1D1D;--bad-bd:#E6A39B;--info-bg:#E0EBFB;--info-fg:#0F3D7A;--info-bd:#9DBBE6;
+ --acc-bg:#E3EDFB;--acc-fg:#123A78;--acc-bd:#A5BFE6;--vio-bg:#EBE6F7;--vio-fg:#3B2A7A;--vio-bd:#B7A8E3;
+ --neu-bg:#E6ECF4;--neu-fg:#2D3F5E;--sunk:#E4ECF7;--track:#C9D6E8;--toast-bg:#0B1F3F;--toast-fg:#FFFFFF;--login-glow:#CFE0F7;--shadow:rgba(11,31,63,.3);color-scheme:light}
+html[data-theme="blueprint"] body{background-image:linear-gradient(rgba(29,78,158,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(29,78,158,.07) 1px,transparent 1px);background-size:24px 24px}
+html[data-theme="blueprint"] .topbar{background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:16px 16px}
+html[data-theme="forest"]{
+ --bg:#F3ECDB;--panel:#FFFDF7;--panel2:#F8F2E3;--line:#D9CDB0;--text:#1F2A1F;--muted:#58634F;
+ --accent:#1F4D36;--accent2:#1A4430;--accent-hover:#2B6648;--on-accent:#F3ECDB;--ok:#3A9D5D;--warn:#D99A00;--bad:#B83A2E;--blue:#25688F;
+ --hdr-bg:#17382A;--hdr-text:#F3ECDB;--hdr-muted:#B5C7B7;--hdr-accent:#D09A4C;--hdr-active-bg:rgba(255,255,255,.12);--hdr-line:#B07A2E;
+ --ok-bg:#E1F1E3;--ok-fg:#14522A;--ok-bd:#91C99C;--warn-bg:#FAEFCF;--warn-fg:#654500;--warn-bd:#E0BC62;
+ --bad-bg:#F9E2DD;--bad-fg:#7A2218;--bad-bd:#E2A598;--info-bg:#DFEBF3;--info-fg:#124A6B;--info-bd:#A1C3D9;
+ --acc-bg:#F3E6CE;--acc-fg:#5A3A0D;--acc-bd:#D9BC86;--vio-bg:#EBE6F4;--vio-fg:#3B2A7A;--vio-bd:#B7A8E3;
+ --neu-bg:#E9E2CF;--neu-fg:#3A3F32;--sunk:#EAE2CD;--track:#D5CBB0;--toast-bg:#17382A;--toast-fg:#F3ECDB;--login-glow:#DCE6CF;--shadow:rgba(23,56,42,.3);color-scheme:light}
+html[data-theme="dark"]{
+ --bg:#0F1318;--panel:#171C24;--panel2:#1F2630;--line:#303A48;--text:#EEF2F6;--muted:#A3AFBE;
+ --accent:#D4AF37;--accent2:#E8CB6A;--accent-hover:#E8CB6A;--on-accent:#14110A;--ok:#22c55e;--warn:#facc15;--bad:#ef4444;--blue:#8FB0FF;
+ --hdr-bg:#0A0D12;--hdr-text:#EEF2F6;--hdr-muted:#A3AFBE;--hdr-accent:#D4AF37;--hdr-active-bg:#1F2630;--hdr-line:#303A48;
+ --ok-bg:#14361f;--ok-fg:#86efac;--ok-bd:#166534;--warn-bg:#3d330b;--warn-fg:#fde68a;--warn-bd:#7a6513;
+ --bad-bg:#3f1414;--bad-fg:#fecaca;--bad-bd:#7f1d1d;--info-bg:#1e3a5f;--info-fg:#bae6fd;--info-bd:#1d4f73;
+ --acc-bg:#2A2412;--acc-fg:#F3DFA0;--acc-bd:#5E4E1C;--vio-bg:#221a3d;--vio-fg:#ddd6fe;--vio-bd:#a78bfa;
+ --neu-bg:#334155;--neu-fg:#e2e8f0;--sunk:#0b0e13;--track:#3a4452;--toast-bg:#EEF2F6;--toast-fg:#111111;--login-glow:#1B2540;--shadow:rgba(0,0,0,.55);color-scheme:dark}
+/* logo plaque keeps its brand colours in every theme; give it a hairline so it reads on any header */
+.plaque{box-shadow:0 0 0 1px rgba(166,151,127,.55)}
