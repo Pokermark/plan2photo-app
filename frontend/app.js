@@ -189,6 +189,20 @@ async function renderCosting() {
     : "Actual = approved + pending. Contract values, change orders and margins are hidden for your role.";
 }
 
+/* ---------- geofence badges (Phase 7) ---------- */
+function fmtDist(ft) { return ft >= 2000 ? (ft / 5280).toFixed(1) + " mi" : Math.round(ft).toLocaleString("en-US") + " ft"; }
+function geofenceBadge(status, ft) {
+  if (status === "inside") return '<span class="geo in">&#10003; Inside geofence</span>';
+  if (status === "outside") return '<span class="geo out">&#9888; Outside geofence' + (ft != null ? " &middot; " + fmtDist(ft) : "") + "</span>";
+  if (status === "no_gps") return '<span class="geo nogps">&#128205; No GPS</span>';
+  return "";
+}
+function geoBadges(pu) {
+  if (!pu) return "";
+  const a = geofenceBadge(pu.clock_in_geofence_status, pu.clock_in_distance_ft), b = geofenceBadge(pu.clock_out_geofence_status, pu.clock_out_distance_ft);
+  return a || b ? '<div class="geoline">' + (a ? "<small>In</small> " + a : "") + (b ? " <small>Out</small> " + b : "") + "</div>" : "";
+}
+
 /* ---------- queues ---------- */
 function tsItem(t, actions) {
   const rate = t.hourly_rate_snapshot != null ? " @ " + usd(t.hourly_rate_snapshot) : "";
@@ -202,7 +216,7 @@ function tsItem(t, actions) {
   }
   return '<div class="item"><div><div class="t">' + esc(t.employee_name) + " &middot; " + t.work_date + " " + (actions ? "" : '<span class="tag ' + t.status + '">' + t.status + "</span>") + "</div>" +
     '<div class="m">' + esc(t.job_number) + " &middot; " + t.csi_code + " " + esc(t.csi_title) + autoTag(t.csi_auto_confidence) + " &middot; " + t.regular_hours + " reg + " + t.overtime_hours + " OT" + rate +
-    (t.notes ? " &middot; " + esc(t.notes) : "") + clock + "</div></div>" +
+    (t.notes ? " &middot; " + esc(t.notes) : "") + clock + "</div>" + geoBadges(pu) + "</div>" +
     '<div class="amt">' + (t.labor_cost != null ? usd(t.labor_cost) : (t.regular_hours + t.overtime_hours) + " hrs") + "</div>" +
     (actions ? '<div class="acts">' + csiOverrideSel(t.csi_code) + '<button class="ok" data-act="ts" data-id="' + t.id + '" data-st="approved">Approve</button><button class="flag" data-act="ts" data-id="' + t.id + '" data-st="flagged">Flag</button></div>' : "") + "</div>";
 }
@@ -546,7 +560,8 @@ async function renderClock() {
   const csi = p.csi_division ? p.csi_division + " " + (S.codes.find(c => c.code === p.csi_division) || {}).title : "assigned when synced";
   const gps = p.gps_in ? '<span class="gpsbadge on">&#128205; GPS captured' + (p.gps_in.accuracy_m != null ? " (&plusmn;" + p.gps_in.accuracy_m + " m)" : "") + "</span>" : '<span class="gpsbadge">No GPS</span>';
   $("#clockMeta").innerHTML = "<div><b>" + esc(job ? job.job_number + " - " + job.name : "Job #" + p.job_id) + "</b></div><div>" + esc(p.work_description || "") + "</div>" +
-    '<div class="csipill">Auto-CSI: <b>' + esc(csi) + "</b></div><div>" + gps + (st.cur.src === "local" ? ' <span class="gpsbadge">saved offline</span>' : "") + "</div>";
+    '<div class="csipill">Auto-CSI: <b>' + esc(csi) + "</b></div><div>" + gps + (st.cur.src === "local" ? ' <span class="gpsbadge">saved offline</span>' : "") + "</div>" +
+    (p.clock_in_geofence_status ? "<div>" + geofenceBadge(p.clock_in_geofence_status, p.clock_in_distance_ft) + "</div>" : "");
   tickClock(); TC.timer = setInterval(tickClock, 1000);
 }
 window.addEventListener("co:queue-changed", () => renderClock());
@@ -568,8 +583,10 @@ async function doClockIn() {
     const body = Object.assign({ job_id: +job, work_description: what }, gps || {}, can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {});
     try {
       if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
-      await api("/v1/timeclock/clock-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      toast("Clocked in" + (gps ? " with GPS" : ""));
+      const ci = await api("/v1/timeclock/clock-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const gs = ci.punch && ci.punch.clock_in_geofence_status;
+      if (gs === "outside") toast("Clocked in - you are outside the jobsite geofence (" + fmtDist(ci.punch.clock_in_distance_ft) + "). The office will see this.", true);
+      else toast("Clocked in" + (gps ? " with GPS" : "") + (gs === "inside" ? " \u2713 at the jobsite" : ""));
     } catch (err) {
       if (!err.offline) throw err;
       body.clock_in_at = tapped;                      /* exact time the button was tapped */
@@ -594,8 +611,8 @@ async function doClockOut() {
       if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
       if (serverId) body.punch_id = serverId;
       const r = await api("/v1/timeclock/clock-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const t = r.timesheet;
-      toast("Clocked out - " + (t.regular_hours + t.overtime_hours) + " hrs sent for approval");
+      const t = r.timesheet, off = r.punch && r.punch.clock_out_geofence_status === "outside";
+      toast("Clocked out - " + (t.regular_hours + t.overtime_hours) + " hrs sent for approval" + (off ? " (you were outside the jobsite geofence - " + fmtDist(r.punch.clock_out_distance_ft) + ")" : ""), off);
     } catch (err) {
       if (!err.offline) throw err;
       delete body.punch_id;

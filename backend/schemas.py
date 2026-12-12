@@ -47,6 +47,9 @@ class JobCreate(_Base):
     pre_tax_contract_amount: Decimal = Field(default=Decimal("0"), ge=0)
     status: JobStatus = "bidding"
     jobtread_job_id: Optional[str] = None
+    site_lat: Optional[float] = Field(default=None, ge=-90, le=90, description="Jobsite latitude (geofence center)")
+    site_lng: Optional[float] = Field(default=None, ge=-180, le=180, description="Jobsite longitude (geofence center)")
+    geofence_radius_ft: Optional[int] = Field(default=None, ge=50, le=52800, description="Geofence radius in feet (default 500)")
 
 
 class JobUpdate(_Base):
@@ -58,6 +61,9 @@ class JobUpdate(_Base):
     pre_tax_contract_amount: Optional[Decimal] = Field(default=None, ge=0)
     status: Optional[JobStatus] = None
     jobtread_job_id: Optional[str] = None
+    site_lat: Optional[float] = Field(default=None, ge=-90, le=90, description="send null for BOTH lat and lng to remove the geofence")
+    site_lng: Optional[float] = Field(default=None, ge=-180, le=180)
+    geofence_radius_ft: Optional[int] = Field(default=None, ge=50, le=52800)
 
 
 class BudgetLineCreate(_Base):

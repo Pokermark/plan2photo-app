@@ -220,6 +220,17 @@ Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/cha
   `GET /v1/chat/messages/{id}/attachment`, `POST /v1/chat/messages/{id}/translate`. The app polls every 5 s while the chat tab is open and refreshes the unread badge about every 18 s (paused when the phone screen/tab is hidden).
 - Tables `chat_channels`, `chat_messages`, `chat_read_states` are created automatically on startup (PostgreSQL and SQLite).
 
+## Jobsite geofence + Crew Map (Phase 7)
+
+- **Geofence per job**: under Setup, Edit Job (or New Job) set the site latitude / longitude and radius (50 ft to 10 miles, default 500 ft). Standing on the jobsite? Tap **Use My Current Location**.
+  API: `site_lat`, `site_lng`, `geofence_radius_ft` on `POST /v1/jobs` and `PATCH /v1/jobs/{id}` (send `site_lat` and `site_lng` both `null` to remove it).
+- **Clock-in / clock-out are never blocked.** Each punch records its distance from the job site (exact Haversine, in feet) and a status: `inside`, `outside`,
+  `no_geofence` (job has no site yet) or `no_gps` (the phone sent no location). Approvers see green **Inside geofence**, red **Outside geofence \u00b7 1,840 ft** (or `0.8 mi`) and amber **No GPS** badges
+  in the approval queue, the time clock and the Crew Map. Existing punches from before Phase 7 simply have no geofence data.
+- **Crew Map** (Timesheets tab; owner, PM, bookkeeper, superintendent): Leaflet + OpenStreetMap (no API key), blue geofence circles per job, green / red pins for crew on the clock and the last 12 h to 7 days of punches,
+  popups with name, job, time and distance, a Refresh button and a pin table that still works offline. Field users never see other people's locations (`GET /v1/timeclock/map` returns only their own punches).
+- **Safe database upgrade**: on startup the app adds the new columns to existing `jobs` and `time_punches` tables (PostgreSQL `ADD COLUMN IF NOT EXISTS`, SQLite `PRAGMA table_info` check), backfills the 500 ft default, and is safe to run on every start or from several instances at once (`backend/database.py: run_startup_migrations`). Add future columns to `STARTUP_COLUMNS` there.
+
 ## Tests
 ```bash
 .venv/bin/python -m pytest

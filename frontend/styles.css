@@ -253,3 +253,20 @@ button.chtr:hover,button.chtr:focus{opacity:1;border-color:var(--line);color:var
   .chat-head #chatBack{display:inline-block}
   .chmsg{max-width:94%}
 }
+
+
+/* ---------- Phase 7: geofence badges + crew map ---------- */
+.geo{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;border:1px solid var(--line);white-space:nowrap}
+.geo.in{color:#86efac;border-color:#166534;background:#052e16}
+.geo.out{color:#fecaca;border-color:#b91c1c;background:#450a0a}
+.geo.nogps{color:#fde68a;border-color:#7a6513;background:#2e2808}
+.geoline{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.geoline small{color:var(--muted);font-weight:700}
+.geobox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:4px 0 12px}.geobox h3{margin:0 0 8px;font-size:15px}
+.geobox button.geoHere{align-self:end;min-height:46px}
+.mapctl{display:flex;gap:8px;align-items:center}.mapctl select{width:auto;min-height:40px;padding:6px 10px}
+.maplegend{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.crewmap{height:380px;border-radius:12px;border:1px solid var(--line);overflow:hidden;background:#1b2330;z-index:0}
+.crewmap[hidden]{display:none}
+table.crewtable{min-width:520px}.crewtable td,.crewtable th{text-align:left!important;white-space:normal;vertical-align:top}
+.leaflet-container{font:14px/1.35 system-ui,sans-serif}
+@media (max-width:640px){.crewmap{height:300px}}

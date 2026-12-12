@@ -113,6 +113,16 @@
       </div>
       <div id="clockQueued" class="fine" hidden></div>
     </div>
+    <div class="panel" id="crewMapPanel" data-perm="timeclock.view_all">
+      <div class="panel-h"><h2>&#128506; Crew Map</h2>
+        <div class="mapctl"><select id="crewMapHours" aria-label="Time window"><option value="12">Last 12 h</option><option value="24" selected>Last 24 h</option><option value="48">Last 48 h</option><option value="168">Last 7 days</option></select>
+          <button type="button" class="ghost sm" id="crewMapRefresh">Refresh</button></div></div>
+      <div class="maplegend"><span class="geo in">&#9679; Inside geofence</span><span class="geo out">&#9679; Outside geofence</span><span class="geo nogps">&#9679; Blue circle = jobsite geofence</span></div>
+      <div id="crewMapMsg" class="ai-note offline" role="status" hidden></div>
+      <div id="crewMap" class="crewmap" aria-label="Map of crew clock-ins and jobsite geofences"></div>
+      <p class="fine" id="crewMapNote"></p>
+      <div class="tablewrap"><table class="costing crewtable" id="crewMapTable"></table></div>
+    </div>
     <div class="panel" data-perm="timesheets.submit">
       <h2>Crew Timesheet</h2>
       <form id="tsForm" class="form">
@@ -243,6 +253,16 @@
             <label>Pre-tax contract value ($)<input name="pre_tax_contract_amount" inputmode="decimal" placeholder="0.00"></label>
             <label>Status<select name="status"><option value="bidding">Bidding</option><option value="active">Active</option><option value="completed">Completed</option></select></label>
           </div>
+          <div class="geobox">
+            <h3>&#128205; Jobsite geofence <small class="fine">(optional)</small></h3>
+            <div class="grid2">
+              <label>Site latitude<input name="site_lat" inputmode="decimal" placeholder="30.396000"></label>
+              <label>Site longitude<input name="site_lng" inputmode="decimal" placeholder="-88.885300"></label>
+              <label>Geofence radius (ft)<input name="geofence_radius_ft" inputmode="numeric" value="500" placeholder="500"></label>
+              <button type="button" class="ghost geoHere">&#128205; Use My Current Location</button>
+            </div>
+            <p class="fine">Standing on the jobsite? Tap the button. Clock-ins farther than the radius are flagged for the office (never blocked).</p>
+          </div>
           <div id="newTax" class="taxprev"></div>
           <button class="primary big" type="submit">Create Job</button>
         </form>
@@ -265,6 +285,16 @@
             <label>Pre-tax contract value ($)<input name="pre_tax_contract_amount" inputmode="decimal"></label>
             <label>Status<select name="status"><option value="bidding">Bidding</option><option value="active">Active</option><option value="completed">Completed</option></select></label>
             <label class="span2">JobTread job ID (optional)<input name="jobtread_job_id"></label>
+          </div>
+          <div class="geobox">
+            <h3>&#128205; Jobsite geofence <small class="fine">(optional)</small></h3>
+            <div class="grid2">
+              <label>Site latitude<input name="site_lat" inputmode="decimal" placeholder="30.396000"></label>
+              <label>Site longitude<input name="site_lng" inputmode="decimal" placeholder="-88.885300"></label>
+              <label>Geofence radius (ft)<input name="geofence_radius_ft" inputmode="numeric" value="500" placeholder="500"></label>
+              <button type="button" class="ghost geoHere">&#128205; Use My Current Location</button>
+            </div>
+            <p class="fine">Standing on the jobsite? Tap the button. Clock-ins farther than the radius are flagged for the office (never blocked).</p>
           </div>
           <div id="editTax" class="taxprev"></div>
           <button class="primary" type="submit">Save Job</button>
@@ -376,5 +406,6 @@
 <script src="/cos_subs.js"></script>
 <script src="/ai_drawer.js"></script>
 <script src="/chat.js"></script>
+<script src="/crewmap.js"></script>
 </body>
 </html>

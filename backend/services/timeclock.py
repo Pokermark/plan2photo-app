@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..auth import Principal
+from . import geofence
 from . import operations as ops
 from .csi import CSI_TITLES, classify_text
 
@@ -80,13 +81,24 @@ def _gps(lat, lng, acc) -> Optional[dict]:
     return {"lat": lat, "lng": lng, "accuracy_m": acc, "map_url": map_url(lat, lng)}
 
 
+def _geofence_fields(pu: m.TimePunch) -> dict:
+    """Distance / status recorded at clock-in and clock-out (None on punches made before Phase 7)."""
+    job = pu.job
+    return {"clock_in_distance_ft": pu.clock_in_distance_ft, "clock_in_geofence_status": pu.clock_in_geofence_status,
+            "clock_in_geofence_label": geofence.label(pu.clock_in_geofence_status, pu.clock_in_distance_ft),
+            "clock_out_distance_ft": pu.clock_out_distance_ft, "clock_out_geofence_status": pu.clock_out_geofence_status,
+            "clock_out_geofence_label": geofence.label(pu.clock_out_geofence_status, pu.clock_out_distance_ft),
+            "geofence_radius_ft": geofence.job_radius_ft(job) if job is not None else geofence.DEFAULT_RADIUS_FT}
+
+
 def punch_brief(pu: m.TimePunch) -> dict:
     """The part of a punch shown next to its timesheet entry (approvals queue)."""
     return {"id": pu.id, "work_description": pu.work_description, "clock_in_at": _iso(pu.clock_in_at),
             "clock_out_at": _iso(pu.clock_out_at), "break_minutes": pu.break_minutes,
             "csi_confidence": pu.csi_confidence,
             "gps_in": _gps(pu.clock_in_lat, pu.clock_in_lng, pu.clock_in_accuracy_m),
-            "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m)}
+            "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m),
+            **_geofence_fields(pu)}
 
 
 def worked_hours(pu: m.TimePunch) -> Optional[float]:
@@ -110,7 +122,7 @@ def serialize_punch(pu: m.TimePunch, now: Optional[datetime] = None) -> dict:
             "gps_in": _gps(pu.clock_in_lat, pu.clock_in_lng, pu.clock_in_accuracy_m),
             "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m),
             "status": pu.status, "timesheet_id": pu.timesheet_id, "elapsed_minutes": elapsed,
-            "worked_hours": worked_hours(pu), "created_at": _iso(pu.created_at)}
+            "worked_hours": worked_hours(pu), "created_at": _iso(pu.created_at), **_geofence_fields(pu)}
 
 
 def _hours(clock_in: datetime, clock_out: datetime, break_minutes: int) -> Decimal:
@@ -180,6 +192,7 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
     pu = m.TimePunch(company_id=cid, job_id=job.id, crew_member_id=emp.id, user_id=p.user_id, work_description=desc,
                      csi_division=code, csi_confidence=conf, clock_in_at=when, break_minutes=0,
                      clock_in_lat=lat, clock_in_lng=lng, clock_in_accuracy_m=accuracy_m, status="active")
+    pu.clock_in_geofence_status, pu.clock_in_distance_ft = geofence.evaluate(job, lat, lng)     # recorded, never blocks
     session.add(pu)
     try:
         session.flush()
@@ -188,7 +201,8 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
         raise ops.ConflictError(f"{emp.name} is already clocked in. Clock out first.")
     ops.audit(session, cid, "timeclock.clock_in", "time_punch", pu.id, actor, channel,
               {"job_id": job.id, "crew_member": emp.name, "csi_division": code, "csi_confidence": conf,
-               "gps": lat is not None, "clock_in_at": _iso(when), "by_user_id": p.user_id})
+               "gps": lat is not None, "clock_in_at": _iso(when), "by_user_id": p.user_id,
+               "geofence": pu.clock_in_geofence_status, "distance_ft": pu.clock_in_distance_ft})
     return pu
 
 
@@ -245,11 +259,13 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
     pu.clock_out_at, pu.break_minutes, pu.status, pu.timesheet_id = out_at, brk, "completed", ts.id
     if lat is not None:
         pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m = lat, lng, accuracy_m
+    pu.clock_out_geofence_status, pu.clock_out_distance_ft = geofence.evaluate(pu.job, lat, lng)   # recorded, never blocks
     session.flush()
     ops.audit(session, cid, "timeclock.clock_out", "time_punch", pu.id, actor, channel,
               {"job_id": pu.job_id, "crew_member_id": pu.crew_member_id, "hours": str(hours), "break_minutes": brk,
                "csi_division": pu.csi_division, "timesheet_id": ts.id, "gps": lat is not None,
-               "clock_out_at": _iso(out_at), "capped": capped, "by_user_id": p.user_id})
+               "clock_out_at": _iso(out_at), "capped": capped, "by_user_id": p.user_id,
+               "geofence": pu.clock_out_geofence_status, "distance_ft": pu.clock_out_distance_ft})
     return pu, ts
 
 
@@ -269,3 +285,44 @@ def list_punches(session: Session, p: Principal, *, status: Optional[str] = None
         q = q.where(m.TimePunch.job_id == job_id)
     q = q.order_by(m.TimePunch.clock_in_at.desc(), m.TimePunch.id.desc()).limit(max(1, min(limit, 1000)))
     return list(session.scalars(q))
+
+
+# ----------------------------------------------------------------------------- crew map (Phase 7)
+def crew_map(session: Session, p: Principal, hours: int = 24) -> dict:
+    """Active jobs (with geofence circles) + everyone who is clocked in now + punches from the last N hours.
+    Office roles (timeclock.view_all) see the whole crew; field users only see their OWN punches (jobs are the same)."""
+    hours = max(1, min(int(hours or 24), 168))
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=hours)
+    jobs = [{"id": j.id, "name": j.name, "code": j.job_number, "job_number": j.job_number, "address": j.city_state,
+             "site_lat": j.site_lat, "site_lng": j.site_lng, "geofence_radius_ft": geofence.job_radius_ft(j)}
+            for j in session.scalars(select(m.Job).where(m.Job.company_id == p.company_id, m.Job.status == "active")
+                                     .order_by(m.Job.job_number))]
+    all_view = p.can("timeclock.view_all")
+    q = select(m.TimePunch).where(m.TimePunch.company_id == p.company_id, m.TimePunch.status != "cancelled")
+    if not all_view:
+        if p.employee_id is None:
+            q = q.where(m.TimePunch.id < 0)
+        else:
+            q = q.where(m.TimePunch.crew_member_id == p.employee_id)
+    q = q.where((m.TimePunch.status == "active") | (m.TimePunch.clock_in_at >= cutoff) | (m.TimePunch.clock_out_at >= cutoff))
+    rows = list(session.scalars(q.order_by(m.TimePunch.clock_in_at.desc(), m.TimePunch.id.desc()).limit(500)))
+    rows.sort(key=lambda x: x.status != "active")                       # clocked-in crew first (stable, newest first inside)
+    punches = []
+    for pu in rows:
+        end = _aware(pu.clock_out_at) if pu.clock_out_at else now
+        punches.append({
+            "id": pu.id, "crew_member_id": pu.crew_member_id,
+            "employee_name": pu.crew_member.name if pu.crew_member else None, "job_id": pu.job_id,
+            "job_name": pu.job.name if pu.job else None, "job_number": pu.job.job_number if pu.job else None,
+            "status": "open" if pu.status == "active" else "closed", "work_description": pu.work_description,
+            "elapsed_minutes": max(0, int((end - _aware(pu.clock_in_at)).total_seconds() // 60)),
+            "clock_in_at": _iso(pu.clock_in_at), "clock_in_lat": pu.clock_in_lat, "clock_in_lng": pu.clock_in_lng,
+            "clock_in_distance_ft": pu.clock_in_distance_ft, "clock_in_geofence_status": pu.clock_in_geofence_status,
+            "clock_in_geofence_label": geofence.label(pu.clock_in_geofence_status, pu.clock_in_distance_ft),
+            "clock_out_at": _iso(pu.clock_out_at), "clock_out_lat": pu.clock_out_lat, "clock_out_lng": pu.clock_out_lng,
+            "clock_out_distance_ft": pu.clock_out_distance_ft, "clock_out_geofence_status": pu.clock_out_geofence_status,
+            "clock_out_geofence_label": geofence.label(pu.clock_out_geofence_status, pu.clock_out_distance_ft)})
+    return {"hours": hours, "scope": "all" if all_view else "mine", "generated_at": _iso(now), "jobs": jobs,
+            "punches": punches, "counts": {"open": sum(1 for x in punches if x["status"] == "open"),
+                                           "outside": sum(1 for x in punches if "outside" in (x["clock_in_geofence_status"], x["clock_out_geofence_status"]))}}

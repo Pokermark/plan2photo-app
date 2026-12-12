@@ -36,6 +36,8 @@ async function renderSetup() {
     $("#editJobTitle").textContent = job.job_number + " - " + job.name;
     for (const k of ["job_number", "name", "client_name", "city_state", "status", "jobtread_job_id"]) f.elements[k].value = job[k] ?? "";
     f.elements.pre_tax_contract_amount.value = job.pre_tax_contract_amount.toFixed(2);
+    f.elements.site_lat.value = job.site_lat ?? ""; f.elements.site_lng.value = job.site_lng ?? "";
+    f.elements.geofence_radius_ft.value = job.geofence_radius_ft ?? 500;
     f.querySelectorAll("input[name=project_type]").forEach(r => (r.checked = r.value === job.project_type));
     taxPreview(f, "#editTax");
     SETUP.lines = await api(`/v1/jobs/${job.id}/budget-lines`);
@@ -112,8 +114,23 @@ function jobBody(form) {
   for (const k of ["job_number", "name", "client_name", "city_state", "status", "jobtread_job_id"]) if (el[k]) o[k] = el[k].value.trim();
   o.project_type = (form.querySelector("input[name=project_type]:checked") || {}).value;
   o.pre_tax_contract_amount = String(el.pre_tax_contract_amount.value || "0").replace(/[$,]/g, "");
+  const lat = el.site_lat.value.trim(), lng = el.site_lng.value.trim(), rad = el.geofence_radius_ft.value.trim();
+  if (lat !== "" || lng !== "") { o.site_lat = lat === "" ? null : Number(lat); o.site_lng = lng === "" ? null : Number(lng); }
+  else if (form.id === "editJobForm") { o.site_lat = null; o.site_lng = null; }                 // both blank on an edit = remove the geofence
+  if (rad !== "") o.geofence_radius_ft = Number(rad);
   return o;
 }
+document.addEventListener("click", async e => {                       // "Use My Current Location" (stand on the jobsite, tap)
+  const b = e.target.closest("button.geoHere"); if (!b) return;
+  const f = b.closest("form"), old = b.innerHTML;
+  b.disabled = true; b.textContent = "Getting location\u2026";
+  try {
+    const g = await getGps();
+    if (!g) return toast("Couldn't get your location - allow location access for this site, or type the coordinates.", true);
+    f.elements.site_lat.value = g.lat; f.elements.site_lng.value = g.lng;
+    toast("Location filled in (accurate to about " + (g.accuracy_m || "?") + " m). Tap Save to keep it.");
+  } finally { b.disabled = false; b.innerHTML = old; }
+});
 $("#newJobForm").addEventListener("input", () => taxPreview($("#newJobForm"), "#newTax"));
 $("#editJobForm").addEventListener("input", () => taxPreview($("#editJobForm"), "#editTax"));
 $("#newJobForm").addEventListener("submit", async e => {

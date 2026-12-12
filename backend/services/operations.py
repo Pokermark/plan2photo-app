@@ -6,6 +6,7 @@ and one audit log.
 """
 from __future__ import annotations
 
+import math
 import os
 import uuid
 from datetime import date, datetime, timezone
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..database import uploads_dir
+from . import geofence
 from .csi import CSI_DIVISIONS, CSI_TITLES, classify_text, normalize_csi_code
 from .tax import calculate_ms_contractors_tax, money
 
@@ -319,6 +321,9 @@ def serialize_job(job: m.Job) -> dict:
         "id": job.id, "company_id": job.company_id, "job_number": job.job_number, "name": job.name,
         "client_name": job.client_name, "city_state": job.city_state, "project_type": job.project_type,
         "status": job.status, "jobtread_job_id": job.jobtread_job_id,
+        "site_lat": job.site_lat, "site_lng": job.site_lng,
+        "geofence_radius_ft": job.geofence_radius_ft or geofence.DEFAULT_RADIUS_FT,
+        "has_geofence": job.site_lat is not None and job.site_lng is not None,
         "pre_tax_contract_amount": num(job.pre_tax_contract_amount),
         "ms_contractors_tax": num(job.ms_contractors_tax),
         "total_contract_amount": num(job.total_contract_amount),
@@ -346,6 +351,23 @@ def list_jobs(session: Session, company_id: int, status: Optional[str] = None) -
 
 
 def _validate_job_fields(data: dict) -> None:
+    for key, lo, hi, nice in (("site_lat", -90, 90, "Latitude"), ("site_lng", -180, 180, "Longitude")):
+        if data.get(key) is not None:
+            try:
+                v = float(data[key])
+            except (TypeError, ValueError):
+                raise ValidationError(f"{nice} must be a number")
+            if not math.isfinite(v) or not lo <= v <= hi:
+                raise ValidationError(f"{nice} must be between {lo} and {hi}")
+            data[key] = v
+    if data.get("geofence_radius_ft") is not None:
+        try:
+            r = int(data["geofence_radius_ft"])
+        except (TypeError, ValueError):
+            raise ValidationError("Geofence radius must be a whole number of feet")
+        if not geofence.MIN_RADIUS_FT <= r <= geofence.MAX_RADIUS_FT:
+            raise ValidationError(f"Geofence radius must be between {geofence.MIN_RADIUS_FT} and {geofence.MAX_RADIUS_FT} ft")
+        data["geofence_radius_ft"] = r
     if "project_type" in data and data["project_type"] not in m.PROJECT_TYPES:
         raise ValidationError("project_type must be 'commercial' or 'residential'")
     if "status" in data and data["status"] not in m.JOB_STATUSES:
@@ -364,6 +386,8 @@ def create_job(session: Session, company_id: int, data: dict, actor: str = "unkn
     data.setdefault("status", "bidding")
     data.setdefault("pre_tax_contract_amount", Decimal("0"))
     _validate_job_fields(data)
+    if (data.get("site_lat") is None) != (data.get("site_lng") is None):
+        raise ValidationError("Send site_lat and site_lng together")
     dup = session.scalar(select(m.Job.id).where(m.Job.company_id == company_id,
                                                 m.Job.job_number == str(data["job_number"]).strip()))
     if dup:
@@ -371,7 +395,9 @@ def create_job(session: Session, company_id: int, data: dict, actor: str = "unkn
     job = m.Job(company_id=company_id, job_number=str(data["job_number"]).strip(), name=str(data["name"]).strip(),
                 client_name=data.get("client_name", ""), city_state=data.get("city_state", ""),
                 project_type=data["project_type"], pre_tax_contract_amount=data["pre_tax_contract_amount"],
-                status=data["status"], jobtread_job_id=data.get("jobtread_job_id"))
+                status=data["status"], jobtread_job_id=data.get("jobtread_job_id"),
+                site_lat=data.get("site_lat"), site_lng=data.get("site_lng"),
+                geofence_radius_ft=data.get("geofence_radius_ft") or geofence.DEFAULT_RADIUS_FT)
     _apply_tax(job)
     session.add(job)
     session.flush()
@@ -382,15 +408,21 @@ def create_job(session: Session, company_id: int, data: dict, actor: str = "unkn
 def update_job(session: Session, company_id: int, job_id: int, changes: dict, actor: str = "unknown",
                channel: str = "api") -> m.Job:
     job = get_job(session, company_id, job_id)
+    clear_geofence = changes.get("site_lat", 1) is None and changes.get("site_lng", 1) is None    # both explicitly null
     changes = {k: v for k, v in changes.items() if v is not None}
     _validate_job_fields(changes)
+    if clear_geofence:
+        changes["site_lat"] = changes["site_lng"] = None
+    if (changes["site_lat"] is None if "site_lat" in changes else job.site_lat is None) != \
+            (changes["site_lng"] is None if "site_lng" in changes else job.site_lng is None):
+        raise ValidationError("Send site_lat and site_lng together (or null for both to remove the geofence)")
     if "job_number" in changes and changes["job_number"] != job.job_number:
         dup = session.scalar(select(m.Job.id).where(m.Job.company_id == company_id,
                                                     m.Job.job_number == changes["job_number"]))
         if dup:
             raise ConflictError(f"Job number {changes['job_number']} already exists")
     for k in ("job_number", "name", "client_name", "city_state", "project_type", "pre_tax_contract_amount",
-              "status", "jobtread_job_id"):
+              "status", "jobtread_job_id", "site_lat", "site_lng", "geofence_radius_ft"):
         if k in changes:
             setattr(job, k, changes[k])
     _apply_tax(job)

@@ -73,8 +73,73 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
     if create_tables:
         from . import models  # noqa: F401  (register tables)
         Base.metadata.create_all(_engine)
+        run_startup_migrations(_engine)
         add_missing_columns(_engine)
     return _engine
+
+
+# ----------------------------------------------------------------------------- startup column migrations
+# create_all() only creates MISSING TABLES - it never adds columns to a table that already exists (e.g. the live
+# Railway PostgreSQL database that already has jobs / time_punches from earlier phases). Every column added after
+# a release goes in this list so existing PostgreSQL and SQLite databases upgrade themselves on startup.
+# (table, column, SQLAlchemy type, SQL DEFAULT or None)  -  all additive, nullable, idempotent.
+from sqlalchemy import Float, Integer, String  # noqa: E402
+
+STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
+    # Phase 7: jobsite geofence + punch distances
+    ("jobs", "site_lat", Float(), None),
+    ("jobs", "site_lng", Float(), None),
+    ("jobs", "geofence_radius_ft", Integer(), "500"),
+    ("time_punches", "clock_in_distance_ft", Float(), None),
+    ("time_punches", "clock_in_geofence_status", String(20), None),
+    ("time_punches", "clock_out_distance_ft", Float(), None),
+    ("time_punches", "clock_out_geofence_status", String(20), None),
+)
+# one-time-safe data fixes run after the columns exist (each is idempotent)
+STARTUP_BACKFILLS: tuple[str, ...] = (
+    "UPDATE jobs SET geofence_radius_ft = 500 WHERE geofence_radius_ft IS NULL",
+)
+
+
+def migration_statements(dialect: str, existing: dict[str, set[str]]) -> list[str]:
+    """ALTER TABLE statements needed given the columns each table already has (pure function, easy to test).
+    PostgreSQL: ADD COLUMN IF NOT EXISTS (safe even if two app instances start at once).
+    SQLite (no IF NOT EXISTS): only the columns PRAGMA table_info says are missing."""
+    out = []
+    pg = dialect.startswith("postgres")
+    from sqlalchemy.dialects import postgresql, sqlite
+    d = postgresql.dialect() if pg else sqlite.dialect()
+    for table, col, typ, default in STARTUP_COLUMNS:
+        if table not in existing:                 # table doesn't exist yet -> create_all makes it with the column
+            continue
+        if col in existing[table]:
+            continue
+        ddl = f"ALTER TABLE {table} ADD COLUMN " + ("IF NOT EXISTS " if pg else "") + f"{col} {typ.compile(dialect=d)}"
+        if default is not None:
+            ddl += f" DEFAULT {default}"
+        out.append(ddl)
+    return out
+
+
+def run_startup_migrations(engine: Engine) -> list[str]:
+    """Idempotent, zero-downtime column upgrades for existing databases. Returns the columns it added."""
+    from sqlalchemy import inspect, text
+    from sqlalchemy.exc import DBAPIError
+    insp = inspect(engine)
+    existing = {t: {c["name"] for c in insp.get_columns(t)} for t in {x[0] for x in STARTUP_COLUMNS} if insp.has_table(t)}
+    added = [f"{t}.{c}" for t, c, _, _ in STARTUP_COLUMNS if t in existing and c not in existing[t]]
+    for ddl in migration_statements(engine.dialect.name, existing):
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
+        except DBAPIError as exc:                 # another instance added it a split second earlier
+            if "duplicate column" not in str(exc).lower() and "already exists" not in str(exc).lower():
+                raise
+    if existing:
+        for stmt in STARTUP_BACKFILLS:
+            with engine.begin() as conn:
+                conn.execute(text(stmt))
+    return added
 
 
 def add_missing_columns(engine: Engine) -> list[str]:
@@ -89,9 +154,14 @@ def add_missing_columns(engine: Engine) -> list[str]:
         have = {c["name"] for c in insp.get_columns(table.name)}
         for col in table.columns:
             if col.name not in have and col.nullable:
-                ddl = f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"
-                with engine.begin() as conn:
-                    conn.execute(text(ddl))
+                ddl = (f"ALTER TABLE {table.name} ADD COLUMN " + ("IF NOT EXISTS " if engine.dialect.name == "postgresql" else "")
+                       + f"{col.name} {col.type.compile(engine.dialect)}")
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(text(ddl))
+                except Exception as exc:               # noqa: BLE001 - another instance won the race
+                    if "duplicate column" not in str(exc).lower() and "already exists" not in str(exc).lower():
+                        raise
                 added.append(f"{table.name}.{col.name}")
     return added
 

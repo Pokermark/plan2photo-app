@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, LargeBinary, Numeric, String,
+from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, Numeric, String,
                         Text, UniqueConstraint, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -83,6 +83,10 @@ class Job(Base):
     total_contract_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
     status: Mapped[str] = mapped_column(String(12), default="bidding")
     jobtread_job_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    # Phase 7 geofence (all optional; no coordinates = no geofence)
+    site_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    site_lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    geofence_radius_ft: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=500, server_default=text("500"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -321,6 +325,11 @@ class TimePunch(Base):
     clock_out_accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(10), default="active", index=True)
     timesheet_id: Mapped[Optional[int]] = mapped_column(ForeignKey("timesheet_entries.id"), nullable=True, index=True)
+    # Phase 7: distance from the job's site circle, recorded (never enforced) at clock-in / clock-out
+    clock_in_distance_ft: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_in_geofence_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    clock_out_distance_ft: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    clock_out_geofence_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
     crew_member: Mapped[Employee] = relationship()

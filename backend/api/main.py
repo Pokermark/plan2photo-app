@@ -648,6 +648,12 @@ def get_timeclock_active(db: DB, p: P, crew_member_id: Optional[int] = None):
     return out
 
 
+@v1.get("/timeclock/map", tags=["timeclock"], dependencies=[_CLOCK_ANY],
+        summary="Crew map data: active jobs + geofence circles, clocked-in crew and recent punches (field sees only their own)")
+def get_timeclock_map(db: DB, p: P, hours: int = Query(24, ge=1, le=168)):
+    return timeclock.crew_map(db, p, hours)
+
+
 @v1.post("/timeclock/clock-in", status_code=201, tags=["timeclock"], dependencies=[_CLOCK_USE])
 def post_clock_in(body: ClockInRequest, db: DB, p: P, actor: ACTOR):
     pu = timeclock.clock_in(db, p, actor[0], actor[1], **body.model_dump())
