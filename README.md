@@ -172,7 +172,7 @@ Every signed-in person gets an **Ask AI** button in the top bar. It opens a slid
 
 | Provider | Railway variable (Variables tab) | Optional model variable (default) |
 |---|---|---|
-| Grok (xAI) | `XAI_API_KEY` | `XAI_MODEL` (`grok-3`) |
+| Grok (xAI) | `XAI_API_KEY` | `XAI_MODEL` (`grok-4.3`) |
 | Claude (Anthropic) | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-sonnet-4-20250514`) |
 | ChatGPT (OpenAI) | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-4o`) |
 

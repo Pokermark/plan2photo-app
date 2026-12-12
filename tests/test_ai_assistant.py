@@ -103,7 +103,7 @@ def test_providers_unconfigured_and_configured(login, monkeypatch):
     assert (by["grok"]["env_var"], by["claude"]["env_var"], by["chatgpt"]["env_var"]) == (
         "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
     assert (by["grok"]["model"], by["claude"]["model"], by["chatgpt"]["model"]) == (
-        "grok-3", "claude-sonnet-4-20250514", "gpt-4o")
+        "grok-4.3", "claude-sonnet-4-20250514", "gpt-4o")
     assert not any(p["configured"] for p in j["providers"])
     assert by["grok"]["label"] == "Grok (xAI)" and "secret" not in json.dumps(j).lower()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-123")
@@ -168,11 +168,11 @@ def test_grok_openai_format_loop(login, monkeypatch):
     r = chat(login("owner"), "grok", "Summarize")
     assert r.status_code == 200, r.text
     j = r.json()
-    assert j["reply"].startswith("Two jobs") and j["provider"] == "grok" and j["model"] == "grok-3"
+    assert j["reply"].startswith("Two jobs") and j["provider"] == "grok" and j["model"] == "grok-4.3"
     assert j["tools_used"] == ["list_jobs", "calculate_ms_tax"] and j["pending_actions"] == []
     first, second = llm.calls
     assert first["url"] == "https://api.x.ai/v1/chat/completions" and first["headers"]["Authorization"] == "Bearer xai-test-key"
-    assert first["payload"]["model"] == "grok-3" and first["payload"]["messages"][0]["role"] == "system"
+    assert first["payload"]["model"] == "grok-4.3" and first["payload"]["messages"][0]["role"] == "system"
     sysmsg = first["payload"]["messages"][0]["content"]
     assert "1.0362694" in sysmsg and "85%" in sysmsg and "MasterFormat" in sysmsg and "Never invent" in sysmsg
     names = {t["function"]["name"] for t in first["payload"]["tools"]}

@@ -50,7 +50,7 @@ class AIError(Exception):
 
 # ----------------------------------------------------------------------------- providers
 PROVIDERS: dict[str, dict] = {
-    "grok": {"label": "Grok (xAI)", "env_var": "XAI_API_KEY", "model_env": "XAI_MODEL", "default_model": "grok-3",
+    "grok": {"label": "Grok (xAI)", "env_var": "XAI_API_KEY", "model_env": "XAI_MODEL", "default_model": "grok-4.3",
              "url": "https://api.x.ai/v1/chat/completions", "format": "openai"},
     "claude": {"label": "Claude (Anthropic)", "env_var": "ANTHROPIC_API_KEY", "model_env": "ANTHROPIC_MODEL",
                "default_model": "claude-sonnet-4-20250514", "url": "https://api.anthropic.com/v1/messages",
