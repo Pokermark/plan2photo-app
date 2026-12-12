@@ -1,0 +1,116 @@
+/* Contractor Ops offline support: service worker registration, Online/Offline pill and an IndexedDB
+   'offline_queue' for receipt (incl. photo Blob) and timesheet POSTs made with no signal. */
+"use strict";
+const OQ_DB = "contractor-ops", OQ_STORE = "offline_queue";
+let oqSyncing = false;
+
+function oqOpen() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(OQ_DB, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(OQ_STORE)) r.result.createObjectStore(OQ_STORE, { keyPath: "id", autoIncrement: true }); };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function oqRun(mode, fn) {
+  const db = await oqOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OQ_STORE, mode), req = fn(tx.objectStore(OQ_STORE));
+    tx.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+const queueAll = () => oqRun("readonly", st => st.getAll());
+const queueDel = id => oqRun("readwrite", st => st.delete(id));
+const queuePut = item => oqRun("readwrite", st => st.put(item));
+
+/* kind: "receipt" -> {fields:{...}, file: Blob|null, fileName}; "timesheet" -> {body:{...}} */
+async function queueAdd(item) {
+  item.queued_at = new Date().toISOString();
+  item.company_id = S.companyId || null;
+  item.user = S.me ? S.me.username || S.me.display_name : null;
+  await oqRun("readwrite", st => st.add(item));
+  await updateSyncBar();
+}
+function receiptToQueue(fd) {
+  const fields = {}; let file = null, fileName = null;
+  for (const [k, v] of fd.entries()) {
+    if (v instanceof Blob) { if (v.size) { file = v; fileName = v.name || "receipt.jpg"; } } else fields[k] = v;
+  }
+  return { kind: "receipt", fields, file, fileName };
+}
+
+async function sendQueued(item) {
+  const h = { "X-Channel": "web", "X-Offline-Queued-At": item.queued_at };
+  if (item.company_id) h["X-Company-Id"] = item.company_id;
+  if (S.key) h["X-API-Key"] = S.key;
+  if (S.name) h["X-Actor"] = S.name;
+  if (item.kind === "receipt") {
+    const fd = new FormData();
+    Object.entries(item.fields).forEach(([k, v]) => fd.append(k, v));
+    if (item.file) fd.append("file", item.file, item.fileName || "receipt.jpg");
+    return fetch("/v1/receipts", { method: "POST", body: fd, headers: h, credentials: "same-origin" });
+  }
+  return fetch("/v1/timesheets", { method: "POST", headers: { ...h, "Content-Type": "application/json" },
+    body: JSON.stringify(item.body), credentials: "same-origin" });
+}
+
+async function syncQueue(manual = false) {
+  if (oqSyncing) return;
+  if (!navigator.onLine) { if (manual) toast("Still offline - will sync when you have signal", true); return; }
+  oqSyncing = true;
+  let sent = 0, rejected = 0;
+  try {
+    for (const item of await queueAll()) {
+      if (item.error && !manual) continue;
+      let res;
+      try { res = await sendQueued(item); } catch (_) { break; }          // network still down
+      if (res.ok) { await queueDel(item.id); sent++; continue; }
+      if (res.status === 401) { showLogin("Sign in again to sync your saved entries"); break; }
+      if ([408, 429, 500, 502, 503, 504].includes(res.status)) break;      // try again later
+      let msg = res.statusText;
+      try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
+      item.error = msg; await queuePut(item); rejected++;
+    }
+  } finally { oqSyncing = false; }
+  await updateSyncBar();
+  if (sent) { toast(`Synced ${sent} offline entr${sent === 1 ? "y" : "ies"}`); if (typeof refreshAll === "function") refreshAll(); }
+  if (rejected) toast(`${rejected} saved entr${rejected === 1 ? "y was" : "ies were"} rejected - see the sync bar`, true);
+}
+
+async function updateSyncBar() {
+  let items = [];
+  try { items = await queueAll(); } catch (_) {}
+  const bar = $("#syncBar");
+  if (!bar) return;
+  bar.hidden = !items.length;
+  $("#syncN").textContent = items.length;
+  const bad = items.filter(i => i.error);
+  $("#syncErr").innerHTML = bad.map(i => `<div>&#9888; ${i.kind === "receipt" ? esc(i.fields.vendor) + " " + esc(i.fields.amount) : "Hours " + esc(i.body.work_date)}: ${esc(i.error)}
+    <button class="ghost sm" data-oq-del="${i.id}">Discard</button></div>`).join("");
+}
+
+function setNet() {
+  const p = $("#netPill");
+  if (!p) return;
+  const on = navigator.onLine;
+  const pwa = "serviceWorker" in navigator && navigator.serviceWorker.controller ? " &middot; PWA" : "";
+  p.className = "net " + (on ? "on" : "off");
+  p.innerHTML = (on ? "&#9679; Online" : "&#9675; Offline") + pwa;
+  p.title = on ? "Connected. Entries post immediately." : "No connection. Receipts and hours are saved on this device and sync automatically.";
+}
+
+window.addEventListener("online", () => { setNet(); syncQueue(); });
+window.addEventListener("offline", setNet);
+document.addEventListener("click", async ev => {
+  if (ev.target.closest("#syncNow")) { await syncQueue(true); return; }
+  const d = ev.target.closest("[data-oq-del]");
+  if (d && confirm("Discard this saved entry? It will not be sent.")) { await queueDel(+d.dataset.oqDel); updateSyncBar(); }
+});
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(() => navigator.serviceWorker.ready).then(setNet).catch(() => {});
+    navigator.serviceWorker.addEventListener("controllerchange", setNet);
+  });
+}
+window.addEventListener("DOMContentLoaded", () => { setNet(); updateSyncBar(); if (navigator.onLine) setTimeout(syncQueue, 1500); });

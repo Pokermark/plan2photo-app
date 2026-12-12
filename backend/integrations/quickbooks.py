@@ -52,3 +52,25 @@ def timesheets_csv(session: Session, company_id: int, job_id: int, include_pendi
                     f"{t['hourly_rate_snapshot']:.2f}", f"{t['overtime_multiplier_snapshot']:.2f}",
                     f"{t['labor_cost']:.2f}", t["notes"], t["id"], t["status"]])
     return buf.getvalue()
+
+
+BILL_COLUMNS = ["Bill Date", "Vendor", "Bill No", "Gross Amount", "Retainage Held", "Net Payable", "Expense Account",
+                "Customer:Job", "Class", "Memo", "Draw ID", "Status"]
+
+
+def sub_draws_csv(session: Session, company_id: int, job_id: int, include_pending: bool = False) -> str:
+    """Subcontractor pay apps as vendor bills (approved + paid; add pending with include_pending).
+    Gross hits job cost; retainage held is a liability (Retainage Payable) until released."""
+    from ..services.contracts import list_draws
+    job = get_job(session, company_id, job_id)
+    keep = {"approved", "paid"} | ({"pending"} if include_pending else set())
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(BILL_COLUMNS)
+    rows = [d for d in list_draws(session, company_id, job_id=job.id) if d["status"] in keep]
+    for d in sorted(rows, key=lambda x: (x["invoice_date"], x["id"])):
+        w.writerow([d["invoice_date"], d["subcontractor_name"], f"{job.job_number}-{d['csi_code']}-D{d['draw_number']}",
+                    f"{d['gross_amount']:.2f}", f"{d['retainage_held']:.2f}", f"{d['net_payable']:.2f}",
+                    "Subcontractors", f"{job.client_name or job.name}:{job.job_number} {job.name}",
+                    f"{d['csi_code']} {d['csi_title']}", d["notes"], d["id"], d["status"]])
+    return buf.getvalue()

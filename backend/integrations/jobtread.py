@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..services.costing import job_costing
 
 CSV_COLUMNS = ["Job Number", "Job Name", "JobTread Job ID", "Cost Code", "Cost Code Name", "Budget",
-               "Actual Materials", "Actual Labor", "Actual Total", "Variance", "Percent Used", "Status"]
+               "Actual Materials", "Actual Labor", "Actual Subs", "Actual Total", "Variance", "Percent Used", "Status"]
 
 
 def build_report(session: Session, company_id: int, job_id: int, include_pending: bool = False) -> dict:
@@ -28,16 +28,17 @@ def build_report(session: Session, company_id: int, job_id: int, include_pending
     for d in c["divisions"]:
         mat = d["actual_materials"]["total"] if include_pending else d["actual_materials"]["approved"]
         lab = d["actual_labor"]["total"] if include_pending else d["actual_labor"]["approved"]
-        actual = round(mat + lab, 2)
+        sub = d["actual_subs"]["total"] if include_pending else d["actual_subs"]["approved"]
+        actual = round(mat + lab + sub, 2)
         budget = d["budget"]
         pct = round(actual / budget * 100, 1) if budget else None
         status = ("over_budget" if actual > 0 else "ok") if not budget else (
             "over_budget" if pct > 100 else "warning" if pct >= 85 else "ok")
         rows.append({"csi_code": d["csi_code"], "cost_code_name": d["csi_title"], "budget": budget,
-                     "actual_materials": mat, "actual_labor": lab, "actual_total": actual,
+                     "actual_materials": mat, "actual_labor": lab, "actual_subs": sub, "actual_total": actual,
                      "variance": round(budget - actual, 2), "percent_used": pct, "status": status})
     totals = {k: round(sum(r[k] for r in rows), 2) for k in ("budget", "actual_materials", "actual_labor",
-                                                             "actual_total", "variance")}
+                                                             "actual_subs", "actual_total", "variance")}
     return {
         "format": "contractor-ops.jobtread-budget-actual.v1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -45,7 +46,10 @@ def build_report(session: Session, company_id: int, job_id: int, include_pending
         "job": {"job_number": job["job_number"], "name": job["name"], "client_name": job["client_name"],
                 "jobtread_job_id": job["jobtread_job_id"], "project_type": job["project_type"],
                 "pre_tax_contract_amount": job["pre_tax_contract_amount"],
-                "ms_contractors_tax": job["ms_contractors_tax"], "total_contract_amount": job["total_contract_amount"]},
+                "ms_contractors_tax": job["ms_contractors_tax"], "total_contract_amount": job["total_contract_amount"],
+                "revised_pre_tax_contract": job["revised_pre_tax_contract"],
+                "revised_ms_contractors_tax": job["revised_ms_contractors_tax"],
+                "revised_total_contract": job["revised_total_contract"]},
         "cost_code_system": "CSI MasterFormat divisions",
         "lines": rows, "totals": totals,
     }
@@ -59,11 +63,11 @@ def report_to_csv(report: dict) -> str:
     for r in report["lines"]:
         w.writerow([j["job_number"], j["name"], j["jobtread_job_id"] or "", r["csi_code"], r["cost_code_name"],
                     f"{r['budget']:.2f}", f"{r['actual_materials']:.2f}", f"{r['actual_labor']:.2f}",
-                    f"{r['actual_total']:.2f}", f"{r['variance']:.2f}",
+                    f"{r['actual_subs']:.2f}", f"{r['actual_total']:.2f}", f"{r['variance']:.2f}",
                     "" if r["percent_used"] is None else f"{r['percent_used']:.1f}", r["status"]])
     t = report["totals"]
     w.writerow([j["job_number"], j["name"], j["jobtread_job_id"] or "", "TOTAL", "", f"{t['budget']:.2f}",
-                f"{t['actual_materials']:.2f}", f"{t['actual_labor']:.2f}", f"{t['actual_total']:.2f}",
+                f"{t['actual_materials']:.2f}", f"{t['actual_labor']:.2f}", f"{t['actual_subs']:.2f}", f"{t['actual_total']:.2f}",
                 f"{t['variance']:.2f}", "", ""])
     return buf.getvalue()
 

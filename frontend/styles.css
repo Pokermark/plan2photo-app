@@ -106,3 +106,34 @@ button.sm{min-height:38px;padding:6px 12px;margin-left:4px}
 @media (min-width:760px){.setupgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.setupgrid .span-all{grid-column:1/-1}
   .crewadd{grid-template-columns:2fr 1.3fr 1fr 1fr auto}}
 
+
+/* ---------- Phase 3: login, roles, PWA/offline, COs & subs ---------- */
+[hidden]{display:none!important}
+.tabs{grid-template-columns:repeat(6,1fr)}
+button.sm{min-height:34px;padding:6px 10px;font-size:13px}
+.net{font-size:12px;font-weight:700;border-radius:99px;padding:4px 10px;white-space:nowrap;border:1px solid var(--line)}
+.net.on{color:#86efac;border-color:#166534;background:#052e16}.net.off{color:#fecaca;border-color:#7f1d1d;background:#450a0a}
+.userchip{display:flex;flex-direction:column;line-height:1.1;font-size:13px;text-align:right}.userchip small{color:var(--muted);font-size:11px}
+.syncbar{position:sticky;top:61px;z-index:4;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#3b2a07;color:#fde68a;border-bottom:1px solid #a16207;padding:8px 14px;font-size:14px}
+.syncerr{flex-basis:100%;font-size:13px}.syncerr div{display:flex;gap:8px;align-items:center;margin-top:4px}
+body.locked main,body.locked .tabs,body.locked .jobbar{visibility:hidden}
+.loginview{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px;background:radial-gradient(circle at 30% 10%,#2a1a08,var(--bg) 60%)}
+.loginbox{width:min(440px,100%);background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:12px}
+.loginbox .brand{margin-bottom:6px}.loginmsg{color:#fecaca;min-height:1em;font-size:14px}
+.demolist{display:grid;grid-template-columns:1fr 1fr;gap:8px}.demolist p{grid-column:1/-1;margin:4px 0 0}
+button.demo{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:1px;padding:8px 10px}
+button.demo b{color:var(--accent2);font-size:13px}button.demo span{font-size:12px}button.demo small{color:var(--muted);font-size:11px;font-family:ui-monospace,monospace}
+.costing.list td{vertical-align:top}.costing.list td small{display:block}.costing td.acts{white-space:nowrap}.costing td.acts button{margin-left:4px}
+.tag.draft{background:#334155;color:#e2e8f0}.tag.submitted{background:#1e3a8a;color:#bfdbfe}.tag.rejected{background:#450a0a;color:#fecaca}
+.tag.paid{background:#064e3b;color:#a7f3d0}.tag.active{background:#1f2937;color:#e5e7eb}.tag.completed,.tag.closed{background:#1f2937;color:#9ca3af}
+.subadd,.useradd{display:grid;grid-template-columns:2fr 1.4fr 2fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:12px}
+.useradd{grid-template-columns:2fr 1.5fr 1fr 1.4fr 1.4fr auto}
+@media (max-width:760px){.subadd,.useradd{grid-template-columns:1fr 1fr}.topctl .userchip small{display:none}.demolist{grid-template-columns:1fr}}
+@media (max-width:520px){.tabs button{font-size:10px}.brand small{display:none}}
+.loginbox a,.syncbar a{color:var(--accent2)}
+@media (max-width:520px){.topbar{padding:8px 10px}.brand>div{display:none}.topctl{gap:6px}.net{padding:3px 8px;font-size:11px}
+  .userchip{font-size:12px;max-width:90px}.topctl .icon{padding:8px;min-height:38px}.topctl button.sm{padding:5px 8px}}
+@media (min-width:760px){.cards{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}}
+.costing .bar{width:64px}.costing td,.costing th{padding-left:5px;padding-right:5px}
+html,body{overflow-x:hidden}
+.costing.list td.div{white-space:normal;min-width:240px}

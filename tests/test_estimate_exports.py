@@ -58,7 +58,8 @@ def test_jobtread_exports(client, seeded):
     assert list(rows[0].keys())[:6] == ["Job Number", "Job Name", "JobTread Job ID", "Cost Code", "Cost Code Name", "Budget"]
     by = {row["Cost Code"]: row for row in rows}
     # approved-only basis: 02 is 92% (warning); with pending crew hours it is over budget
-    assert by["02"]["Status"] == "warning" and by["TOTAL"]["Budget"] == "372500.00"
+    # Phase 3 sample data: approved CO-001 (+14,200 to 08) and CO-002 (-3,100 to 09) revise the budget
+    assert by["02"]["Status"] == "warning" and by["TOTAL"]["Budget"] == "383600.00"
     costing = client.get(f"/v1/jobs/{jid}/costing").json()
     d02 = division(costing, "02")
     assert float(by["02"]["Actual Total"]) == round(d02["approved_actual"], 2)      # approved-only by default

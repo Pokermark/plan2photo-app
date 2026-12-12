@@ -29,6 +29,7 @@ from backend.integrations import jobtread, quickbooks  # noqa: E402
 from backend.integrations.estimate_import import normalize_line  # noqa: E402
 from backend.services import operations as ops  # noqa: E402
 from backend.services import ocr  # noqa: E402
+from backend.services import contracts  # noqa: E402
 from backend.services.costing import job_costing  # noqa: E402
 from backend.services.tax import calculate_ms_contractors_tax  # noqa: E402
 
@@ -41,7 +42,9 @@ mcp = _Server(
         "In-house contractor job costing by CSI MasterFormat division (01-33). Start with list_jobs. "
         "Money is USD. Mississippi contractor's tax applies ONLY to commercial contracts over $10,000 "
         "(pre-tax total x 1.0362694); residential is always $0. Receipts and timesheets you log start as "
-        "'pending' and count in live costs immediately; approve or flag them with approve_receipt / approve_timesheet."
+        "'pending' and count in live costs immediately; approve or flag them with approve_receipt / approve_timesheet. "
+        "Change orders revise the contract (and MS tax) only when approved; subcontractor draws hold retainage automatically. "
+        "This server is a trusted back-office service: it acts with owner-level access, so only connect it for the owner/office."
     ),
     version=__version__,
 )
@@ -178,12 +181,95 @@ def export_jobtread_report(job_id: int, format: Literal["json", "csv"] = "json",
 
 @mcp.tool(description="QuickBooks-ready CSV for a job: kind 'expenses' (receipts) or 'timesheets' (labor). Approved only "
                       "unless include_pending=true.")
-def export_quickbooks_csv(job_id: int, kind: Literal["expenses", "timesheets"] = "expenses",
+def export_quickbooks_csv(job_id: int, kind: Literal["expenses", "timesheets", "sub_draws"] = "expenses",
                           include_pending: bool = False, company_id: Optional[int] = None) -> dict:
     with session_scope() as s:
         cid = _cid(s, company_id)
-        fn = quickbooks.expenses_csv if kind == "expenses" else quickbooks.timesheets_csv
+        fn = {"expenses": quickbooks.expenses_csv, "timesheets": quickbooks.timesheets_csv,
+              "sub_draws": quickbooks.sub_draws_csv}[kind]
         return {"kind": kind, "csv": fn(s, cid, job_id, include_pending)}
+
+
+# ----------------------------------------------------------------------------- Phase 3: change orders + subs
+@mcp.tool(description="List change orders (optionally one job / status: draft, submitted, approved, rejected) with MS "
+                      "contractor's tax impact, plus the job's original vs revised contract when job_id is given.")
+def list_change_orders(job_id: Optional[int] = None,
+                       status: Optional[Literal["draft", "submitted", "approved", "rejected"]] = None,
+                       company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        cid = _cid(s, company_id)
+        out = {"change_orders": contracts.list_change_orders(s, cid, job_id, status)}
+        if job_id is not None:
+            out["contract"] = ops.contract_summary(s, ops.get_job(s, cid, job_id))
+        return out
+
+
+@mcp.tool(description="Create a change order (CO-### auto-numbered). pre_tax_amount may be negative (deductive). "
+                      "Optional csi_code + budget_adjustment revises that division's budget when approved. "
+                      "MS tax impact is computed on the revised contract (commercial > $10k only). status: draft|submitted.")
+def create_change_order(job_id: int, title: str, pre_tax_amount: float, description: str = "",
+                        csi_code: Optional[str] = None, budget_adjustment: float = 0,
+                        status: Literal["draft", "submitted"] = "submitted", created_by: str = DEFAULT_ACTOR,
+                        company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        co = contracts.create_change_order(s, _cid(s, company_id), job_id=job_id, title=title,
+                                           pre_tax_amount=str(pre_tax_amount), description=description, csi_code=csi_code,
+                                           budget_adjustment=str(budget_adjustment), status=status,
+                                           actor=created_by, channel=CHANNEL)
+        return contracts.serialize_change_order(s, co)
+
+
+@mcp.tool(description="Approve (default) or reject a change order. Approval freezes its MS contractor's tax delta, "
+                      "updates the revised contract and adds its budget adjustment as a budget line.")
+def approve_change_order(change_order_id: int, status: Literal["approved", "rejected"] = "approved",
+                         approved_by: str = DEFAULT_ACTOR, note: Optional[str] = None,
+                         company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        cid = _cid(s, company_id)
+        co = contracts.set_change_order_status(s, cid, change_order_id, status, approved_by, note, CHANNEL)
+        return {"change_order": contracts.serialize_change_order(s, co),
+                "contract": ops.contract_summary(s, co.job)}
+
+
+@mcp.tool(description="List subcontracts (sub POs) with billed to date, retainage held and balance to finish.")
+def list_subcontracts(job_id: Optional[int] = None, company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        cid = _cid(s, company_id)
+        return {"subcontracts": contracts.list_subcontracts(s, cid, job_id),
+                "draws": contracts.list_draws(s, cid, job_id=job_id)}
+
+
+@mcp.tool(description="Create a subcontract / sub PO on a job + CSI division. retainage_pct defaults to 10 for "
+                      "commercial jobs and 0 for residential.")
+def create_subcontract(job_id: int, csi_code: str, subcontractor_name: str, contract_amount: float,
+                       trade_description: str = "", retainage_pct: Optional[float] = None, notes: str = "",
+                       company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        sc = contracts.create_subcontract(s, _cid(s, company_id), job_id=job_id, csi_code=csi_code,
+                                          subcontractor_name=subcontractor_name, contract_amount=str(contract_amount),
+                                          trade_description=trade_description,
+                                          retainage_pct=None if retainage_pct is None else str(retainage_pct),
+                                          notes=notes, actor=DEFAULT_ACTOR, channel=CHANNEL)
+        return contracts.serialize_subcontract(s, sc)
+
+
+@mcp.tool(description="Log a subcontractor draw / pay application (gross amount). Retainage and net payable are "
+                      "computed from the subcontract's retainage %. Starts 'pending'; cannot over-bill the subcontract.")
+def log_subcontractor_draw(subcontract_id: int, gross_amount: float, invoice_date: Optional[str] = None,
+                           notes: str = "", company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        d = contracts.create_draw(s, _cid(s, company_id), subcontract_id=subcontract_id, gross_amount=str(gross_amount),
+                                  invoice_date=invoice_date, notes=notes, actor=DEFAULT_ACTOR, channel=CHANNEL)
+        return contracts.serialize_draw(d)
+
+
+@mcp.tool(description="Approve, flag, or mark paid a subcontractor draw (approve before paid).")
+def approve_subcontractor_draw(draw_id: int, status: Literal["approved", "paid", "flagged", "pending"] = "approved",
+                               reviewed_by: str = DEFAULT_ACTOR, note: Optional[str] = None,
+                               company_id: Optional[int] = None) -> dict:
+    with session_scope() as s:
+        return contracts.serialize_draw(contracts.set_draw_status(s, _cid(s, company_id), draw_id, status, reviewed_by,
+                                                                  note, CHANNEL))
 
 
 def main(argv: Optional[list[str]] = None) -> None:

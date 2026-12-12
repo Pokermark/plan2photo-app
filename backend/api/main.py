@@ -1,8 +1,12 @@
-"""Contractor Ops REST API + web UI.
+"""Contractor Ops REST API + web UI (+ installable PWA).
 
 Run:  uvicorn backend.api.main:app --reload --port 8000     (UI at http://localhost:8000/)
-Auth: set CONTRACTOR_OPS_API_KEY to require 'X-API-Key: <key>' (or 'Authorization: Bearer <key>') on /v1/*.
-Company: send 'X-Company-Id: <id>' (or ?company_id=) to pick a company; default = first company.
+Auth (Phase 3):
+  - People sign in at /v1/auth/login -> HTTP-only cookie 'co_session' (or Authorization: Bearer <token>).
+    Every /v1 route is role-checked (owner, pm, bookkeeper, superintendent, field) - see backend/auth.py.
+  - Automation / MCP: CONTRACTOR_OPS_API_KEY -> 'X-API-Key: <key>' (or Bearer <key>) acts as owner; pick the
+    company with 'X-Company-Id' (or ?company_id=).
+  - CONTRACTOR_OPS_AUTH_REQUIRED=false (local dev only, and only when no API key is set) = no login needed.
 """
 from __future__ import annotations
 
@@ -11,19 +15,26 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Iterator, Literal, Optional
+from typing import Annotated, Callable, Iterator, Literal, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import __version__
+from .. import auth
+from .. import models as m
+from ..auth import Principal, SESSION_COOKIE
 from ..database import SessionLocal, get_engine, init_engine
 from ..integrations import jobtread, quickbooks
 from ..integrations.estimate_import import EstimateParseError, parse_csv_text, parse_json_payload, parse_json_text
-from ..schemas import (BudgetLineCreate, BudgetLineUpdate, CompanyCreate, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
-                       StatusUpdate, TaxRequest, TimesheetCreate)
+from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, ChangeOrderStatus, ChangeOrderUpdate,
+                       CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
+                       LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
+                       UserCreate, UserUpdate)
+from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
 from ..services import ocr
@@ -42,8 +53,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Contractor Ops API", version=__version__, lifespan=lifespan,
-              description="In-house job costing, field receipts and crew timesheets by CSI MasterFormat division. "
-                          "Same API powers the web UI and the MCP server for Grok / Claude.")
+              description="In-house job costing, field receipts, crew timesheets, change orders and subcontracts by "
+                          "CSI MasterFormat division. Same API powers the web/PWA UI and the MCP server.")
 
 
 @app.exception_handler(ops.ServiceError)
@@ -54,6 +65,11 @@ async def _service_error(_req: Request, exc: ops.ServiceError):
 @app.exception_handler(EstimateParseError)
 async def _estimate_error(_req: Request, exc: EstimateParseError):
     return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.exception_handler(PermissionError)
+async def _perm_error(_req: Request, exc: PermissionError):
+    return JSONResponse({"detail": str(exc) or "Not allowed for your role"}, status_code=403)
 
 
 # ----------------------------------------------------------------------------- dependencies
@@ -70,53 +86,217 @@ def get_session() -> Iterator[Session]:
         s.close()
 
 
-def require_api_key(x_api_key: Annotated[Optional[str], Header()] = None,
-                    authorization: Annotated[Optional[str], Header()] = None) -> None:
+DB = Annotated[Session, Depends(get_session)]
+
+
+def _bearer(authorization: Optional[str]) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip() or None
+    return None
+
+
+def principal_dep(request: Request, db: DB,
+                  x_api_key: Annotated[Optional[str], Header()] = None,
+                  authorization: Annotated[Optional[str], Header()] = None,
+                  x_company_id: Annotated[Optional[int], Header()] = None,
+                  company_id: Annotated[Optional[int], Query(description="Alternative to X-Company-Id")] = None) -> Principal:
+    """Who is calling: signed-in user (cookie/bearer session) > API-key service > dev mode > 401."""
     expected = os.environ.get("CONTRACTOR_OPS_API_KEY")
-    if not expected:
-        return
-    supplied = x_api_key or (authorization[7:] if authorization and authorization.lower().startswith("bearer ") else None)
-    if not supplied or not secrets.compare_digest(supplied, expected):
-        raise HTTPException(status_code=401, detail="Missing or invalid API key")
+    bearer = _bearer(authorization)
+    requested = x_company_id if x_company_id is not None else company_id
+    if expected:
+        supplied = x_api_key or bearer
+        if supplied and secrets.compare_digest(supplied, expected):
+            return auth.service_principal(ops.resolve_company_id(db, requested))
+    token = request.cookies.get(SESSION_COOKIE) or bearer
+    if token:
+        p = auth.principal_from_token(db, token)
+        if p is not None:
+            if requested is not None and int(requested) != p.company_id:
+                raise HTTPException(403, "Your login belongs to a different company")
+            return p
+    if expected and (x_api_key or bearer):
+        raise HTTPException(401, "Missing or invalid API key / session")
+    if not auth.auth_required() and not expected:
+        return auth.service_principal(ops.resolve_company_id(db, requested), kind="dev")
+    raise HTTPException(401, "Sign in required" if not expected else "Missing or invalid API key")
 
 
-def company_id_dep(session: Annotated[Session, Depends(get_session)],
-                   x_company_id: Annotated[Optional[int], Header()] = None,
-                   company_id: Annotated[Optional[int], Query(description="Alternative to X-Company-Id")] = None) -> int:
-    return ops.resolve_company_id(session, x_company_id if x_company_id is not None else company_id)
+P = Annotated[Principal, Depends(principal_dep)]
 
 
-def actor_dep(x_actor: Annotated[Optional[str], Header(description="Who is acting (name / assistant)")] = None,
+def company_id_dep(p: P) -> int:
+    return int(p.company_id)
+
+
+def actor_dep(p: P, x_actor: Annotated[Optional[str], Header(description="Who is acting (name / assistant)")] = None,
               x_channel: Annotated[Optional[str], Header()] = None) -> tuple[str, str]:
     channel = (x_channel or "api").lower()
     if channel not in ("api", "web", "mcp", "ai"):
         channel = "api"
+    if p.kind == "user":                       # signed-in people can't impersonate someone else
+        return (p.display_name[:120], channel)
     return ((x_actor or "API user")[:120], channel)
 
 
-DB = Annotated[Session, Depends(get_session)]
 CID = Annotated[int, Depends(company_id_dep)]
 ACTOR = Annotated[tuple, Depends(actor_dep)]
 
-v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_api_key)])
+
+def need(*perms: str) -> Callable:
+    def _check(p: P) -> Principal:
+        if not p.can(*perms):
+            raise HTTPException(403, f"Your role ({p.role}) is not allowed to do this")
+        return p
+    return Depends(_check)
 
 
+v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep)])
+auth_router = APIRouter(prefix="/v1/auth", tags=["auth"])
+
+# ----------------------------------------------------------------------------- role-based field stripping
+JOB_MONEY_KEYS = ("pre_tax_contract_amount", "ms_contractors_tax", "total_contract_amount", "ms_tax_note",
+                  "approved_co_pre_tax", "revised_pre_tax_contract", "revised_ms_contractors_tax",
+                  "revised_total_contract", "pending_co_pre_tax", "approved_co_count", "pending_co_count")
+SUMMARY_MONEY_KEYS = ("pre_tax_contract_amount", "ms_contractors_tax", "total_contract_amount", "contract",
+                      "projected_gross_profit_at_budget", "projected_gross_profit_at_cost")
+TS_RATE_KEYS = ("hourly_rate_snapshot", "overtime_multiplier_snapshot", "labor_cost")
+
+
+def job_view(p: Principal, d: dict) -> dict:
+    return d if p.can("costing.full") else {k: v for k, v in d.items() if k not in JOB_MONEY_KEYS}
+
+
+def costing_view(p: Principal, c: dict) -> dict:
+    if p.can("costing.full"):
+        return c
+    c = dict(c)
+    c["job"] = job_view(p, c["job"])
+    c["summary"] = {k: v for k, v in c["summary"].items() if k not in SUMMARY_MONEY_KEYS}
+    c["restricted"] = "Contract values, change orders and margins hidden for your role"
+    return c
+
+
+def ts_view(p: Principal, t: dict) -> dict:
+    return t if p.can("labor_cost.view") else {k: v for k, v in t.items() if k not in TS_RATE_KEYS}
+
+
+def _own_receipt(p: Principal, r: m.Receipt) -> None:
+    if not p.can("receipts.view_all") and r.submitted_by_user_id != p.user_id:
+        raise ops.NotFoundError(f"Receipt {r.id} not found")
+
+
+# ----------------------------------------------------------------------------- system + PWA
 @app.get("/health", tags=["system"])
 def health():
     get_engine()
     vc = ocr.vision_config()
+    key = bool(os.environ.get("CONTRACTOR_OPS_API_KEY"))
     return {"status": "ok", "app": "contractor-ops", "version": __version__,
-            "auth_required": bool(os.environ.get("CONTRACTOR_OPS_API_KEY")),
+            "auth_required": key or auth.auth_required(), "api_key_enabled": key,
             "ocr_engine": ocr.tesseract_info(), "vision_provider": vc["provider"] if vc else None}
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(FRONTEND_DIR / "manifest.webmanifest", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(FRONTEND_DIR / "sw.js", media_type="application/javascript",
+                        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+
+
+# ----------------------------------------------------------------------------- auth
+def _cookie_secure(request: Request) -> bool:
+    v = os.environ.get("CONTRACTOR_OPS_COOKIE_SECURE")
+    if v is not None:
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
+@auth_router.get("/config", summary="Public: is login required + demo logins to show on the sign-in screen")
+def auth_config(db: DB):
+    from ..seed import DEMO_PASSWORDS
+    show = os.environ.get("CONTRACTOR_OPS_SHOW_DEMO_LOGINS", "true").strip().lower() not in ("0", "false", "no", "off")
+    demo = []
+    if show:
+        for u in db.scalars(select(m.UserAccount).where(m.UserAccount.is_demo.is_(True), m.UserAccount.active.is_(True))
+                            .order_by(m.UserAccount.id)):
+            pw = DEMO_PASSWORDS.get(u.username)
+            if pw and auth.verify_password(pw, u.password_hash):     # never show a demo password that was changed
+                demo.append({"username": u.username, "password": pw, "role": u.role, "display_name": u.display_name})
+    return {"auth_required": auth.auth_required() or bool(os.environ.get("CONTRACTOR_OPS_API_KEY")),
+            "demo_accounts": demo, "roles": list(m.USER_ROLES)}
+
+
+@auth_router.post("/login")
+def auth_login(body: LoginRequest, request: Request, response: Response, db: DB):
+    try:
+        token, u = auth.login(db, body.username, body.password, request.headers.get("user-agent", ""))
+    except auth.TooManyAttempts as exc:
+        raise HTTPException(429, str(exc))
+    except PermissionError as exc:
+        db.commit()
+        raise HTTPException(401, str(exc))
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=_cookie_secure(request),
+                        max_age=int(auth.session_ttl().total_seconds()), path="/")
+    out = {"user": auth.serialize_user(u), "principal": auth.describe(auth.principal_for_user(u))}
+    if body.issue_token:
+        out["token"] = token
+    return out
+
+
+@auth_router.post("/logout")
+def auth_logout(request: Request, response: Response, db: DB,
+                authorization: Annotated[Optional[str], Header()] = None):
+    token = request.cookies.get(SESSION_COOKIE) or _bearer(authorization)
+    revoked = auth.logout(db, token) if token else False
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"ok": True, "revoked": revoked}
+
+
+@auth_router.get("/me")
+def auth_me(p: P, db: DB):
+    out = auth.describe(p)
+    out["company"] = ops.serialize_company(db.get(m.Company, p.company_id)) if p.company_id else None
+    out["employee"] = None
+    if p.employee_id:
+        e = db.get(m.Employee, p.employee_id)
+        out["employee"] = {"id": e.id, "name": e.name, "role": e.role} if e else None
+    out["auth_required"] = auth.auth_required() or bool(os.environ.get("CONTRACTOR_OPS_API_KEY"))
+    return out
+
+
+@auth_router.get("/users", dependencies=[need("users.manage")])
+def get_users(p: P, db: DB):
+    return auth.list_users(db, p.company_id)
+
+
+@auth_router.post("/users", status_code=201, dependencies=[need("users.manage")])
+def post_user(body: UserCreate, p: P, db: DB, actor: Annotated[tuple, Depends(actor_dep)]):
+    if body.role == "owner" and p.role != "owner":
+        raise HTTPException(403, "Only an owner can create owner logins")
+    u = auth.create_user(db, p.company_id, username=body.username, password=body.password, role=body.role,
+                         display_name=body.display_name, employee_id=body.employee_id, actor=actor[0], channel=actor[1])
+    return auth.serialize_user(u)
+
+
+@auth_router.patch("/users/{user_id}", dependencies=[need("users.manage")])
+def patch_user(user_id: int, body: UserUpdate, p: P, db: DB):
+    return auth.serialize_user(auth.update_user(db, p.company_id, user_id, body.model_dump(exclude_unset=True), p))
 
 
 # ----------------------------------------------------------------------------- companies & reference
 @v1.get("/companies", tags=["companies"])
-def get_companies(db: DB):
-    return ops.list_companies(db)
+def get_companies(db: DB, p: P):
+    rows = ops.list_companies(db)
+    return rows if p.kind != "user" else [c for c in rows if c["id"] == p.company_id]
 
 
-@v1.post("/companies", status_code=201, tags=["companies"])
+@v1.post("/companies", status_code=201, tags=["companies"], dependencies=[need("companies.manage")])
 def post_company(body: CompanyCreate, db: DB, actor: ACTOR):
     return ops.serialize_company(ops.create_company(db, body.name, body.state, actor=actor[0], channel=actor[1]))
 
@@ -136,83 +316,95 @@ def post_ms_tax(body: TaxRequest):
     return calculate_ms_contractors_tax(body.pre_tax_amount, body.project_type).as_dict()
 
 
-# ----------------------------------------------------------------------------- employees
-@v1.get("/employees", tags=["employees"])
+# ----------------------------------------------------------------------------- employees / crew
+@v1.get("/employees", tags=["employees"], dependencies=[need("employees.rates")])
 def get_employees(db: DB, cid: CID, active_only: bool = False):
     return ops.list_employees(db, cid, active_only)
 
 
-@v1.post("/employees", status_code=201, tags=["employees"])
+@v1.get("/crew", tags=["employees"], dependencies=[need("crew.view")], summary="Crew names and roles (no pay rates)")
+def get_crew(db: DB, cid: CID, active_only: bool = True):
+    return [{"id": e["id"], "name": e["name"], "role": e["role"], "active": e["active"]}
+            for e in ops.list_employees(db, cid, active_only)]
+
+
+@v1.post("/employees", status_code=201, tags=["employees"], dependencies=[need("employees.manage")])
 def post_employee(body: EmployeeCreate, db: DB, cid: CID, actor: ACTOR):
     return ops.serialize_employee(ops.create_employee(db, cid, body.model_dump(), actor[0], actor[1]))
 
 
-@v1.patch("/employees/{employee_id}", tags=["employees"])
+@v1.patch("/employees/{employee_id}", tags=["employees"], dependencies=[need("employees.manage")])
 def patch_employee(employee_id: int, body: EmployeeUpdate, db: DB, cid: CID, actor: ACTOR):
     return ops.serialize_employee(ops.update_employee(db, cid, employee_id, body.model_dump(exclude_unset=True),
                                                       actor[0], actor[1]))
 
 
 # ----------------------------------------------------------------------------- jobs
-@v1.get("/jobs", tags=["jobs"])
-def get_jobs(db: DB, cid: CID, status: Optional[Literal["bidding", "active", "completed"]] = None):
-    return ops.list_jobs(db, cid, status)
+@v1.get("/jobs", tags=["jobs"], dependencies=[need("jobs.view")])
+def get_jobs(db: DB, cid: CID, p: P, status: Optional[Literal["bidding", "active", "completed"]] = None):
+    return [job_view(p, j) for j in ops.list_jobs(db, cid, status)]
 
 
-@v1.post("/jobs", status_code=201, tags=["jobs"])
+@v1.post("/jobs", status_code=201, tags=["jobs"], dependencies=[need("jobs.manage")])
 def post_job(body: JobCreate, db: DB, cid: CID, actor: ACTOR):
     return ops.serialize_job(ops.create_job(db, cid, body.model_dump(), actor[0], actor[1]))
 
 
-@v1.get("/jobs/overview", tags=["costing"])
+@v1.get("/jobs/overview", tags=["costing"], dependencies=[need("costing.full")])
 def get_overview(db: DB, cid: CID):
     return company_overview(db, cid)
 
 
-@v1.get("/jobs/{job_id}", tags=["jobs"])
-def get_job(job_id: int, db: DB, cid: CID):
-    return ops.serialize_job(ops.get_job(db, cid, job_id))
+@v1.get("/jobs/{job_id}", tags=["jobs"], dependencies=[need("jobs.view")])
+def get_job(job_id: int, db: DB, cid: CID, p: P):
+    return job_view(p, ops.serialize_job(ops.get_job(db, cid, job_id)))
 
 
-@v1.patch("/jobs/{job_id}", tags=["jobs"])
+@v1.patch("/jobs/{job_id}", tags=["jobs"], dependencies=[need("jobs.manage")])
 def patch_job(job_id: int, body: JobUpdate, db: DB, cid: CID, actor: ACTOR):
     return ops.serialize_job(ops.update_job(db, cid, job_id, body.model_dump(exclude_unset=True), actor[0], actor[1]))
 
 
-@v1.get("/jobs/{job_id}/budget-lines", tags=["jobs"])
+@v1.get("/jobs/{job_id}/contract", tags=["change orders"], dependencies=[need("costing.full")],
+        summary="Original contract + approved change orders = revised contract (with MS contractor's tax)")
+def get_job_contract(job_id: int, db: DB, cid: CID):
+    return contracts.job_contract(db, cid, job_id)
+
+
+@v1.get("/jobs/{job_id}/budget-lines", tags=["jobs"], dependencies=[need("costing.full", "costing.budget")])
 def get_budget_lines(job_id: int, db: DB, cid: CID):
     return ops.list_budget_lines(db, cid, job_id)
 
 
-@v1.post("/jobs/{job_id}/budget-lines", status_code=201, tags=["jobs"])
+@v1.post("/jobs/{job_id}/budget-lines", status_code=201, tags=["jobs"], dependencies=[need("jobs.manage")])
 def post_budget_line(job_id: int, body: BudgetLineCreate, db: DB, cid: CID, actor: ACTOR):
     return ops.serialize_budget_line(ops.add_budget_line(db, cid, job_id, body.csi_code, body.description,
                                                          body.budget_amount, actor=actor[0], channel=actor[1]))
 
 
-@v1.patch("/jobs/{job_id}/budget-lines/{line_id}", tags=["jobs"])
+@v1.patch("/jobs/{job_id}/budget-lines/{line_id}", tags=["jobs"], dependencies=[need("jobs.manage")])
 def patch_budget_line(job_id: int, line_id: int, body: BudgetLineUpdate, db: DB, cid: CID, actor: ACTOR):
     ops.get_job(db, cid, job_id)
     return ops.serialize_budget_line(ops.update_budget_line(db, cid, job_id, line_id,
                                                             body.model_dump(exclude_unset=True), actor[0], actor[1]))
 
 
-@v1.delete("/jobs/{job_id}/budget-lines/{line_id}", tags=["jobs"])
+@v1.delete("/jobs/{job_id}/budget-lines/{line_id}", tags=["jobs"], dependencies=[need("jobs.manage")])
 def delete_budget_line(job_id: int, line_id: int, db: DB, cid: CID, actor: ACTOR):
     ops.get_job(db, cid, job_id)
     return ops.delete_budget_line(db, cid, job_id, line_id, actor[0], actor[1])
 
 
-@v1.get("/jobs/{job_id}/costing", tags=["costing"])
-def get_costing(job_id: int, db: DB, cid: CID):
-    return job_costing(db, cid, job_id)
+@v1.get("/jobs/{job_id}/costing", tags=["costing"], dependencies=[need("costing.full", "costing.budget")])
+def get_costing(job_id: int, db: DB, cid: CID, p: P):
+    return costing_view(p, job_costing(db, cid, job_id))
 
 
 def _truthy(v) -> bool:
     return str(v).strip().lower() in ("1", "true", "yes", "on")
 
 
-@v1.post("/jobs/{job_id}/import-estimate", tags=["estimating"],
+@v1.post("/jobs/{job_id}/import-estimate", tags=["estimating"], dependencies=[need("jobs.manage")],
          summary="Import CSI MasterFormat estimate line items as the job budget (JSON, CSV body or file upload)")
 async def import_estimate(job_id: int, request: Request, db: DB, cid: CID, actor: ACTOR,
                           mode: Optional[Literal["replace", "append"]] = None,
@@ -256,18 +448,20 @@ async def import_estimate(job_id: int, request: Request, db: DB, cid: CID, actor
 
 
 # ----------------------------------------------------------------------------- receipts
-@v1.get("/receipts", tags=["receipts"])
-def get_receipts(db: DB, cid: CID, job_id: Optional[int] = None,
-                 status: Optional[Literal["pending", "approved", "flagged"]] = None, limit: int = 200):
-    return ops.list_receipts(db, cid, job_id, status, limit)
+@v1.get("/receipts", tags=["receipts"], dependencies=[need("receipts.submit", "receipts.view_all")])
+def get_receipts(db: DB, cid: CID, p: P, job_id: Optional[int] = None,
+                 status: Optional[Literal["pending", "approved", "flagged"]] = None, limit: int = 200,
+                 mine: bool = False):
+    own = None if (p.can("receipts.view_all") and not mine) else (p.user_id or -1)
+    return ops.list_receipts(db, cid, job_id, status, limit, submitted_by_user_id=own)
 
 
-@v1.post("/receipts", status_code=201, tags=["receipts"],
+@v1.post("/receipts", status_code=201, tags=["receipts"], dependencies=[need("receipts.submit")],
          summary="Log a field receipt (multipart form; attach the photo/PDF as 'file')")
-async def post_receipt(db: DB, cid: CID, actor: ACTOR,
+async def post_receipt(db: DB, cid: CID, p: P, actor: ACTOR,
                        job_id: Annotated[int, Form()], csi_code: Annotated[str, Form()],
                        vendor: Annotated[str, Form()], amount: Annotated[str, Form()],
-                       receipt_date: Annotated[date, Form()], submitted_by: Annotated[str, Form()],
+                       receipt_date: Annotated[date, Form()], submitted_by: Annotated[str, Form()] = "",
                        payment_method: Annotated[str, Form()] = "company_card",
                        description: Annotated[str, Form()] = "",
                        file: Annotated[Optional[UploadFile], File()] = None):
@@ -275,16 +469,21 @@ async def post_receipt(db: DB, cid: CID, actor: ACTOR,
     if file is not None and file.filename:
         data = await file.read()
         ctype, fname = file.content_type, file.filename
+    if p.kind == "user" and (not p.can("receipts.view_all") or not submitted_by.strip()):
+        submitted_by = p.display_name                  # field users always submit as themselves
+    if not submitted_by.strip():
+        raise HTTPException(422, "submitted_by is required")
     r = ops.create_receipt(db, cid, job_id=job_id, csi_code=csi_code, vendor=vendor, amount=amount,
                            receipt_date=receipt_date, submitted_by=submitted_by, payment_method=payment_method,
                            description=description, file_bytes=data, file_name=fname, content_type=ctype,
-                           actor=submitted_by if actor[0] == "API user" else actor[0], channel=actor[1])
+                           actor=submitted_by if actor[0] == "API user" else actor[0], channel=actor[1],
+                           submitted_by_user_id=p.user_id)
     return ops.serialize_receipt(r)
 
 
-@v1.post("/receipts/scan", tags=["receipts"],
+@v1.post("/receipts/scan", tags=["receipts"], dependencies=[need("receipts.submit")],
          summary="Scan a receipt photo (OCR) -> vendor, date, total, description, suggested CSI division. Saves nothing.")
-async def scan_receipt(cid: CID, actor: ACTOR, file: Annotated[UploadFile, File()]):
+async def scan_receipt(cid: CID, file: Annotated[UploadFile, File()]):
     data = await file.read()
     try:
         result = ocr.scan_receipt(data, file.content_type, file.filename)
@@ -296,50 +495,156 @@ async def scan_receipt(cid: CID, actor: ACTOR, file: Annotated[UploadFile, File(
     return result
 
 
-@v1.get("/receipts/{receipt_id}", tags=["receipts"])
-def get_receipt(receipt_id: int, db: DB, cid: CID):
-    return ops.serialize_receipt(ops.get_receipt(db, cid, receipt_id))
+@v1.get("/receipts/{receipt_id}", tags=["receipts"], dependencies=[need("receipts.submit", "receipts.view_all")])
+def get_receipt(receipt_id: int, db: DB, cid: CID, p: P):
+    r = ops.get_receipt(db, cid, receipt_id)
+    _own_receipt(p, r)
+    return ops.serialize_receipt(r)
 
 
-@v1.get("/receipts/{receipt_id}/file", tags=["receipts"])
-def get_receipt_file(receipt_id: int, db: DB, cid: CID):
-    p = ops.receipt_file_path(ops.get_receipt(db, cid, receipt_id))
-    if p is None:
+@v1.get("/receipts/{receipt_id}/file", tags=["receipts"], dependencies=[need("receipts.submit", "receipts.view_all")])
+def get_receipt_file(receipt_id: int, db: DB, cid: CID, p: P):
+    r = ops.get_receipt(db, cid, receipt_id)
+    _own_receipt(p, r)
+    path = ops.receipt_file_path(r)
+    if path is None:
         raise HTTPException(404, "No file attached to this receipt")
-    return FileResponse(p)
+    return FileResponse(path)
 
 
-@v1.post("/receipts/{receipt_id}/status", tags=["receipts"])
-@v1.patch("/receipts/{receipt_id}/status", tags=["receipts"], operation_id="patch_receipt_status")
-def set_receipt_status(receipt_id: int, body: StatusUpdate, db: DB, cid: CID, actor: ACTOR):
-    who = body.reviewed_by or body.approved_by or (actor[0] if actor[0] != "API user" else None)
+@v1.post("/receipts/{receipt_id}/status", tags=["receipts"], dependencies=[need("receipts.approve")])
+@v1.patch("/receipts/{receipt_id}/status", tags=["receipts"], operation_id="patch_receipt_status",
+          dependencies=[need("receipts.approve")])
+def set_receipt_status(receipt_id: int, body: StatusUpdate, db: DB, cid: CID, p: P, actor: ACTOR):
+    who = actor[0] if p.kind == "user" else (body.reviewed_by or body.approved_by or (actor[0] if actor[0] != "API user" else None))
     return ops.serialize_receipt(ops.set_receipt_status(db, cid, receipt_id, body.status, who, body.note, actor[1]))
 
 
 # ----------------------------------------------------------------------------- timesheets
-@v1.get("/timesheets", tags=["timesheets"])
-def get_timesheets(db: DB, cid: CID, job_id: Optional[int] = None, employee_id: Optional[int] = None,
-                   status: Optional[Literal["pending", "approved", "flagged"]] = None, limit: int = 200):
-    return ops.list_timesheets(db, cid, job_id, status, employee_id, limit)
+@v1.get("/timesheets", tags=["timesheets"], dependencies=[need("timesheets.submit", "timesheets.view_all")])
+def get_timesheets(db: DB, cid: CID, p: P, job_id: Optional[int] = None, employee_id: Optional[int] = None,
+                   status: Optional[Literal["pending", "approved", "flagged"]] = None, limit: int = 200,
+                   mine: bool = False):
+    if not p.can("timesheets.view_all") or mine:
+        if p.employee_id is None:
+            return []
+        employee_id = p.employee_id
+    return [ts_view(p, t) for t in ops.list_timesheets(db, cid, job_id, status, employee_id, limit)]
 
 
-@v1.post("/timesheets", status_code=201, tags=["timesheets"])
-def post_timesheet(body: TimesheetCreate, db: DB, cid: CID, actor: ACTOR):
+@v1.post("/timesheets", status_code=201, tags=["timesheets"], dependencies=[need("timesheets.submit")])
+def post_timesheet(body: TimesheetCreate, db: DB, cid: CID, p: P, actor: ACTOR):
+    if not p.can("timesheets.submit_any") and body.employee_id != p.employee_id:
+        raise HTTPException(403, "You can only log your own hours" if p.employee_id else
+                            "Your login is not linked to a crew member - ask the office")
     t = ops.create_timesheet(db, cid, actor=None if actor[0] == "API user" else actor[0], channel=actor[1],
-                             **body.model_dump())
-    return ops.serialize_timesheet(t)
+                             created_by_user_id=p.user_id, **body.model_dump())
+    return ts_view(p, ops.serialize_timesheet(t))
 
 
-@v1.post("/timesheets/{entry_id}/status", tags=["timesheets"])
-@v1.patch("/timesheets/{entry_id}/status", tags=["timesheets"], operation_id="patch_timesheet_status")
-def set_timesheet_status(entry_id: int, body: StatusUpdate, db: DB, cid: CID, actor: ACTOR):
-    who = body.reviewed_by or body.approved_by or (actor[0] if actor[0] != "API user" else None)
+@v1.post("/timesheets/{entry_id}/status", tags=["timesheets"], dependencies=[need("timesheets.approve")])
+@v1.patch("/timesheets/{entry_id}/status", tags=["timesheets"], operation_id="patch_timesheet_status",
+          dependencies=[need("timesheets.approve")])
+def set_timesheet_status(entry_id: int, body: StatusUpdate, db: DB, cid: CID, p: P, actor: ACTOR):
+    who = actor[0] if p.kind == "user" else (body.reviewed_by or body.approved_by or (actor[0] if actor[0] != "API user" else None))
     return ops.serialize_timesheet(ops.set_timesheet_status(db, cid, entry_id, body.status, who, body.note, actor[1]))
 
 
-@v1.get("/approvals/pending", tags=["approvals"])
-def get_pending(db: DB, cid: CID, job_id: Optional[int] = None):
-    return ops.pending_approvals(db, cid, job_id)
+@v1.get("/approvals/pending", tags=["approvals"], dependencies=[need("approvals.view")])
+def get_pending(db: DB, cid: CID, p: P, job_id: Optional[int] = None):
+    out = ops.pending_approvals(db, cid, job_id)
+    out["timesheets"] = [ts_view(p, t) for t in out["timesheets"]]
+    draws = contracts.list_draws(db, cid, job_id=job_id, status="pending") if p.can("subs.view") else []
+    cos = (contracts.list_change_orders(db, cid, job_id, "submitted") if p.can("change_orders.view") else [])
+    out["draws"], out["change_orders"] = draws, cos
+    out["counts"]["draws"], out["counts"]["change_orders"] = len(draws), len(cos)
+    return out
+
+
+# ----------------------------------------------------------------------------- change orders
+@v1.get("/change-orders", tags=["change orders"], dependencies=[need("change_orders.view")])
+def get_change_orders(db: DB, cid: CID, job_id: Optional[int] = None,
+                      status: Optional[Literal["draft", "submitted", "approved", "rejected"]] = None):
+    return contracts.list_change_orders(db, cid, job_id, status)
+
+
+@v1.get("/change-orders/preview", tags=["change orders"], dependencies=[need("change_orders.view")],
+        summary="MS contractor's tax impact of a change order amount if approved now")
+def preview_change_order(job_id: int, pre_tax_amount: str, db: DB, cid: CID):
+    return contracts.co_tax_impact(db, ops.get_job(db, cid, job_id), pre_tax_amount)
+
+
+@v1.post("/change-orders", status_code=201, tags=["change orders"], dependencies=[need("change_orders.manage")])
+def post_change_order(body: ChangeOrderCreate, db: DB, cid: CID, actor: ACTOR):
+    co = contracts.create_change_order(db, cid, actor=actor[0], channel=actor[1], **body.model_dump())
+    return contracts.serialize_change_order(db, co)
+
+
+@v1.get("/change-orders/{co_id}", tags=["change orders"], dependencies=[need("change_orders.view")])
+def get_change_order(co_id: int, db: DB, cid: CID):
+    return contracts.serialize_change_order(db, contracts.get_change_order(db, cid, co_id))
+
+
+@v1.patch("/change-orders/{co_id}", tags=["change orders"], dependencies=[need("change_orders.manage")])
+def patch_change_order(co_id: int, body: ChangeOrderUpdate, db: DB, cid: CID, actor: ACTOR):
+    co = contracts.update_change_order(db, cid, co_id, body.model_dump(exclude_unset=True), actor[0], actor[1])
+    return contracts.serialize_change_order(db, co)
+
+
+@v1.post("/change-orders/{co_id}/status", tags=["change orders"], dependencies=[need("change_orders.manage")])
+@v1.patch("/change-orders/{co_id}/status", tags=["change orders"], operation_id="patch_change_order_status",
+          dependencies=[need("change_orders.manage")])
+def set_change_order_status(co_id: int, body: ChangeOrderStatus, db: DB, cid: CID, p: P, actor: ACTOR):
+    if body.status in ("approved", "rejected") and not p.can("change_orders.approve"):
+        raise HTTPException(403, "Your role cannot approve or reject change orders")
+    who = actor[0] if p.kind == "user" else (body.approved_by or actor[0])
+    co = contracts.set_change_order_status(db, cid, co_id, body.status, who, body.note, actor[1])
+    return contracts.serialize_change_order(db, co)
+
+
+# ----------------------------------------------------------------------------- subcontracts & draws
+@v1.get("/subcontracts", tags=["subcontracts"], dependencies=[need("subs.view")])
+def get_subcontracts(db: DB, cid: CID, job_id: Optional[int] = None):
+    return contracts.list_subcontracts(db, cid, job_id)
+
+
+@v1.post("/subcontracts", status_code=201, tags=["subcontracts"], dependencies=[need("subs.manage")])
+def post_subcontract(body: SubcontractCreate, db: DB, cid: CID, actor: ACTOR):
+    s = contracts.create_subcontract(db, cid, actor=actor[0], channel=actor[1], **body.model_dump())
+    return contracts.serialize_subcontract(db, s)
+
+
+@v1.get("/subcontracts/{sub_id}", tags=["subcontracts"], dependencies=[need("subs.view")])
+def get_subcontract(sub_id: int, db: DB, cid: CID):
+    s = contracts.get_subcontract(db, cid, sub_id)
+    return contracts.serialize_subcontract(db, s) | {"draws": contracts.list_draws(db, cid, subcontract_id=s.id)}
+
+
+@v1.patch("/subcontracts/{sub_id}", tags=["subcontracts"], dependencies=[need("subs.manage")])
+def patch_subcontract(sub_id: int, body: SubcontractUpdate, db: DB, cid: CID, actor: ACTOR):
+    s = contracts.update_subcontract(db, cid, sub_id, body.model_dump(exclude_unset=True), actor[0], actor[1])
+    return contracts.serialize_subcontract(db, s)
+
+
+@v1.post("/subcontracts/{sub_id}/draws", status_code=201, tags=["subcontracts"], dependencies=[need("draws.submit")],
+         summary="Log a subcontractor draw / pay app (retainage computed automatically)")
+def post_draw(sub_id: int, body: DrawCreate, db: DB, cid: CID, actor: ACTOR):
+    d = contracts.create_draw(db, cid, subcontract_id=sub_id, actor=actor[0], channel=actor[1], **body.model_dump())
+    return contracts.serialize_draw(d)
+
+
+@v1.get("/draws", tags=["subcontracts"], dependencies=[need("subs.view")])
+def get_draws(db: DB, cid: CID, job_id: Optional[int] = None, subcontract_id: Optional[int] = None,
+              status: Optional[Literal["pending", "approved", "paid", "flagged"]] = None):
+    return contracts.list_draws(db, cid, job_id, subcontract_id, status)
+
+
+@v1.post("/draws/{draw_id}/status", tags=["subcontracts"], dependencies=[need("draws.approve")])
+@v1.patch("/draws/{draw_id}/status", tags=["subcontracts"], operation_id="patch_draw_status",
+          dependencies=[need("draws.approve")])
+def set_draw_status(draw_id: int, body: DrawStatus, db: DB, cid: CID, p: P, actor: ACTOR):
+    who = actor[0] if p.kind == "user" else (body.reviewed_by or actor[0])
+    return contracts.serialize_draw(contracts.set_draw_status(db, cid, draw_id, body.status, who, body.note, actor[1]))
 
 
 # ----------------------------------------------------------------------------- exports
@@ -351,7 +656,7 @@ def _slug(s: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in s).strip("-")
 
 
-@v1.get("/exports/jobtread/{job_id}", tags=["exports"])
+@v1.get("/exports/jobtread/{job_id}", tags=["exports"], dependencies=[need("exports")])
 def export_jobtread(job_id: int, db: DB, cid: CID, format: Literal["csv", "json"] = "csv",
                     include_pending: bool = False, download: bool = True):
     report = jobtread.build_report(db, cid, job_id, include_pending)
@@ -362,22 +667,21 @@ def export_jobtread(job_id: int, db: DB, cid: CID, format: Literal["csv", "json"
     return _download(jobtread.report_to_csv(report), f"{name}.csv", "text/csv")
 
 
-@v1.get("/exports/quickbooks/{job_id}", tags=["exports"])
-def export_quickbooks(job_id: int, db: DB, cid: CID, kind: Literal["expenses", "timesheets"] = "expenses",
+@v1.get("/exports/quickbooks/{job_id}", tags=["exports"], dependencies=[need("exports")])
+def export_quickbooks(job_id: int, db: DB, cid: CID, kind: Literal["expenses", "timesheets", "sub_draws"] = "expenses",
                       include_pending: bool = False):
     job = ops.get_job(db, cid, job_id)
-    if kind == "expenses":
-        content = quickbooks.expenses_csv(db, cid, job_id, include_pending)
-    else:
-        content = quickbooks.timesheets_csv(db, cid, job_id, include_pending)
-    return _download(content, f"quickbooks-{kind}-{_slug(job.job_number)}.csv", "text/csv")
+    fn = {"expenses": quickbooks.expenses_csv, "timesheets": quickbooks.timesheets_csv,
+          "sub_draws": quickbooks.sub_draws_csv}[kind]
+    return _download(fn(db, cid, job_id, include_pending), f"quickbooks-{kind}-{_slug(job.job_number)}.csv", "text/csv")
 
 
-@v1.get("/audit-log", tags=["system"])
+@v1.get("/audit-log", tags=["system"], dependencies=[need("audit.view")])
 def get_audit_log(db: DB, cid: CID, limit: int = 100):
     return ops.list_audit_log(db, cid, limit)
 
 
+app.include_router(auth_router)
 app.include_router(v1)
 
 if FRONTEND_DIR.exists():

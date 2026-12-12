@@ -1,11 +1,12 @@
 /* Contractor Ops web UI - vanilla JS, calls the same REST API as the MCP server. */
 "use strict";
 const S = { companyId: localStorage.getItem("co.company") || "", key: localStorage.getItem("co.key") || "",
-  name: localStorage.getItem("co.name") || "", jobs: [], codes: [], emps: [], jobId: localStorage.getItem("co.job") || "" };
+  name: localStorage.getItem("co.name") || "", jobs: [], codes: [], emps: [], jobId: localStorage.getItem("co.job") || "", me: null };
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => Array.from(el.querySelectorAll(q));
 const usd = n => (n == null ? "-" : (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const can = (...p) => !S.me || p.some(x => S.me.permissions.includes(x));
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 
 function headers(extra = {}) {
@@ -16,8 +17,10 @@ function headers(extra = {}) {
   return h;
 }
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: headers(opts.headers || {}) });
-  if (res.status === 401) { toast("API key required - open Settings", true); openSettings(); throw new Error("401"); }
+  let res;
+  try { res = await fetch(path, { credentials: "same-origin", ...opts, headers: headers(opts.headers || {}) }); }
+  catch (_) { const err = new Error("You're offline"); err.offline = true; throw err; }
+  if (res.status === 401) { showLogin(path === "/v1/auth/me" ? "" : "Your session ended - please sign in again."); throw new Error("401"); }
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
@@ -33,6 +36,70 @@ function toast(msg, err = false) {
 }
 const fail = e => { if (e.message !== "401") toast(e.message, true); };
 
+/* ---------- sign-in & roles ---------- */
+const ROLE_LABEL = { owner: "Owner", pm: "Project Manager", bookkeeper: "Bookkeeper", superintendent: "Superintendent", field: "Field" };
+function showLogin(msg) {
+  $("#loginView").hidden = false; document.body.classList.add("locked");
+  $("#loginMsg").textContent = msg || ""; loadDemo();
+  setTimeout(() => $("#loginForm").elements.username.focus(), 50);
+}
+function hideLogin() { $("#loginView").hidden = true; document.body.classList.remove("locked"); }
+async function loadDemo() {
+  try {
+    const c = await (await fetch("/v1/auth/config")).json();
+    $("#demoList").innerHTML = c.demo_accounts.length ? "<p class='fine'>Demo logins (SAMPLE data only) &mdash; tap to fill:</p>" +
+      c.demo_accounts.map(d => `<button type="button" class="demo" data-u="${esc(d.username)}" data-p="${esc(d.password)}">
+        <b>${ROLE_LABEL[d.role] || d.role}</b><span>${esc(d.username)}</span><small>${esc(d.password)}</small></button>`).join("") : "";
+  } catch (_) { $("#demoList").innerHTML = ""; }
+}
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const el = e.target.elements, btn = $("button[type=submit]", e.target);
+  btn.disabled = true; $("#loginMsg").textContent = "";
+  try {
+    const res = await fetch("/v1/auth/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: el.username.value.trim(), password: el.password.value }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.detail || res.statusText);
+    el.password.value = ""; S.jobId = localStorage.getItem("co.job") || ""; await refreshAll();
+    toast(`Signed in as ${j.user.display_name}`);
+  } catch (err) { $("#loginMsg").textContent = err.message === "Failed to fetch" ? "You're offline - sign in once you have signal." : err.message; }
+  finally { btn.disabled = false; }
+});
+document.addEventListener("click", e => {
+  const d = e.target.closest("button.demo");
+  if (d) { const f = $("#loginForm"); f.elements.username.value = d.dataset.u; f.elements.password.value = d.dataset.p; }
+});
+$("#logoutBtn").addEventListener("click", async () => {
+  try { await fetch("/v1/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (_) {}
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage("clear-api-cache");
+  S.me = null; showLogin("Signed out.");
+});
+$("#useKeyLink").addEventListener("click", e => { e.preventDefault(); openSettings(); });
+async function ensureMe() {
+  try { S.me = await api("/v1/auth/me"); } catch (e) { if (e.message === "401") return false; throw e; }
+  hideLogin(); applyRole(); return true;
+}
+function applyRole() {
+  const me = S.me;
+  $$("#tabs button").forEach(b => (b.hidden = !!b.dataset.perm && !can(...b.dataset.perm.split("|"))));
+  const vis = $$("#tabs button").filter(b => !b.hidden);
+  $("#tabs").style.gridTemplateColumns = `repeat(${Math.max(vis.length, 1)},1fr)`;
+  $$("[data-perm]").forEach(el => { if (!el.closest("#tabs")) el.hidden = !can(...el.dataset.perm.split("|")); });
+  const act = $$("#tabs button").find(b => b.classList.contains("active"));
+  if (!act || act.hidden) showTab(location.hash ? location.hash.slice(1) : "");
+  $("#companySelect").hidden = me.kind === "user";
+  $("#logoutBtn").hidden = me.kind !== "user";
+  $("#userChip").innerHTML = me.kind === "user"
+    ? `<b>${esc(me.display_name)}</b><small>${ROLE_LABEL[me.role] || me.role}</small>`
+    : `<b>${me.kind === "dev" ? "Local dev" : "API key"}</b><small>no login</small>`;
+  document.body.dataset.role = me.role;
+  if (me.kind === "user") {
+    S.name = me.display_name;
+    $$(".myName").forEach(i => { i.value = me.display_name; i.readOnly = !can("receipts.view_all"); });
+  }
+}
+
 /* ---------- boot ---------- */
 async function loadCompanies() {
   const cos = await api("/v1/companies");
@@ -42,7 +109,9 @@ async function loadCompanies() {
   $("#companyName").textContent = (cos.find(c => String(c.id) === S.companyId) || {}).name || "";
 }
 async function loadRefs() {
-  [S.jobs, S.codes, S.emps] = await Promise.all([api("/v1/jobs"), api("/v1/cost-codes"), api("/v1/employees?active_only=true")]);
+  const empUrl = can("employees.rates") ? "/v1/employees?active_only=true" : can("crew.view") ? "/v1/crew" : null;
+  [S.jobs, S.codes, S.emps] = await Promise.all([api("/v1/jobs"), api("/v1/cost-codes"),
+    empUrl ? api(empUrl) : Promise.resolve(S.me && S.me.employee ? [S.me.employee] : [])]);
   const roleOrder = { field: 0, superintendent: 1, pm: 2, owner: 3, bookkeeper: 4 };
   S.emps.sort((a, b) => (roleOrder[a.role] - roleOrder[b.role]) || a.name.localeCompare(b.name));
   if (!S.jobs.find(j => String(j.id) === S.jobId)) S.jobId = S.jobs.length ? String(S.jobs[0].id) : "";
@@ -52,65 +121,95 @@ async function loadRefs() {
   $$(".jobPick").forEach(s => { s.innerHTML = jobOpts; s.value = S.jobId; });
   const csi = S.codes.filter(c => c.active).map(c => `<option value="${c.code}">${esc(c.label)}</option>`).join("");
   $$(".csiPick").forEach(s => (s.innerHTML = csi));
-  $("#empPick").innerHTML = S.emps.map(e => `<option value="${e.id}">${esc(e.name)} (${e.role}, ${usd(e.burdened_hourly_rate)}/hr)</option>`).join("");
+  $("#empPick").innerHTML = S.emps.map(e => `<option value="${e.id}">${esc(e.name)} (${e.role}${e.burdened_hourly_rate != null ? ", " + usd(e.burdened_hourly_rate) + "/hr" : ""})</option>`).join("")
+    || "<option value=''>Your login isn't linked to a crew member - ask the office</option>";
+  if (S.me && S.me.employee && !can("timesheets.submit_any")) $("#empPick").value = S.me.employee.id;
   $$(".myName").forEach(i => { if (!i.value) i.value = S.name; });
   $$("input[type=date]").forEach(i => { if (!i.value) i.value = today(); });
   calcTs();
 }
 async function refreshAll() {
   try {
-    await loadCompanies(); await loadRefs(); await Promise.all([renderCosting(), renderQueues()]);
-    if (typeof renderSetup === "function") await renderSetup();
+    if (!(await ensureMe())) return;
+    await loadCompanies(); await loadRefs();
+    await Promise.all([renderCosting(), renderQueues(), typeof renderCos === "function" ? renderCos() : null]);
+    if (typeof renderSetup === "function" && can("jobs.manage", "employees.manage", "users.manage")) await renderSetup();
   } catch (e) { fail(e); }
 }
 
 /* ---------- dashboard ---------- */
 async function renderCosting() {
-  if (!S.jobId) { $("#jobHead").innerHTML = "<p class='empty'>No jobs yet. Create one through the API (POST /v1/jobs) or your AI assistant, then import an estimate.</p>"; $("#cards").innerHTML = ""; $("#costTable").innerHTML = ""; return; }
-  const c = await api(`/v1/jobs/${S.jobId}/costing`), j = c.job, s = c.summary;
-  const taxBadge = j.ms_tax_applies
-    ? `<span class="badge tax">MS Contractor's Tax: ${usd(j.ms_contractors_tax)} &middot; ${usd(j.pre_tax_contract_amount)} &times; 1.0362694</span>`
-    : `<span class="badge notax">MS Contractor's Tax: $0.00 &middot; ${j.project_type === "residential" ? "residential" : "commercial &le; $10k"}</span>`;
+  if (!can("costing.full", "costing.budget")) return;
+  if (!S.jobId) { $("#jobHead").innerHTML = "<p class='empty'>No jobs yet. Create one under Setup, then import an estimate.</p>"; $("#cards").innerHTML = ""; $("#costTable").innerHTML = ""; return; }
+  const c = await api(`/v1/jobs/${S.jobId}/costing`), j = c.job, s = c.summary, full = !!s.contract;
+  let taxBadge = "";
+  if (full) {
+    const k = s.contract;
+    taxBadge = k.revised_ms_tax_applies
+      ? `<span class="badge tax">MS Contractor's Tax: ${usd(k.revised_ms_tax)} &middot; ${usd(k.revised_pre_tax)} &times; 1.0362694</span>`
+      : `<span class="badge notax">MS Contractor's Tax: $0.00 &middot; ${j.project_type === "residential" ? "residential" : "commercial &le; $10k"}</span>`;
+  }
   $("#jobHead").innerHTML = `<h1>${esc(j.name)}</h1><span class="meta">${esc(j.job_number)} &middot; ${esc(j.client_name)} &middot; ${esc(j.city_state)}</span>
     <span class="badge">${j.project_type}</span><span class="badge">${j.status}</span>${taxBadge}`;
-  const pend = s.pending_approvals;
-  $("#cards").innerHTML = [
-    ["Total Contract Value", usd(s.total_contract_amount), `Pre-tax ${usd(s.pre_tax_contract_amount)} + tax ${usd(s.ms_contractors_tax)}`],
-    ["Actual Cost to Date", usd(s.total_actual), `Materials ${usd(s.actual_materials.total)} &middot; Labor ${usd(s.actual_labor.total)}`],
-    ["Remaining Budget", usd(s.remaining_budget), `${s.percent_used ?? 0}% of ${usd(s.budget)} used`],
-    ["Pending Approvals", String(pend.total), `${pend.receipts} receipts &middot; ${pend.timesheets} timesheets`, pend.total > 0],
-  ].map(([l, v, sub, al]) => `<div class="card${al ? " alert" : ""}"><small>${l}</small><b class="${String(v).startsWith("-") ? "neg" : ""}">${v}</b><div class="sub">${sub}</div></div>`).join("");
+  const pend = s.pending_approvals, subs = s.actual_subs;
+  const cards = [];
+  if (full) {
+    const k = s.contract;
+    cards.push(["Revised Contract", usd(k.revised_total),
+      `Original ${usd(k.original_total)} + ${k.approved_co_count} approved CO${k.approved_co_count === 1 ? "" : "s"} ${usd(k.approved_co_total)}${k.pending_co_count ? ` &middot; ${k.pending_co_count} pending (${usd(k.pending_co_pre_tax)})` : ""}`]);
+  }
+  cards.push(["Actual Cost to Date", usd(s.total_actual), `Mat. ${usd(s.actual_materials.total)} &middot; Labor ${usd(s.actual_labor.total)} &middot; Subs ${usd(subs.total)}`]);
+  cards.push(["Remaining Budget", usd(s.remaining_budget), `${s.percent_used ?? 0}% of ${usd(s.budget)} used${s.budget_change_orders ? ` (incl. CO ${usd(s.budget_change_orders)})` : ""}`]);
+  if (full) cards.push(["Projected Cost", usd(s.projected_cost), `incl. ${usd(s.sub_unbilled)} unbilled sub commitments &middot; GP ${usd(s.projected_gross_profit_at_cost)}`, s.projected_alert === "over_budget"]);
+  else cards.push(["Crew Hours", String(s.actual_labor.hours), "approved + pending"]);
+  cards.push(["Pending Approvals", String(pend.total), `${pend.receipts} receipts &middot; ${pend.timesheets} time &middot; ${pend.draws} draws`, pend.total > 0]);
+  $("#cards").innerHTML = cards.map(([l, v, sub, al]) => `<div class="card${al ? " alert" : ""}"><small>${l}</small><b class="${String(v).startsWith("-") ? "neg" : ""}">${v}</b><div class="sub">${sub}</div></div>`).join("");
   const labels = { ok: "OK", warning: "Warning", over_budget: "Over Budget" };
+  const pendNote = v => v ? `<br><small class="fine">${usd(v)} pend.</small>` : "";
   const rows = c.divisions.map(d => {
     const w = Math.min(100, d.percent_used ?? (d.total_actual > 0 ? 100 : 0));
-    return `<tr><td class="div">${d.csi_code} ${esc(d.csi_title)}<small>${d.actual_labor.hours_approved + d.actual_labor.hours_pending} hrs${d.flagged_amount ? " &middot; flagged " + usd(d.flagged_amount) : ""}</small></td>
-      <td>${usd(d.budget)}</td><td>${usd(d.actual_materials.total)}${d.actual_materials.pending ? `<br><small class="fine">${usd(d.actual_materials.pending)} pend.</small>` : ""}</td>
-      <td>${usd(d.actual_labor.total)}${d.actual_labor.pending ? `<br><small class="fine">${usd(d.actual_labor.pending)} pend.</small>` : ""}</td>
+    return `<tr><td class="div">${d.csi_code} ${esc(d.csi_title)}<small>${d.actual_labor.hours_approved + d.actual_labor.hours_pending} hrs${d.flagged_amount ? " &middot; flagged " + usd(d.flagged_amount) : ""}${d.budget_change_orders ? " &middot; CO budget " + usd(d.budget_change_orders) : ""}</small></td>
+      <td>${usd(d.budget)}</td><td>${usd(d.actual_materials.total)}${pendNote(d.actual_materials.pending)}</td>
+      <td>${usd(d.actual_labor.total)}${pendNote(d.actual_labor.pending)}</td>
+      <td>${d.actual_subs.total || d.sub_committed ? usd(d.actual_subs.total) : "-"}${pendNote(d.actual_subs.pending)}${d.sub_committed ? `<br><small class="fine">of ${usd(d.sub_committed)} PO</small>` : ""}</td>
       <td><b>${usd(d.total_actual)}</b></td><td class="${d.variance < 0 ? "neg" : ""}">${usd(d.variance)}</td>
-      <td><span class="bar"><i class="${d.alert}" style="width:${w}%"></i></span> ${d.percent_used == null ? "-" : d.percent_used + "%"}</td>
+      <td><span class="bar"><i class="${d.alert}" style="width:${w}%"></i></span> ${d.percent_used == null ? "-" : d.percent_used + "%"}${d.projected_alert !== d.alert && d.sub_unbilled ? `<br><small class="fine">proj. ${d.projected_percent}%</small>` : ""}</td>
       <td><span class="tag ${d.alert}">${labels[d.alert]}</span></td></tr>`;
   }).join("");
-  $("#costTable").innerHTML = `<thead><tr><th>CSI Division</th><th>Budget</th><th>Materials</th><th>Labor</th><th>Actual</th><th>Variance</th><th>Used</th><th>Status</th></tr></thead>
-    <tbody>${rows || "<tr><td colspan=8 class='empty'>No budget yet - import an estimate under Exports &amp; Tools.</td></tr>"}
-    <tr class="total"><td>Job Total</td><td>${usd(s.budget)}</td><td>${usd(s.actual_materials.total)}</td><td>${usd(s.actual_labor.total)}</td><td>${usd(s.total_actual)}</td>
+  $("#costTable").innerHTML = `<thead><tr><th>CSI Division</th><th>Budget</th><th>Materials</th><th>Labor</th><th>Subs</th><th>Actual</th><th>Variance</th><th>Used</th><th>Status</th></tr></thead>
+    <tbody>${rows || "<tr><td colspan=9 class='empty'>No budget yet - import an estimate under Exports &amp; Tools.</td></tr>"}
+    <tr class="total"><td>Job Total</td><td>${usd(s.budget)}</td><td>${usd(s.actual_materials.total)}</td><td>${usd(s.actual_labor.total)}</td><td>${usd(subs.total)}</td><td>${usd(s.total_actual)}</td>
     <td class="${s.variance < 0 ? "neg" : ""}">${usd(s.variance)}</td><td>${s.percent_used == null ? "-" : s.percent_used + "%"}</td><td><span class="tag ${s.alert}">${labels[s.alert]}</span></td></tr></tbody>`;
+  $("#costNote").innerHTML = full ? "Actual = approved + pending (field-submitted). Subs = sub draws (gross, before retainage). Flagged items are excluded until resolved. Budget includes approved change-order adjustments."
+    : "Actual = approved + pending. Contract values, change orders and margins are hidden for your role.";
 }
 
 /* ---------- queues ---------- */
+function tsItem(t, actions) {
+  const rate = t.hourly_rate_snapshot != null ? ` @ ${usd(t.hourly_rate_snapshot)}` : "";
+  return `<div class="item"><div><div class="t">${esc(t.employee_name)} &middot; ${t.work_date} ${actions ? "" : `<span class="tag ${t.status}">${t.status}</span>`}</div>
+      <div class="m">${esc(t.job_number)} &middot; ${t.csi_code} ${esc(t.csi_title)} &middot; ${t.regular_hours} reg + ${t.overtime_hours} OT${rate}${t.notes ? " &middot; " + esc(t.notes) : ""}</div></div>
+      <div class="amt">${t.labor_cost != null ? usd(t.labor_cost) : (t.regular_hours + t.overtime_hours) + " hrs"}</div>
+      ${actions ? `<div class="acts"><button class="ok" data-act="ts" data-id="${t.id}" data-st="approved">Approve</button><button class="flag" data-act="ts" data-id="${t.id}" data-st="flagged">Flag</button></div>` : ""}</div>`;
+}
 async function renderQueues() {
   const rcQ = $("#rcAllJobs").checked || !S.jobId ? "" : `&job_id=${S.jobId}`;
   const tsQ = $("#tsAllJobs").checked || !S.jobId ? "" : `&job_id=${S.jobId}`;
-  const [rp, tp, recent, allP] = await Promise.all([
-    api(`/v1/receipts?status=pending${rcQ}`), api(`/v1/timesheets?status=pending${tsQ}`),
-    api(`/v1/receipts?limit=15${rcQ}`), api("/v1/approvals/pending")]);
-  $("#rcBadge").textContent = allP.counts.receipts || ""; $("#tsBadge").textContent = allP.counts.timesheets || "";
+  const canR = can("receipts.approve"), canT = can("timesheets.approve");
+  const mineR = !can("receipts.view_all"), mineT = !can("timesheets.view_all");
+  const none = Promise.resolve([]);
+  const [rp, tp, recent, allP, recentTs] = await Promise.all([
+    canR ? api(`/v1/receipts?status=pending${rcQ}`) : none, canT ? api(`/v1/timesheets?status=pending${tsQ}`) : none,
+    api(`/v1/receipts?limit=15${mineR ? "" : rcQ}`), can("approvals.view") ? api("/v1/approvals/pending") : Promise.resolve(null),
+    api(`/v1/timesheets?limit=15${mineT ? "" : tsQ}`)]);
+  $("#rcBadge").textContent = allP ? allP.counts.receipts || "" : ""; $("#tsBadge").textContent = allP ? allP.counts.timesheets || "" : "";
+  $("#rcQueuePanel").hidden = !canR; $("#tsQueuePanel").hidden = !canT;
+  $("#rcRecentTitle").textContent = mineR ? "My Receipts" : "Recent Receipts";
+  $("#tsRecentTitle").textContent = mineT ? "My Hours" : "Recent Hours";
   $("#rcQueue").innerHTML = rp.length ? rp.map(r => receiptItem(r, true)).join("") : "<div class='empty'>Nothing waiting. &#10003;</div>";
   $("#rcRecent").innerHTML = recent.length ? recent.map(r => receiptItem(r, false)).join("") : "<div class='empty'>No receipts yet.</div>";
-  $("#tsQueue").innerHTML = tp.length ? tp.map(t => `<div class="item"><div><div class="t">${esc(t.employee_name)} &middot; ${t.work_date}</div>
-      <div class="m">${esc(t.job_number)} &middot; ${t.csi_code} ${esc(t.csi_title)} &middot; ${t.regular_hours} reg + ${t.overtime_hours} OT @ ${usd(t.hourly_rate_snapshot)}${t.notes ? " &middot; " + esc(t.notes) : ""}</div></div>
-      <div class="amt">${usd(t.labor_cost)}</div>
-      <div class="acts"><button class="ok" data-act="ts" data-id="${t.id}" data-st="approved">Approve</button><button class="flag" data-act="ts" data-id="${t.id}" data-st="flagged">Flag</button></div></div>`).join("")
-    : "<div class='empty'>Nothing waiting. &#10003;</div>";
+  $("#tsQueue").innerHTML = tp.length ? tp.map(t => tsItem(t, true)).join("") : "<div class='empty'>Nothing waiting. &#10003;</div>";
+  $("#tsRecent").innerHTML = recentTs.length ? recentTs.map(t => tsItem(t, false)).join("") : "<div class='empty'>No hours logged yet.</div>";
 }
 function receiptItem(r, actions) {
   return `<div class="item"><div><div class="t">${esc(r.vendor)} ${actions ? "" : `<span class="tag ${r.status}">${r.status}</span>`}</div>
@@ -161,7 +260,9 @@ async function scanReceipt(file) {
     st.className = "scan done " + r.confidence;
     st.innerHTML = `<b>&#10024; Auto-filled from photo &mdash; verify before submitting</b><br><small>Confidence: ${r.confidence} &middot; CSI ${r.suggested_csi_code} ${esc(r.suggested_csi_name)} (${r.csi_confidence}) &middot; ${esc(r.engine)}</small>${warn}`;
   } catch (e) {
-    st.className = "scan err"; st.innerHTML = `Couldn't read this photo (${esc(e.message)}). Enter the fields by hand.`;
+    st.className = "scan err";
+    st.innerHTML = e.offline ? "Offline &mdash; the photo will be attached and sent when you have signal. Enter the fields by hand."
+      : `Couldn't read this photo (${esc(e.message)}). Enter the fields by hand.`;
   }
 }
 $("#rcFile").addEventListener("change", e => {
@@ -179,19 +280,26 @@ $("#receiptForm").addEventListener("submit", async e => {
   if (!fd.get("file") || !fd.get("file").size) fd.delete("file");
   fd.set("amount", String(fd.get("amount")).replace(/[$,]/g, ""));
   const btn = $("button[type=submit]", e.target); btn.disabled = true;
-  try {
-    const r = await api("/v1/receipts", { method: "POST", body: fd });
-    toast(`Receipt #${r.id} submitted - ${usd(r.amount)}`);
+  const reset = () => {
     ["vendor", "amount", "description"].forEach(n => (e.target.elements[n].value = ""));
     e.target.elements.file.value = ""; $("#rcPreview").className = ""; clearAutofill(); $("#rcFileLabel").innerHTML = "&#128247; Snap or upload receipt photo";
+  };
+  try {
+    if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
+    const r = await api("/v1/receipts", { method: "POST", body: fd });
+    toast(`Receipt #${r.id} submitted - ${usd(r.amount)}`); reset();
     await Promise.all([renderQueues(), renderCosting()]);
-  } catch (err) { fail(err); } finally { btn.disabled = false; }
+  } catch (err) {
+    if (err.offline) { await queueAdd(receiptToQueue(fd)); reset(); toast("Offline - receipt saved on this device. It will sync automatically."); }
+    else fail(err);
+  } finally { btn.disabled = false; }
 });
 
 /* ---------- timesheet form ---------- */
 function calcTs() {
   const f = $("#tsForm"), emp = S.emps.find(x => String(x.id) === f.elements.employee_id.value);
-  if (!emp) { $("#tsCalc").innerHTML = "Add crew members via the API (POST /v1/employees)."; return; }
+  if (!emp) { $("#tsCalc").innerHTML = can("employees.manage") ? "Add crew members under Setup." : "Your login isn't linked to a crew member - ask the office."; return; }
+  if (emp.burdened_hourly_rate == null) { $("#tsCalc").innerHTML = "<small class='fine'>Labor cost is figured by the office from the crew rate on file.</small>"; return; }
   const reg = parseFloat(f.elements.regular_hours.value) || 0, ot = parseFloat(f.elements.overtime_hours.value) || 0;
   const cost = Math.round((reg * emp.burdened_hourly_rate + ot * emp.burdened_hourly_rate * emp.overtime_multiplier) * 100) / 100;
   $("#tsCalc").innerHTML = `Burdened labor cost: <b>${usd(cost)}</b><br><small class="fine">${reg} reg &times; ${usd(emp.burdened_hourly_rate)} + ${ot} OT &times; ${usd(emp.burdened_hourly_rate)} &times; ${emp.overtime_multiplier}</small>`;
@@ -203,10 +311,14 @@ $("#tsForm").addEventListener("submit", async e => {
   const body = { job_id: +el.job_id.value, csi_code: el.csi_code.value, employee_id: +el.employee_id.value, work_date: el.work_date.value,
     regular_hours: el.regular_hours.value || "0", overtime_hours: el.overtime_hours.value || "0", notes: el.notes.value };
   try {
+    if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
     const t = await api("/v1/timesheets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    toast(`Logged ${t.regular_hours + t.overtime_hours} hrs for ${t.employee_name} - ${usd(t.labor_cost)}`); el.notes.value = "";
+    toast(`Logged ${t.regular_hours + t.overtime_hours} hrs for ${t.employee_name}${t.labor_cost != null ? " - " + usd(t.labor_cost) : ""}`); el.notes.value = "";
     await Promise.all([renderQueues(), renderCosting()]);
-  } catch (err) { fail(err); }
+  } catch (err) {
+    if (err.offline) { await queueAdd({ kind: "timesheet", body }); el.notes.value = ""; toast("Offline - hours saved on this device. They will sync automatically."); }
+    else fail(err);
+  }
 });
 
 /* ---------- exports ---------- */
@@ -223,7 +335,8 @@ $$("[data-export]").forEach(b => b.addEventListener("click", async () => {
   const map = { "jt-csv": [`/v1/exports/jobtread/${S.jobId}?format=csv${p}`, "jobtread.csv"],
     "jt-json": [`/v1/exports/jobtread/${S.jobId}?format=json${p}`, "jobtread.json"],
     "qb-exp": [`/v1/exports/quickbooks/${S.jobId}?kind=expenses${p}`, "quickbooks-expenses.csv"],
-    "qb-time": [`/v1/exports/quickbooks/${S.jobId}?kind=timesheets${p}`, "quickbooks-timesheets.csv"] };
+    "qb-time": [`/v1/exports/quickbooks/${S.jobId}?kind=timesheets${p}`, "quickbooks-timesheets.csv"],
+    "qb-subs": [`/v1/exports/quickbooks/${S.jobId}?kind=sub_draws${p}`, "quickbooks-sub-draws.csv"] };
   try { await download(...map[b.dataset.export]); toast("Downloaded"); } catch (e) { fail(e); }
 }));
 
@@ -262,7 +375,9 @@ $("#taxForm").addEventListener("submit", async e => {
 
 /* ---------- nav & settings ---------- */
 function showTab(name) {
-  const b = $$("#tabs button").find(x => x.dataset.tab === name) || $$("#tabs button")[0];
+  const vis = $$("#tabs button").filter(x => !x.hidden);
+  const b = vis.find(x => x.dataset.tab === name) || vis[0];
+  if (!b) return;
   $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
   $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
 }
@@ -275,7 +390,8 @@ $("#jobSelect").addEventListener("change", e => {
   S.jobId = e.target.value; localStorage.setItem("co.job", S.jobId);
   $$(".jobPick").forEach(s => (s.value = S.jobId));
   renderCosting().catch(fail); renderQueues().catch(fail);
-  if (typeof renderSetup === "function") renderSetup().catch(fail);
+  if (typeof renderCos === "function") renderCos().catch(fail);
+  if (typeof renderSetup === "function" && can("jobs.manage", "employees.manage", "users.manage")) renderSetup().catch(fail);
 });
 $("#companySelect").addEventListener("change", e => { S.companyId = e.target.value; localStorage.setItem("co.company", S.companyId); S.jobId = ""; refreshAll(); });
 $("#refreshBtn").addEventListener("click", refreshAll);

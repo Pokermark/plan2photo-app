@@ -60,7 +60,27 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
     if create_tables:
         from . import models  # noqa: F401  (register tables)
         Base.metadata.create_all(_engine)
+        add_missing_columns(_engine)
     return _engine
+
+
+def add_missing_columns(engine: Engine) -> list[str]:
+    """Tiny forward-only migration: add NEW nullable columns to existing tables (keeps real data when
+    upgrading from an older version). Anything more complex should move to Alembic."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    added = []
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        have = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name not in have and col.nullable:
+                ddl = f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"
+                with engine.begin() as conn:
+                    conn.execute(text(ddl))
+                added.append(f"{table.name}.{col.name}")
+    return added
 
 
 def get_engine() -> Engine:

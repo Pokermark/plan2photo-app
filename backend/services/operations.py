@@ -263,8 +263,39 @@ def _apply_tax(job: m.Job) -> None:
     job.total_contract_amount = r.total_with_tax
 
 
+def contract_summary(session: Optional[Session], job: m.Job) -> dict:
+    """Original contract + approved change orders = revised contract (MS tax recomputed on the revised total)."""
+    approved = pending = Decimal("0")
+    n_app = n_pend = 0
+    if session is not None and job.id is not None:
+        rows = session.execute(select(m.ChangeOrder.status, func.coalesce(func.sum(m.ChangeOrder.pre_tax_amount), 0),
+                                      func.count()).where(m.ChangeOrder.company_id == job.company_id,
+                                                          m.ChangeOrder.job_id == job.id)
+                               .group_by(m.ChangeOrder.status)).all()
+        for st, amt, n in rows:
+            if st == "approved":
+                approved, n_app = Decimal(str(amt)), n
+            elif st in ("draft", "submitted"):
+                pending += Decimal(str(amt))
+                n_pend += n
+    orig = calculate_ms_contractors_tax(job.pre_tax_contract_amount or 0, job.project_type)
+    rev = calculate_ms_contractors_tax(max(Decimal(orig.pre_tax_amount) + approved, Decimal("0")), job.project_type)
+    return {
+        "original_pre_tax": num(orig.pre_tax_amount), "original_ms_tax": num(orig.ms_contractors_tax),
+        "original_total": num(orig.total_with_tax),
+        "approved_co_count": n_app, "approved_co_pre_tax": num(money(approved)),
+        "approved_co_ms_tax": num(money(rev.ms_contractors_tax - orig.ms_contractors_tax)),
+        "approved_co_total": num(money(rev.total_with_tax - orig.total_with_tax)),
+        "revised_pre_tax": num(rev.pre_tax_amount), "revised_ms_tax": num(rev.ms_contractors_tax),
+        "revised_total": num(rev.total_with_tax), "revised_ms_tax_applies": rev.taxable,
+        "pending_co_count": n_pend, "pending_co_pre_tax": num(money(pending)),
+    }
+
+
 def serialize_job(job: m.Job) -> dict:
+    from sqlalchemy.orm import object_session
     r = calculate_ms_contractors_tax(job.pre_tax_contract_amount or 0, job.project_type)
+    cs = contract_summary(object_session(job), job)
     return {
         "id": job.id, "company_id": job.company_id, "job_number": job.job_number, "name": job.name,
         "client_name": job.client_name, "city_state": job.city_state, "project_type": job.project_type,
@@ -273,6 +304,10 @@ def serialize_job(job: m.Job) -> dict:
         "ms_contractors_tax": num(job.ms_contractors_tax),
         "total_contract_amount": num(job.total_contract_amount),
         "ms_tax_applies": r.taxable, "ms_tax_note": r.reason,
+        "approved_co_count": cs["approved_co_count"], "approved_co_pre_tax": cs["approved_co_pre_tax"],
+        "revised_pre_tax_contract": cs["revised_pre_tax"], "revised_ms_contractors_tax": cs["revised_ms_tax"],
+        "revised_total_contract": cs["revised_total"], "pending_co_count": cs["pending_co_count"],
+        "pending_co_pre_tax": cs["pending_co_pre_tax"],
         "created_at": _iso(job.created_at), "updated_at": _iso(job.updated_at),
     }
 
@@ -461,6 +496,7 @@ def serialize_receipt(r: m.Receipt) -> dict:
         "id": r.id, "company_id": r.company_id, "job_id": r.job_id,
         "job_name": r.job.name if r.job else None, "job_number": r.job.job_number if r.job else None,
         "csi_code": r.csi_code, "csi_title": CSI_TITLES.get(r.csi_code, ""), "submitted_by": r.submitted_by,
+        "submitted_by_user_id": r.submitted_by_user_id,
         "vendor": r.vendor, "receipt_date": r.receipt_date.isoformat(), "amount": num(r.amount),
         "payment_method": r.payment_method, "description": r.description, "has_file": bool(r.file_path),
         "file_url": f"/v1/receipts/{r.id}/file" if r.file_path else None, "status": r.status,
@@ -509,7 +545,7 @@ def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: 
                    receipt_date: Any, submitted_by: str, payment_method: str = "company_card",
                    description: str = "", file_bytes: Optional[bytes] = None, file_name: Optional[str] = None,
                    content_type: Optional[str] = None, actor: Optional[str] = None, channel: str = "api",
-                   status: str = "pending") -> m.Receipt:
+                   status: str = "pending", submitted_by_user_id: Optional[int] = None) -> m.Receipt:
     job = get_job(session, company_id, job_id)
     code = require_cost_code(session, company_id, csi_code)
     if not (vendor or "").strip():
@@ -525,7 +561,8 @@ def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: 
     rel = _save_upload(company_id, file_bytes, file_name, content_type) if file_bytes else None
     r = m.Receipt(company_id=company_id, job_id=job.id, csi_code=code, submitted_by=(submitted_by or "").strip()[:120],
                   vendor=vendor.strip()[:200], receipt_date=to_date(receipt_date, "receipt_date"), amount=amt,
-                  payment_method=pm, description=description or "", file_path=rel, status=status)
+                  payment_method=pm, description=description or "", file_path=rel, status=status,
+                  submitted_by_user_id=submitted_by_user_id)
     session.add(r)
     session.flush()
     audit(session, company_id, "receipt.create", "receipt", r.id, actor or submitted_by, channel,
@@ -557,8 +594,10 @@ def set_receipt_status(session: Session, company_id: int, receipt_id: int, statu
 
 
 def list_receipts(session: Session, company_id: int, job_id: Optional[int] = None, status: Optional[str] = None,
-                  limit: int = 200) -> list[dict]:
+                  limit: int = 200, submitted_by_user_id: Optional[int] = None) -> list[dict]:
     q = select(m.Receipt).where(m.Receipt.company_id == company_id)
+    if submitted_by_user_id is not None:
+        q = q.where(m.Receipt.submitted_by_user_id == submitted_by_user_id)
     if job_id is not None:
         q = q.where(m.Receipt.job_id == job_id)
     if status:
@@ -596,7 +635,8 @@ def get_timesheet(session: Session, company_id: int, entry_id: int) -> m.Timeshe
 
 def create_timesheet(session: Session, company_id: int, *, job_id: int, csi_code: Any, employee_id: int,
                      work_date: Any, regular_hours: Any = 0, overtime_hours: Any = 0, notes: str = "",
-                     actor: Optional[str] = None, channel: str = "api", status: str = "pending") -> m.TimesheetEntry:
+                     actor: Optional[str] = None, channel: str = "api", status: str = "pending",
+                     created_by_user_id: Optional[int] = None) -> m.TimesheetEntry:
     job = get_job(session, company_id, job_id)
     code = require_cost_code(session, company_id, csi_code)
     emp = get_employee(session, company_id, employee_id)
@@ -617,7 +657,8 @@ def create_timesheet(session: Session, company_id: int, *, job_id: int, csi_code
     t = m.TimesheetEntry(company_id=company_id, job_id=job.id, csi_code=code, employee_id=emp.id,
                          work_date=to_date(work_date, "work_date"), regular_hours=reg, overtime_hours=ot,
                          hourly_rate_snapshot=rate, overtime_multiplier_snapshot=mult,
-                         labor_cost=labor_cost(reg, ot, rate, mult), notes=notes or "", status=status)
+                         labor_cost=labor_cost(reg, ot, rate, mult), notes=notes or "", status=status,
+                         created_by_user_id=created_by_user_id)
     session.add(t)
     session.flush()
     audit(session, company_id, "timesheet.create", "timesheet_entry", t.id, actor or emp.name, channel,

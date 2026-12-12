@@ -1,8 +1,8 @@
-# Contractor Ops — Phase 1 (v1)
+# Contractor Ops — Phases 1–3
 
 In-house contractor management software, built for our own company first and designed for multiple companies from day one.
 
-**Modules:** Live Job Costing · Field Receipt Capture with **automatic photo OCR** · Crew Timesheets · **Setup screens for jobs, budgets, and crew** · Estimate Import · JobTread / QuickBooks exports, all by **CSI MasterFormat division** (01–33). Same API for the web screens, REST clients, and AI assistants (Grok and Claude via MCP).
+**Modules:** Live Job Costing · Field Receipt Capture with **automatic photo OCR** · Crew Timesheets · **Setup screens for jobs, budgets, and crew** · **Logins with roles** · **Change Orders & Subcontracts** · **Installable PWA with offline sync** · Estimate Import · JobTread / QuickBooks exports, all by **CSI MasterFormat division** (01–33). Same API for the web screens, REST clients, and AI assistants (Grok and Claude via MCP).
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
@@ -17,15 +17,16 @@ In-house contractor management software, built for our own company first and des
 ## Layout
 ```
 backend/
-  database.py  models.py  schemas.py  seed.py
-  services/  tax.py  csi.py  costing.py  ocr.py  operations.py   <- shared service layer (API + MCP)
+  database.py  models.py  schemas.py  seed.py  auth.py   <- auth.py: logins, sessions, role permissions
+  services/  tax.py  csi.py  costing.py  ocr.py  operations.py  contracts.py   <- shared service layer (API + MCP)
   integrations/  jobtread.py  quickbooks.py  estimate_import.py
   api/main.py                                            <- FastAPI app (REST + serves frontend/)
-frontend/  index.html  styles.css  app.js  setup.js               <- mobile-first vanilla UI, no build step
+frontend/  index.html  styles.css  app.js  setup.js  cos_subs.js  offline.js   <- mobile-first vanilla UI, no build step
+           manifest.webmanifest  sw.js  icons/                  <- PWA (installable, offline shell + queue)
 mcp_server/server.py                                     <- MCP server (stdio + Streamable HTTP)
 tests/                                                   <- pytest suite
 examples/  estimate-sample.json  estimate-sample.csv  mcp-client-config.json
-docs/screenshots/   (dashboard, receipts, receipts-ocr-mobile, timesheets, tools, setup-desktop)
+docs/screenshots/   (login-desktop, field-role-mobile, field-offline-sync-mobile, cos-subs-desktop, dashboard-desktop, receipts, receipts-ocr-mobile, timesheets, tools, setup-desktop)
 ```
 
 ## Run it locally
@@ -37,17 +38,19 @@ uv venv .venv && uv pip install --python .venv/bin/python -r requirements-dev.tx
 .venv/bin/uvicorn backend.api.main:app --host 0.0.0.0 --port 8000
 # Web UI:   http://localhost:8000/        API docs: http://localhost:8000/docs
 ```
+Sign in with a demo login (below), for example `owner@demo.local» / `Demo-Owner-2026».
 Start fresh with real jobs (this wipes the SAMPLE data):
 ```bash
-.venv/bin/python -m backend.seed --reset-empty --company-name "Your Company LLC"
+.venv/bin/python -m backend.seed --reset-empty --company-name "Your Company LLC" --owner-email you@yourco.com
 ```
+This prints a generated owner password. Sign in with it, then add your crew and logins under Setup.
 The seeder refuses to wipe a database that has non-sample jobs unless you pass `--force`.
 
 Configuration lives in `.env.example`: database URL (SQLite by default, Postgres-ready), data/receipt-photo folder, optional API key, and default company.
 
 **Docker:** `docker compose up --build` starts the API/UI on :8000 and the MCP HTTP server on :8766, with a shared `ops-data` volume. *(Not tested yet: this box has no Docker.)*
 
-## REST API (all under `/v1`, optional `X-API-Key`)
+## REST API (all under `/v1`; sign-in session or `X-API-Key`)
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | health check (open) |
@@ -92,13 +95,88 @@ For a stdio client config, see `examples/mcp-client-config.json`. It must point 
 - **Crew & Burdened Rates:** add crew members (role, burdened rate, and OT multiplier, default 1.5). You can edit name, role, rate, and multiplier, and switch someone between active and inactive. **Rate changes affect new timesheets only.** Each entry keeps the rate and multiplier from when it was logged (tested). Inactive crew are hidden from timesheet entry and can't log new hours.
 - Everything goes through the same REST endpoints, scoped to the company and recorded in the audit log with before/after values.
 
+## Logins & roles (Phase 3)
+Everyone signs in with an email and password. Passwords are stored as salted **scrypt** hashes. The session is a random token in an **HTTP-only, SameSite=Lax cookie** (`co_session`), or `Authorization: Bearer <token>` for scripts. Only a SHA-256 of the token is stored, and sign-out revokes it on the server. Five failed sign-ins in 10 minutes lock that email for 10 minutes (HTTP 429).
+
+- `CONTRACTOR_OPS_AUTH_REQUIRED=true` is the default. Set it to `false` only on a dev laptop: requests then act as the owner with no login (ignored when an API key is set).
+- **Automation / MCP:** `CONTRACTOR_OPS_API_KEY` still works (`X-API-Key` or Bearer). It acts as **owner** and picks the company with `X-Company-Id`. The MCP server talks to the database directly as a **trusted back-office service** with owner-level access, so only connect it for the owner or office.
+- Endpoints: `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/auth/me` (role and permission list), `GET /v1/auth/config` (public: shows demo logins), and `GET/POST /v1/auth/users` plus `PATCH /v1/auth/users/{id}` (owner/PM). There is also a **User Logins & Roles** panel on the Setup tab.
+- A login belongs to one company. Sending another company's `X-Company-Id` returns 403. A signed-in person's name is always used on approvals, so it can't be spoofed with `X-Actor`.
+- **First real login:** `python -m backend.seed --reset-empty --company-name "Your Co LLC" --owner-email you@yourco.com` prints a generated password. You can also run `python -m backend.auth create-user --email you@yourco.com --role owner`.
+
+**Demo logins (SAMPLE data only, shown on the sign-in screen until the password is changed; turn off with `CONTRACTOR_OPS_SHOW_DEMO_LOGINS=false`):**
+
+| Role | Email | Password | Linked crew member |
+|---|---|---|---|
+| Owner | owner@demo.local | Demo-Owner-2026 | Dana Whitfield |
+| Project Manager | pm@demo.local | Demo-PM-2026 | Mike Broussard |
+| Bookkeeper | bookkeeper@demo.local | Demo-Books-2026 | Karen Pierce |
+| Superintendent | super@demo.local | Demo-Super-2026 | Ray Thibodeaux |
+| Field | field@demo.local | Demo-Field-2026 | Luis Ortega |
+
+**Role matrix** (enforced by the API; the web app hides what a role can't use):
+
+| Can… | Owner | PM | Bookkeeper | Super | Field |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Job costing with contract, revised contract, change orders, projected GP | ✓ | ✓ | ✓ (read) | – | – |
+| Budgets, actuals and hours by division (no contract $ or margins) | ✓ | ✓ | ✓ | ✓ | – |
+| Create/edit jobs, budget lines, import estimates | ✓ | ✓ | – | – | – |
+| See employees and burdened pay rates (`/v1/employees`) | ✓ | ✓ | ✓ | – (names only via `/v1/crew`) | – |
+| Manage crew and rates; manage user logins | ✓ | ✓ (not owner logins) | – | – | – |
+| Submit receipts | ✓ | ✓ | ✓ | ✓ | own only |
+| See receipts | all | all | all | all | own only |
+| Approve or flag receipts | ✓ | ✓ | ✓ | – | – |
+| Log hours | anyone | anyone | – | anyone | self only |
+| See $ labor cost and rate snapshots on time entries | ✓ | ✓ | ✓ | – | – |
+| Approve timesheets | ✓ | ✓ | – | – | – |
+| Change orders: view | ✓ | ✓ | ✓ | – | – |
+| Change orders: create, submit, approve, reject | ✓ | ✓ | – | – | – |
+| Subcontracts and draws: view | ✓ | ✓ | ✓ | ✓ | – |
+| Create sub POs | ✓ | ✓ | – | – | – |
+| Log sub draws | ✓ | ✓ | ✓ | ✓ | – |
+| Approve, flag, or mark paid sub draws | ✓ | ✓ | ✓ | – | – |
+| JobTread / QuickBooks exports, approval queue | ✓ | ✓ | ✓ | – | – |
+| Audit log | ✓ | ✓ | – | – | – |
+
+Field users get **403** on `/v1/jobs/{id}/costing`, `/v1/employees`, `/v1/exports/*`, `/v1/change-orders`, `/v1/subcontracts` and `/v1/receipts/{id}/status`. They see only the Receipts and Timesheets tabs. The superintendent's division totals still include aggregated labor dollars, but never individual rates.
+
+## Change orders & subcontracts (Phase 3)
+**Change orders** (COs & Subs tab, or `/v1/change-orders`): CO-001, CO-002… are numbered per job. Each CO has a title, description, optional CSI division, a **pre-tax amount** (negative = deductive), and an optional **budget adjustment**.
+- Flow: **draft → submitted → approved / rejected**. A draft can be approved directly. Approved and rejected COs are locked.
+- **Revised contract = original pre-tax + approved COs.** MS contractor's tax is recalculated on the revised total: commercial over $10,000 uses × 1.0362694, and residential is always $0. Each CO's tax is the **difference** that CO makes, and it is frozen at approval, so original tax + every CO's tax delta = revised tax, to the penny. Crossing the $10,000 line makes the whole revised contract taxable (or untaxable).
+  - Example (sample Biloxi job): $486,500 + $18,500 − $4,200 = $500,800, with tax $17,645.06 + $670.99 − $152.33 = **$18,163.72**.
+- While you type, a live preview (`GET /v1/change-orders/preview`) shows the tax impact and the revised contract.
+- On approval, a budget adjustment adds a budget line (`source=change_order`, "CO-001: title") to that division, so the revised budget shows on the dashboard.
+
+**Subcontracts / sub POs:** job, CSI division, sub name, scope, contract amount, and **retainage %**. The default is 10% on commercial jobs and 0% on residential, and you can change it.
+
+**Draws / pay apps** are numbered per subcontract. Retainage held = gross × retainage %, rounded to the cent, and net payable = gross − retainage. A draw that would bill more than the subcontract is refused (issue a sub change order first).
+- Flow: pending → approved → paid, or flagged. Paid draws are locked.
+- **Costing:** `actual_subs` (approved + paid, plus pending), at **gross**, by CSI division. `total_actual` = materials + labor + subs.
+- `sub_committed`, `sub_unbilled` and **`projected_cost`** (actual + unbilled commitments) each get their own projected alert.
+- The dashboard shows **Original + Approved COs = Revised Contract**, plus a Subs column and the PO committed amount.
+- The JobTread export adds an "Actual Subs" column. QuickBooks adds `kind=sub_draws` (vendor bills with retainage).
+- MCP tools: `list_change_orders`, `create_change_order`, `approve_change_order`, `list_subcontracts`, `create_subcontract`, `log_subcontractor_draw`, `approve_subcontractor_draw`.
+
+## Install on a phone & offline use (Phase 3)
+The web app is an installable PWA. It has `/manifest.webmanifest`, `/sw.js` (served with `Service-Worker-Allowed: /`), and icons.
+- **iPhone (Safari):** open the app URL, tap **Share → Add to Home Screen → Add**, then open "ContractorOps" from the home screen.
+- **Android (Chrome):** open the URL, tap **⋮ → Install app** (or **Add to Home screen**).
+- **Offline:** the app shell and read-only lists (jobs, cost codes, crew/employees, your login) are cached. Receipts (with the photo) and hours entered with no signal go into an on-device **IndexedDB `offline_queue`**. The top bar shows **Offline**, and a **"Pending offline sync (N)" banner** has a **Sync Now** button.
+  - When the phone comes back **online**, the queue sends automatically and the screen refreshes. An entry the server rejects (for example, a job that was closed) stays in the banner with the reason and a Discard button.
+- **Service workers and install need HTTPS** (or `localhost`). Put the app behind HTTPS (for example Caddy, Cloudflare Tunnel, or Tailscale HTTPS) before phones use it. The session cookie is marked `Secure` automatically on HTTPS (`CONTRACTOR_OPS_COOKIE_SECURE` overrides this).
+- You need to be signed in before going offline. Entries are sent under the login that's signed in when they sync.
+
 ## Tests
 ```bash
 .venv/bin/python -m pytest
 ```
-Covers: OCR on the sample lumber receipt and a generated electrical receipt, CSI keyword mapping, total/date/vendor parsing, the vision fallback and a mocked vision call, editing and deleting budget lines, job and crew setup, rate-snapshot preservation, MCP `scan_receipt_photo`, multi-company isolation, exact MS tax math, CSI seeding and normalization, receipt upload → approve/flag → live costing, regular + OT burdened labor, estimate import (JSON/CSV/file), JobTread/QuickBooks exports, the web UI, every REST endpoint, API-key auth, and the MCP server (in-process, a real stdio subprocess, and the HTTP app).
+Covers Phase 3: scrypt hashing, login/logout/me, cookie flags, bearer tokens and revocation, lockout, API-key service access, company lock, RBAC 403s and field stripping for field, superintendent and bookkeeper users, user management, the CO lifecycle and penny-exact MS tax (commercial, residential, $10k threshold, deductive), subs/draws/retainage, the costing rollup, exports, PWA endpoints, the new MCP tools, and the column migration. Earlier phases: OCR on the sample lumber receipt and a generated electrical receipt, CSI keyword mapping, total/date/vendor parsing, the vision fallback and a mocked vision call, editing and deleting budget lines, job and crew setup, rate-snapshot preservation, MCP `scan_receipt_photo`, multi-company isolation, exact MS tax math, CSI seeding and normalization, receipt upload → approve/flag → live costing, regular + OT burdened labor, estimate import (JSON/CSV/file), JobTread/QuickBooks exports, the web UI, every REST endpoint, API-key auth, and the MCP server (in-process, a real stdio subprocess, and the HTTP app).
 
 ## Not verified yet
 - **JobTread and QuickBooks column layouts** are clean, generic formats. They have not been checked against JobTread's import templates or API schema, or against your QuickBooks import mapping. Do one test import first. `JobTreadClient` is a stub that builds the payload but makes no network calls (it needs `JOBTREAD_API_KEY`).
 - SAMPLE employees, rates, vendors, and amounts are illustrative, not market pricing.
 - OCR has been tested only on synthetic receipt images. Check it with real phone photos from the field.
+- **Auth hardening still to do before going off-box:** only HTTPS + SameSite=Lax cookies protect against CSRF today (no CSRF token), and the login lockout lives in memory (it resets on restart and isn't shared across workers). There is no password-reset email, so an owner or PM resets passwords in Setup.
+- **Schema changes** use a small built-in "add missing nullable columns" step on startup (no Alembic yet). Back up `data/` before upgrading real data.
+- **Offline sync** was tested in headless Chrome (offline → queued → back online → posted). Test it once on a real iPhone/Android over HTTPS. iOS can clear site storage for PWAs that go unused for weeks.

@@ -2,7 +2,8 @@
 
   python -m backend.seed                 # wipe DB and load SAMPLE data (2 Gulf Coast jobs)
   python -m backend.seed --reset-empty   # wipe DB and start fresh: one empty company + CSI divisions only
-  python -m backend.seed --reset-empty --company-name "Your Company LLC"
+  python -m backend.seed --reset-empty --company-name "Your Company LLC" --owner-email you@company.com
+        (prints a generated owner password if --owner-password is not given)
 
 Everything created by the sample loader is SAMPLE data (company name, job numbers 'SAMPLE-...',
 descriptions). Rates and amounts are illustrative only - not market pricing.
@@ -34,6 +35,16 @@ EMPLOYEES = [  # name, role, burdened rate (illustrative)
     ("Tyler Nguyen", "field", "27.50"),
     ("Karen Pierce", "bookkeeper", "32.00"),
 ]
+
+# Demo logins (SAMPLE data only - shown on the sign-in screen while unchanged; never use for real data).
+DEMO_USERS = [  # email, password, role, linked employee
+    ("owner@demo.local", "Demo-Owner-2026", "owner", "Dana Whitfield"),
+    ("pm@demo.local", "Demo-PM-2026", "pm", "Mike Broussard"),
+    ("bookkeeper@demo.local", "Demo-Books-2026", "bookkeeper", "Karen Pierce"),
+    ("super@demo.local", "Demo-Super-2026", "superintendent", "Ray Thibodeaux"),
+    ("field@demo.local", "Demo-Field-2026", "field", "Luis Ortega"),
+]
+DEMO_PASSWORDS = {u: pw for u, pw, _r, _e in DEMO_USERS}
 
 BILOXI_BUDGET = [
     ("01", "General conditions, supervision, temp facilities", "38000"),
@@ -171,15 +182,67 @@ def load_sample_data(url: Optional[str] = None) -> dict:
         ts(ocean, "06", "Jamal Carter", date(2026, 11, 30), 40, 5, "Floor framing")
         ts(ocean, "06", "Luis Ortega", date(2026, 12, 7), 24, 0, "Wall framing", status="pending")
         ts(ocean, "01", "Ray Thibodeaux", date(2026, 11, 30), 20, 0, "Supervision")
+
+        # ---------------- Phase 3: logins, change orders, subcontracts + draws
+        from . import auth
+        from .services import contracts as k
+        for email, pw, role, ename in DEMO_USERS:
+            auth.create_user(s, cid, username=email, password=pw, role=role, employee_id=emp[ename].id,
+                             is_demo=True, actor=A, channel=C)
+
+        def co(job, title, amt, code, badj, status, desc):
+            c = k.create_change_order(s, cid, job_id=job.id, title=title, pre_tax_amount=amt, csi_code=code,
+                                      budget_adjustment=badj, description=f"{desc} ({SAMPLE_TAG})", actor="Mike Broussard",
+                                      channel=C, status="submitted" if status != "draft" else "draft")
+            if status in ("approved", "rejected"):
+                k.set_change_order_status(s, cid, c.id, status, "Dana Whitfield", channel=C)
+            return c
+
+        co(biloxi, "Owner-requested second storefront entry", "18500.00", "08", "14200.00", "approved",
+           "Add 2nd aluminum storefront entry & hardware per owner RFI-07")
+        co(biloxi, "Delete break-room LVT (owner-furnished)", "-4200.00", "09", "-3100.00", "approved",
+           "Deductive: owner will furnish break-room flooring")
+        co(biloxi, "Add ductless split for IT closet", "9800.00", "23", "7600.00", "submitted",
+           "1.5-ton ductless split + condensate for IT room")
+        co(ocean, "Screened porch addition", "24000.00", "06", "17500.00", "approved",
+           "12x16 screened porch framing, roof tie-in & trim")
+
+        def sub(job, code, name, trade, amt, pct=None):
+            return k.create_subcontract(s, cid, job_id=job.id, csi_code=code, subcontractor_name=name,
+                                        trade_description=trade, contract_amount=amt, retainage_pct=pct, actor=A, channel=C)
+
+        def draw(sc, gross, d, status="pending"):
+            dr = k.create_draw(s, cid, subcontract_id=sc.id, gross_amount=gross, invoice_date=d,
+                               notes=f"Pay app ({SAMPLE_TAG})", actor=A, channel=C)
+            if status in ("approved", "paid"):
+                k.set_draw_status(s, cid, dr.id, "approved", "Karen Pierce", channel=C)
+            if status == "paid":
+                k.set_draw_status(s, cid, dr.id, "paid", "Karen Pierce", channel=C)
+            return dr
+
+        fire = sub(biloxi, "21", "Coastal Fire Protection (sample sub)", "Sprinkler head relocation & hydraulic calcs", "15800.00")
+        draw(fire, "6320.00", date(2026, 11, 25), "approved")
+        draw(fire, "4740.00", date(2026, 12, 9), "pending")
+        mech = sub(biloxi, "23", "Gulf South Mechanical (sample sub)", "RTU replacement, ductwork & controls", "44500.00")
+        draw(mech, "13350.00", date(2026, 11, 30), "paid")
+        sub(biloxi, "26", "Bayou Electric (sample sub)", "Lighting, power & panel replacement", "44800.00")
+        plumb = sub(ocean, "22", "Coastal Plumbing (sample sub)", "Plumbing rough & finish", "19800.00")
+        draw(plumb, "7920.00", date(2026, 12, 4), "approved")
         s.commit()
         return {"company_id": cid, "biloxi_job_id": biloxi.id, "ocean_springs_job_id": ocean.id,
                 "employee_ids": {n: e.id for n, e in emp.items()}}
 
 
-def reset_empty(company_name: str = "My Company", state: str = "MS", url: Optional[str] = None) -> int:
+def reset_empty(company_name: str = "My Company", state: str = "MS", url: Optional[str] = None,
+                owner_email: Optional[str] = None, owner_password: Optional[str] = None) -> int:
+    """Fresh start. With owner_email, also creates the first owner login (returns its password via stdout in main)."""
     reset_database(url)
     with SessionLocal() as s:
         c = ops.create_company(s, company_name, state, actor="seed --reset-empty", channel="seed")
+        if owner_email:
+            from . import auth
+            auth.create_user(s, c.id, username=owner_email, password=owner_password, role="owner",
+                             display_name="Owner", actor="seed --reset-empty", channel="seed")
         s.commit()
         return c.id
 
@@ -191,13 +254,23 @@ def main(argv: Optional[list[str]] = None) -> None:
     ap.add_argument("--state", default="MS")
     ap.add_argument("--database-url", default=None)
     ap.add_argument("--force", action="store_true", help="Allow wiping a database that contains non-sample jobs")
+    ap.add_argument("--owner-email", default=None, help="With --reset-empty: create the first owner login")
+    ap.add_argument("--owner-password", default=None, help="Min 10 chars; generated and printed if omitted")
     a = ap.parse_args(argv)
     if a.database_url:
         init_engine(a.database_url)
     _safe_to_wipe(a.force)
     if a.reset_empty:
-        cid = reset_empty(a.company_name, a.state)
+        pw = a.owner_password
+        if a.owner_email and not pw:
+            import secrets
+            pw = secrets.token_urlsafe(12)
+        cid = reset_empty(a.company_name, a.state, owner_email=a.owner_email, owner_password=pw)
         print(f"Fresh start: company #{cid} '{a.company_name}' with CSI MasterFormat divisions 01-33. No jobs yet.")
+        if a.owner_email:
+            print(f"Owner login: {a.owner_email}" + ("" if a.owner_password else f"  password: {pw}  (change it after first sign-in)"))
+        else:
+            print("No logins yet: create one with  python -m backend.auth create-user --email you@company.com --role owner")
     else:
         ids = load_sample_data()
         print(f"Loaded SAMPLE data: company #{ids['company_id']}, jobs #{ids['biloxi_job_id']} (Biloxi, commercial) "

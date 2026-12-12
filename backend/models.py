@@ -113,6 +113,7 @@ class Receipt(Base):
     payment_method: Mapped[str] = mapped_column(String(30), default="company_card")
     description: Mapped[str] = mapped_column(Text, default="")
     file_path: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
+    submitted_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
     approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
@@ -142,6 +143,7 @@ class TimesheetEntry(Base):
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
     employee: Mapped[Employee] = relationship()
@@ -159,3 +161,111 @@ class AuditLog(Base):
     entity_id: Mapped[Optional[int]] = mapped_column(nullable=True)
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ============================================================================= Phase 3
+USER_ROLES = EMPLOYEE_ROLES
+CO_STATUSES = ("draft", "submitted", "approved", "rejected")
+SUB_STATUSES = ("active", "completed", "closed")
+DRAW_STATUSES = ("pending", "approved", "paid", "flagged")
+
+
+class UserAccount(Base):
+    """A login. Scoped to one company; optionally linked to an Employee (required for field users)."""
+    __tablename__ = "user_accounts"
+    __table_args__ = (_check_in("user_accounts", "role", USER_ROLES),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    username: Mapped[str] = mapped_column(String(200), unique=True, index=True)   # lower-case email
+    display_name: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str] = mapped_column(String(300))
+    role: Mapped[str] = mapped_column(String(20))
+    employee_id: Mapped[Optional[int]] = mapped_column(ForeignKey("employees.id"), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    employee: Mapped[Optional[Employee]] = relationship()
+
+
+class UserSession(Base):
+    """Server-side session: only a SHA-256 of the token is stored, so a DB leak does not leak live sessions."""
+    __tablename__ = "user_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[UserAccount] = relationship()
+
+
+class ChangeOrder(Base):
+    __tablename__ = "change_orders"
+    __table_args__ = (UniqueConstraint("company_id", "job_id", "co_number", name="uq_change_orders_job_number"),
+                      _check_in("change_orders", "status", CO_STATUSES))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    co_number: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    csi_code: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    pre_tax_amount: Mapped[Decimal] = mapped_column(MONEY)                   # negative = deductive CO
+    budget_adjustment: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))   # cost-budget impact
+    ms_contractors_tax: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # tax delta (frozen at approval)
+    total_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    budget_line_id: Mapped[Optional[int]] = mapped_column(nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class Subcontract(Base):
+    __tablename__ = "subcontracts"
+    __table_args__ = (_check_in("subcontracts", "status", SUB_STATUSES),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    csi_code: Mapped[str] = mapped_column(String(2), index=True)
+    subcontractor_name: Mapped[str] = mapped_column(String(200))
+    trade_description: Mapped[str] = mapped_column(String(300), default="")
+    contract_amount: Mapped[Decimal] = mapped_column(MONEY)
+    retainage_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(10), default="active")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class SubcontractorDraw(Base):
+    __tablename__ = "subcontractor_draws"
+    __table_args__ = (UniqueConstraint("subcontract_id", "draw_number", name="uq_draws_sub_number"),
+                      _check_in("subcontractor_draws", "status", DRAW_STATUSES))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    subcontract_id: Mapped[int] = mapped_column(ForeignKey("subcontracts.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    csi_code: Mapped[str] = mapped_column(String(2), index=True)
+    draw_number: Mapped[int] = mapped_column()
+    invoice_date: Mapped[date] = mapped_column(Date)
+    gross_amount: Mapped[Decimal] = mapped_column(MONEY)
+    retainage_held: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    net_payable: Mapped[Decimal] = mapped_column(MONEY)
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    subcontract: Mapped[Subcontract] = relationship()
+

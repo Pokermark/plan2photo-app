@@ -41,8 +41,8 @@ async function renderSetup() {
     SETUP.lines = await api(`/v1/jobs/${job.id}/budget-lines`);
     renderLines(job);
   }
-  SETUP.crew = await api("/v1/employees");
-  renderCrew();
+  if (can("employees.rates")) { SETUP.crew = await api("/v1/employees"); renderCrew(); }
+  if (can("users.manage")) await renderUsers();
   taxPreview($("#newJobForm"), "#newTax");
 }
 
@@ -138,3 +138,51 @@ $("#newCrewForm").addEventListener("submit", async e => {
   try { const emp = await api("/v1/employees", { method: "POST", headers: JSONH, body: JSON.stringify(body) });
     toast(`Added ${emp.name}`); e.target.reset(); el.overtime_multiplier.value = "1.5"; await renderSetup(); await loadRefs(); } catch (err) { fail(err); }
 });
+
+
+/* ---------- user logins (owner / pm) ---------- */
+const ROLE_HELP = { owner: "everything", pm: "everything except company admin", bookkeeper: "costing, approvals, exports (no job edits / logins)",
+  superintendent: "receipts, crew hours, budgets & sub draws (no contract $ / pay rates)", field: "own receipts & hours only" };
+async function renderUsers() {
+  if (!$("#usersTable") || !can("users.manage")) return;
+  const users = await api("/v1/auth/users");
+  const emps = SETUP.crew || [];
+  const empOpts = sel => "<option value=''>- not linked -</option>" + emps.map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.name)}</option>`).join("");
+  const roleOpts = sel => ROLES.filter(r => r !== "owner" || S.me.role === "owner" || sel === "owner")
+    .map(r => `<option ${r === sel ? "selected" : ""}>${r}</option>`).join("");
+  $("#usersTable").innerHTML = `<thead><tr><th>Login</th><th>Role</th><th>Crew link</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead><tbody>${
+    users.map(u => `<tr data-user="${u.id}"><td class="div">${esc(u.display_name)}<small>${esc(u.username)}${u.is_demo ? " &middot; demo" : ""}</small></td>
+      <td><select name="role">${roleOpts(u.role)}</select></td><td><select name="employee_id">${empOpts(u.employee_id)}</select></td>
+      <td><label class="switch"><input type="checkbox" name="active" ${u.active ? "checked" : ""}><span></span></label></td>
+      <td><small>${u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "never"}</small></td>
+      <td class="acts"><button class="ok sm" data-usersave="${u.id}">Save</button><button class="ghost sm" data-userpw="${u.id}">Reset PW</button></td></tr>`).join("")}</tbody>`;
+  $("#newUserForm").elements.employee_id.innerHTML = empOpts(null);
+  $("#newUserForm").elements.role.innerHTML = roleOpts("field");
+  $("#roleHelp").innerHTML = Object.entries(ROLE_HELP).map(([r, h]) => `<b>${r}</b>: ${h}`).join(" &middot; ");
+}
+document.addEventListener("click", async ev => {
+  const s = ev.target.closest("[data-usersave]"), p = ev.target.closest("[data-userpw]");
+  if (!s && !p) return;
+  const id = (s || p).dataset.usersave || (s || p).dataset.userpw;
+  let body;
+  if (s) {
+    const tr = s.closest("tr"), v = rowVals(tr);
+    body = { role: v.role, active: v.active, employee_id: v.employee_id ? +v.employee_id : null };
+  } else {
+    const pw = prompt("New password for this login (min 10 characters). Their other sessions will be signed out.");
+    if (!pw) return; body = { password: pw };
+  }
+  try { await api(`/v1/auth/users/${id}`, { method: "PATCH", headers: JSONH, body: JSON.stringify(body) }); toast(s ? "Login saved" : "Password reset"); renderUsers(); }
+  catch (e) { fail(e); }
+});
+$("#newUserForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const el = e.target.elements;
+  const body = { username: el.username.value.trim(), display_name: el.display_name.value.trim(), role: el.role.value,
+    password: el.password.value, employee_id: el.employee_id.value ? +el.employee_id.value : null };
+  try {
+    const u = await api("/v1/auth/users", { method: "POST", headers: JSONH, body: JSON.stringify(body) });
+    toast(`Login created for ${u.display_name} (${u.role})`); e.target.reset(); renderUsers();
+  } catch (err) { fail(err); }
+});
+

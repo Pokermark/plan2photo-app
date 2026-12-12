@@ -6,22 +6,38 @@
 <meta name="theme-color" content="#11151c">
 <title>Contractor Ops</title>
 <link rel="stylesheet" href="/styles.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ContractorOps">
 </head>
 <body>
 <header class="topbar">
   <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small id="companyName">Job costing by CSI MasterFormat</small></div></div>
   <div class="topctl">
+    <span id="netPill" class="net on" role="status">&#9679; Online</span>
+    <span id="userChip" class="userchip"></span>
+    <button class="ghost sm" id="logoutBtn" hidden>Sign out</button>
     <select id="companySelect" aria-label="Company"></select>
     <button class="icon" id="settingsBtn" title="Settings" aria-label="Settings">&#9881;</button>
   </div>
 </header>
+<div id="syncBar" class="syncbar" hidden role="status">
+  <span>&#8635; Pending offline sync (<b id="syncN">0</b>) &mdash; saved on this device, sends automatically when back online.</span>
+  <button class="primary sm" id="syncNow">Sync Now</button>
+  <div id="syncErr" class="syncerr"></div>
+</div>
 
 <nav class="tabs" id="tabs">
-  <button data-tab="dashboard" class="active"><span>&#9638;</span>Job Costing</button>
-  <button data-tab="receipts"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
-  <button data-tab="timesheets"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
-  <button data-tab="tools"><span>&#8681;</span>Exports</button>
-  <button data-tab="setup"><span>&#9881;</span>Setup</button>
+  <button data-tab="dashboard" class="active" data-perm="costing.full|costing.budget"><span>&#9638;</span>Job Costing</button>
+  <button data-tab="receipts" data-perm="receipts.submit"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
+  <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
+  <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
+  <button data-tab="tools" data-perm="exports|jobs.manage"><span>&#8681;</span>Exports</button>
+  <button data-tab="setup" data-perm="jobs.manage|employees.manage|users.manage"><span>&#9881;</span>Setup</button>
 </nav>
 
 <main>
@@ -37,7 +53,7 @@
       <div class="panel-h"><h2>Budget vs Actual by CSI Division</h2>
         <div class="legend"><span class="dot ok"></span>OK &lt;85% <span class="dot warning"></span>Warning 85&ndash;100% <span class="dot over_budget"></span>Over Budget</div></div>
       <div class="tablewrap"><table class="costing" id="costTable"></table></div>
-      <p class="fine">Actual = approved + pending (field-submitted). Flagged items are excluded until resolved.</p>
+      <p class="fine" id="costNote">Actual = approved + pending (field-submitted). Flagged items are excluded until resolved.</p>
     </div>
   </section>
 
@@ -67,15 +83,15 @@
         <button class="primary big" type="submit">Submit Receipt</button>
       </form>
     </div>
-    <div class="panel">
+    <div class="panel" id="rcQueuePanel">
       <div class="panel-h"><h2>Receipt Approval Queue</h2><label class="inline"><input type="checkbox" id="rcAllJobs"> all jobs</label></div>
       <div id="rcQueue" class="queue"></div>
     </div>
-    <div class="panel"><h2>Recent Receipts</h2><div id="rcRecent" class="queue compact"></div></div>
+    <div class="panel"><h2 id="rcRecentTitle">Recent Receipts</h2><div id="rcRecent" class="queue compact"></div></div>
   </section>
 
   <section id="tab-timesheets" class="tab">
-    <div class="panel">
+    <div class="panel" data-perm="timesheets.submit">
       <h2>Crew Timesheet</h2>
       <form id="tsForm" class="form">
         <div class="grid2">
@@ -91,14 +107,62 @@
         <button class="primary big" type="submit">Log Hours</button>
       </form>
     </div>
-    <div class="panel">
+    <div class="panel" id="tsQueuePanel">
       <div class="panel-h"><h2>Timesheet Approval Queue</h2><label class="inline"><input type="checkbox" id="tsAllJobs"> all jobs</label></div>
       <div id="tsQueue" class="queue"></div>
+    </div>
+    <div class="panel"><h2 id="tsRecentTitle">Recent Hours</h2><div id="tsRecent" class="queue compact"></div></div>
+  </section>
+
+  <section id="tab-cos" class="tab">
+    <div class="panel" data-perm="change_orders.view">
+      <h2>Contract &amp; Change Orders</h2>
+      <div class="cards" id="coCards"></div>
+      <form id="coForm" class="form" data-perm="change_orders.manage">
+        <p class="fine" id="coJobType"></p>
+        <div class="grid2">
+          <label>CO title<input name="title" required placeholder="e.g. Owner-requested second entry"></label>
+          <label>Change amount, pre-tax ($)<input name="pre_tax_amount" required inputmode="decimal" placeholder="use - for a deduct"></label>
+          <label>CSI Division (optional)<select name="csi_code" class="csiPickOpt"></select></label>
+          <label>Budget adjustment on approval ($)<input name="budget_adjustment" inputmode="decimal" value="0"></label>
+          <label class="span2">Description / reason<input name="description" placeholder="Scope, RFI or owner request reference"></label>
+        </div>
+        <div id="coTax" class="taxprev"></div>
+        <div class="btnrow"><button class="ghost" type="submit" value="draft">Save Draft</button><button class="primary" type="submit" value="submitted">Submit CO</button></div>
+      </form>
+      <div class="tablewrap"><table class="costing list" id="coTable"></table></div>
+    </div>
+    <div class="panel" data-perm="subs.view">
+      <h2>Subcontracts (Sub POs)</h2>
+      <form id="subForm" class="form subadd" data-perm="subs.manage">
+        <label>Subcontractor<input name="subcontractor_name" required placeholder="Company name"></label>
+        <label>CSI Division<select name="csi_code" class="csiPickSub" required></select></label>
+        <label>Scope / trade<input name="trade_description" placeholder="e.g. Sprinkler relocation"></label>
+        <label>Contract ($)<input name="contract_amount" required inputmode="decimal" placeholder="0.00"></label>
+        <label>Retainage %<input name="retainage_pct" inputmode="decimal"></label>
+        <button class="ok" type="submit">+ Add Sub PO</button>
+      </form>
+      <div class="tablewrap"><table class="costing list" id="subTable"></table></div>
+    </div>
+    <div class="panel" data-perm="subs.view">
+      <h2>Sub Draws / Pay Applications</h2>
+      <form id="drawForm" class="form" data-perm="draws.submit">
+        <div class="grid2">
+          <label class="span2">Subcontract<select name="subcontract_id"></select></label>
+          <label>Gross amount this draw ($)<input name="gross_amount" required inputmode="decimal" placeholder="0.00"></label>
+          <label>Invoice date<input name="invoice_date" type="date"></label>
+          <label class="span2">Notes<input name="notes" placeholder="Pay app #, % complete, lien waiver received..."></label>
+        </div>
+        <div id="drawCalc" class="calc"></div>
+        <button class="primary" type="submit">Log Draw</button>
+      </form>
+      <div class="tablewrap"><table class="costing list" id="drawTable"></table></div>
+      <p class="fine">Draws count in job cost at gross (before retainage) by CSI division: approved/paid as actual, pending as pending. Retainage held is owed to the sub until released.</p>
     </div>
   </section>
 
   <section id="tab-tools" class="tab">
-    <div class="panel">
+    <div class="panel" data-perm="exports">
       <h2>Exports</h2>
       <label class="inline"><input type="checkbox" id="exPending"> include pending (default: approved only)</label>
       <div class="btnrow">
@@ -106,10 +170,11 @@
         <button class="primary" data-export="jt-json">JobTread JSON</button>
         <button class="primary" data-export="qb-exp">QuickBooks Expenses CSV</button>
         <button class="primary" data-export="qb-time">QuickBooks Timesheets CSV</button>
+        <button class="primary" data-export="qb-subs">QuickBooks Sub Draws CSV</button>
       </div>
       <p class="fine">Exports the job selected above. Column layouts should be checked against JobTread / QuickBooks import mapping on first use.</p>
     </div>
-    <div class="panel">
+    <div class="panel" data-perm="jobs.manage">
       <h2>Import Estimate (CSI line items &rarr; job budget)</h2>
       <form id="estForm" class="form">
         <label>Paste JSON or CSV<textarea name="text" rows="7" placeholder='[{"csi_code":"03","description":"Slab","amount":18500}]  or  csi_code,description,amount'></textarea></label>
@@ -138,7 +203,7 @@
 
   <section id="tab-setup" class="tab">
     <div class="setupgrid">
-      <div class="panel">
+      <div class="panel" data-perm="jobs.manage">
         <h2>Jobs &amp; Budgets &middot; New Job</h2>
         <form id="newJobForm" class="form">
           <div class="grid2">
@@ -159,7 +224,7 @@
           <button class="primary big" type="submit">Create Job</button>
         </form>
       </div>
-      <div class="panel">
+      <div class="panel" data-perm="jobs.manage">
         <h2>Edit Job <small id="editJobTitle" class="fine"></small></h2>
         <p id="editJobEmpty" class="empty">No job selected.</p>
         <form id="editJobForm" class="form">
@@ -186,7 +251,7 @@
         <h2>CSI MasterFormat Budget Lines <small class="fine">(selected job)</small></h2>
         <div class="tablewrap"><table class="edit" id="linesTable"></table></div>
       </div>
-      <div class="panel span-all">
+      <div class="panel span-all" data-perm="employees.manage">
         <h2>Crew &amp; Burdened Rates</h2>
         <form id="newCrewForm" class="form crewadd">
           <label>Name<input name="name" required placeholder="Full name"></label>
@@ -197,6 +262,20 @@
         </form>
         <div class="tablewrap"><table class="edit" id="crewTable"></table></div>
         <p class="fine">Rate changes apply to new timesheets only. Past entries keep the rate saved when they were logged. Inactive crew members are hidden from the timesheet form.</p>
+      </div>
+      <div class="panel span-all" data-perm="users.manage">
+        <h2>User Logins &amp; Roles</h2>
+        <form id="newUserForm" class="form useradd">
+          <label>Email (login)<input name="username" type="email" required autocomplete="off" placeholder="name@company.com"></label>
+          <label>Name<input name="display_name" placeholder="Shown on approvals"></label>
+          <label>Role<select name="role"></select></label>
+          <label>Crew link<select name="employee_id"></select></label>
+          <label>Temp password<input name="password" type="text" minlength="10" required autocomplete="new-password" placeholder="min 10 characters"></label>
+          <button class="ok" type="submit">+ Add Login</button>
+        </form>
+        <p class="fine" id="roleHelp"></p>
+        <div class="tablewrap"><table class="edit" id="usersTable"></table></div>
+        <p class="fine">Field logins must be linked to a crew member (they log their own hours). Only an owner can create or change owner logins. Deactivating a login or resetting its password signs it out everywhere.</p>
       </div>
     </div>
   </section>
@@ -210,8 +289,21 @@
     <div class="btnrow"><button value="cancel" class="ghost">Cancel</button><button id="saveSettings" value="ok" class="primary">Save</button></div>
   </form>
 </dialog>
+<div id="loginView" class="loginview" hidden>
+  <form id="loginForm" class="form loginbox" autocomplete="on">
+    <div class="brand"><span class="logo">CO</span><div><strong>Contractor Ops</strong><small>Sign in to continue</small></div></div>
+    <label>Email<input name="username" type="email" autocomplete="username" required placeholder="you@company.com"></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <div id="loginMsg" class="loginmsg" role="alert"></div>
+    <button class="primary big" type="submit">Sign In</button>
+    <div id="demoList" class="demolist"></div>
+    <p class="fine">Office automation / AI assistants use an API key instead &mdash; <a href="#" id="useKeyLink">enter API key</a>.</p>
+  </form>
+</div>
 <div id="toast" role="status"></div>
 <script src="/app.js"></script>
+<script src="/offline.js"></script>
 <script src="/setup.js"></script>
+<script src="/cos_subs.js"></script>
 </body>
 </html>

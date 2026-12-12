@@ -11,8 +11,12 @@ sys.path.insert(0, str(ROOT))
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CONTRACTOR_OPS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CONTRACTOR_OPS_DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
-    for k in ("CONTRACTOR_OPS_API_KEY", "CONTRACTOR_OPS_COMPANY_ID", "JOBTREAD_API_KEY"):
+    for k in ("CONTRACTOR_OPS_API_KEY", "CONTRACTOR_OPS_COMPANY_ID", "JOBTREAD_API_KEY", "CONTRACTOR_OPS_COOKIE_SECURE"):
         monkeypatch.delenv(k, raising=False)
+    # Phase 1/2 tests exercise business logic as the local-dev owner; Phase 3 tests turn auth back on.
+    monkeypatch.setenv("CONTRACTOR_OPS_AUTH_REQUIRED", "false")
+    from backend import auth
+    auth._FAILS.clear()
     from backend.database import init_engine
     init_engine()
     return tmp_path
