@@ -1,4 +1,4 @@
-/* Contractor Ops - Ask AI drawer (Grok / Claude / ChatGPT). Vanilla JS; uses app.js helpers ($, $$, esc, api, S, toast).
+/* Contractor Ops - Ask AI drawer (Grok / Claude; ChatGPT hidden from picker). Vanilla JS; uses app.js helpers ($, $$, esc, api, S, toast).
    The server decides what each role can do (backend/services/ai_assistant.py); this file only shows what the server allows. */
 "use strict";
 (function () {
@@ -45,21 +45,23 @@
   /* ---------- header: provider select, role pill, setup banner, chips, offline notice ---------- */
   function renderHeader() {
     const info = A.info; if (!info) return;
-    if (!info.providers.find(p => p.id === A.provider)) {
-      A.provider = (info.providers.find(p => p.configured) || info.providers[0]).id;
+    // ChatGPT (OpenAI) is hidden from the picker; a saved "chatgpt" choice falls back to Grok or Claude.
+    const shown = info.providers.filter(p => p.id !== "chatgpt");
+    if (!shown.find(p => p.id === A.provider)) {
+      A.provider = (shown.find(p => p.configured) || shown[0]).id;
     }
-    $("#aiProvider").innerHTML = info.providers.map(p =>
+    $("#aiProvider").innerHTML = shown.map(p =>
       '<option value="' + p.id + '"' + (p.id === A.provider ? " selected" : "") + ">" + esc(providerLabel(p.id)) +
       " " + (p.configured ? "(Ready)" : "(Add key in Railway)") + "</option>").join("");
     const pill = $("#aiRole"); pill.textContent = info.role_summary; pill.dataset.role = info.role;
-    const p = cur(), none = !info.providers.some(x => x.configured);
+    const p = cur(), none = !shown.some(x => x.configured);
     const banner = $("#aiSetup");
     if (p && !p.configured) {
       const h = KEY_HELP[p.id];
       banner.hidden = false;
       banner.innerHTML = "<b>" + esc(h.label) + " isn't set up yet.</b> In Railway open <b>contractor-ops-app → Variables</b> and add <code>" +
         esc(h.env) + "</code> with your API key (optional: <code>" + esc(h.model) + "</code> to pick a model). Railway redeploys in about a minute." +
-        (none ? "<br><small>Any one is enough: <code>XAI_API_KEY</code> (Grok), <code>ANTHROPIC_API_KEY</code> (Claude), <code>OPENAI_API_KEY</code> (ChatGPT).</small>"
+        (none ? "<br><small>Any one is enough: <code>XAI_API_KEY</code> (Grok), <code>ANTHROPIC_API_KEY</code> (Claude).</small>"
               : "<br><small>Or pick a provider marked (Ready) above.</small>");
     } else banner.hidden = true;
     $("#aiChips").innerHTML = (CHIPS[info.role] || CHIPS.field).map(c => '<button type="button" class="aichip" data-q="' + esc(c) + '">' + esc(c) + "</button>").join("");

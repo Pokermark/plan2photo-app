@@ -104,7 +104,7 @@ def test_themes_js_persists_and_applies():
 
 def test_service_worker_cache_v760():
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v7.6.0"' in sw
+    assert 'const VERSION = "co-shell-v7.6.1"' in sw
     for asset in ("/themes.css", "/themes.js", "/calhoun-logo.svg"):
         assert f'"{asset}"' in sw
     assert "co-shell-v7.5" not in sw

@@ -485,6 +485,6 @@ def test_frontend_wiring():
     assert "navigator.geolocation.getCurrentPosition(pos" in js and "() => {}" in js     # denied GPS never blocks
     assert ".phbtn" in css and ".phgrid" in css and ".phpill" in css
     # service worker: new cache name, photos.js precached, photo API never cached
-    assert "co-shell-v7.6.0" in sw and '"/photos.js"' in sw
+    assert "co-shell-v7.6.1" in sw and '"/photos.js"' in sw
     assert "job-photos" not in sw
     assert "/photos.js" in html

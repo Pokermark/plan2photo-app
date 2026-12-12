@@ -342,4 +342,4 @@ def test_version_and_frontend_wiring(login):
     app = (FRONTEND / "app.js").read_text()
     assert "geolocation" in app and "geoHere" in (FRONTEND / "setup.js").read_text()
     assert "geofenceBadge" in app and "Outside geofence" in app and "No GPS" in app
-    assert "co-shell-v7.6.0" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v7.6.1" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()

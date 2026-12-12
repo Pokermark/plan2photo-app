@@ -441,4 +441,4 @@ def test_version_and_frontend_wiring(login):
     for needle in ("/v1/auth/invite-info", "/v1/auth/accept-invite", "/v1/subportal/jobs", "/v1/auth/invites", "kind: \"reset\"",
                    "navigator.clipboard", "history.replaceState", "/sub-docs", "/v1/subcontractors"):
         assert needle in js, needle
-    assert "co-shell-v7.6.0" in (FRONTEND / "sw.js").read_text() and "/subportal.js" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v7.6.1" in (FRONTEND / "sw.js").read_text() and "/subportal.js" in (FRONTEND / "sw.js").read_text()

@@ -2,7 +2,7 @@
    Receipt / timesheet POSTs made while offline are queued in IndexedDB by the page (offline.js) and
    replayed when the connection comes back; this worker never replays writes itself. */
 "use strict";
-const VERSION = "co-shell-v7.6.0";
+const VERSION = "co-shell-v7.6.1";
 const API_CACHE = "co-api-v1";
 const SHELL = ["/", "/index.html", "/styles.css", "/themes.css", "/themes.js", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js",
   "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];

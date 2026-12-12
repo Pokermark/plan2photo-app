@@ -424,4 +424,4 @@ def test_version_tables_and_frontend_wiring(login):
                    "attachment_url", "New DM", "Direct Messages"):
         assert needle in js, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v7.6.0" in sw and "/chat.js" in sw
+    assert "co-shell-v7.6.1" in sw and "/chat.js" in sw
