@@ -68,6 +68,9 @@ Configuration lives in `.env.example`: database URL (SQLite by default, Postgres
 | `GET /v1/approvals/pending` | combined approval queue |
 | `GET/POST /v1/tax/ms-contractors` | tax calculator |
 | `GET /v1/exports/jobtread/{job_id}?format=csv/json&include_pending=` | JobTread budget vs actual |
+| `GET /v1/integrations/jobtread/status` | JobTread connection (org, grant user, last sync) - never the key |
+| `POST /v1/integrations/jobtread/preview` | Owner: read JobTread, show what a sync would import (nothing saved) |
+| `POST /v1/integrations/jobtread/sync` | Owner: idempotent read-only import of jobs, vendors/customers, budgets, approved vendor bills |
 | `GET /v1/exports/quickbooks/{job_id}?kind=expenses/timesheets` | QuickBooks-ready CSV |
 | `GET /v1/audit-log` | audit trail |
 
@@ -256,3 +259,25 @@ Covers Phase 3: scrypt hashing, login/logout/me, cookie flags, bearer tokens and
 - **Auth hardening still to do before going off-box:** only HTTPS + SameSite=Lax cookies protect against CSRF today (no CSRF token), and the login lockout lives in memory (it resets on restart and isn't shared across workers). There is no password-reset email, so an owner or PM resets passwords in Setup.
 - **Schema changes** use a small built-in "add missing nullable columns" step on startup (no Alembic yet). Back up `data/` before upgrading real data.
 - **Offline sync** was tested in headless Chrome (offline → queued → back online → posted). Test it once on a real iPhone/Android over HTTPS. iOS can clear site storage for PWAs that go unused for weeks.
+
+
+## Phase 9 (v7.1.0): live read-only JobTread sync
+
+Set `JOBTREAD_GRANT_KEY` (JobTread > Settings > API > Grants; `JOBTREAD_API_KEY` still works) and optionally
+`JOBTREAD_ORG_ID`. Owners get **Setup > Integrations - JobTread Sync** with *Preview Sync* and *Sync from JobTread*.
+
+- **Strictly read-only**: the client only queries the currentGrant / organization / job roots of the Pave API and
+  pages every connection ($.size + $.page from nextPage). The key is never logged or returned.
+- **Jobs** are named "Customer (#number)" with the site address, status (created -> bidding, approved -> active,
+  closed -> completed) and contract (approved customer order, else budget price); linked by `jobtread_job_id`.
+  New jobs come in as Residential - switch commercial jobs to Commercial so MS contractor's tax applies.
+- **Budgets** roll up by CSI division (first 2 digits; 00 / 41 / other MasterFormat divisions are auto-created as cost
+  codes) x cost type (.01 labor, .02 subcontractor, .03 equipment, .05 material). If a JobTread budget has no costs
+  entered, prices are used and the job is marked budget_basis = price.
+- **Approved vendor bills** become approved receipts (one per bill x division, `receipts.jobtread_document_id`), so job
+  costing shows real budget vs actual. Bills that stop being approved in JobTread are flagged (excluded from actuals).
+- "Template" / "Jason test" style records are skipped by default. Re-running never creates duplicates.
+
+v7.1.0 also locks crew timesheets down for the **field** role: field users only get their own Time Clock and their own
+punches / hours. The Crew Timesheet form needs `timesheets.submit_any` and the Crew Map (`/v1/timeclock/map`) needs
+`timeclock.view_all` (owner, PM, bookkeeper, superintendent).

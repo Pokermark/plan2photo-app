@@ -10,7 +10,8 @@ sys.path.insert(0, str(ROOT))
 @pytest.fixture(autouse=True)
 def _no_real_ai_keys(monkeypatch):
     """Tests are deterministic and offline: a real XAI/ANTHROPIC/OPENAI key in the shell must never be used."""
-    for k in ("XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+    for k in ("XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JOBTREAD_GRANT_KEY", "JOBTREAD_API_KEY",
+              "JOBTREAD_ORG_ID", "JOBTREAD_API_URL"):
         monkeypatch.delenv(k, raising=False)
 
 

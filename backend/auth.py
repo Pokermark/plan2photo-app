@@ -51,12 +51,13 @@ PERMISSIONS = {
     "timeclock.use": "Clock in / out (yourself; any crew member if you can log hours for anyone)",
     "timeclock.view_all": "See everyone's time clock punches and who is clocked in (with GPS)",
     "subportal.use": "Subcontractor portal: own assigned jobs, upload COI / W-9 / invoices / photos (subcontractor logins only)",
+    "integrations.manage": "Connect JobTread and run the read-only JobTread sync (owner only)",
     "chat.use": "Team Chat: company / job channels, direct messages, photos and EN/ES translation (every role)",
 }
 _ALL = set(PERMISSIONS)
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": _ALL - {"companies.manage", "subportal.use"},
-    "pm": _ALL - {"companies.manage", "subportal.use"},
+    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage"},
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use"},

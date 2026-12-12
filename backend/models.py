@@ -93,6 +93,7 @@ class Job(Base):
 
 class JobBudgetLine(Base):
     __tablename__ = "job_budget_lines"
+    __table_args__ = (Index("uq_job_budget_lines_company_external_ref", "company_id", "external_ref", unique=True),)
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
@@ -100,12 +101,14 @@ class JobBudgetLine(Base):
     description: Mapped[str] = mapped_column(String(300), default="")
     budget_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
     source: Mapped[str] = mapped_column(String(40), default="manual")
+    external_ref: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)   # Phase 9: jobtread:<job>:<div>:<type>
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Receipt(Base):
     __tablename__ = "receipts"
-    __table_args__ = (_check_in("receipts", "status", REVIEW_STATUSES),)
+    __table_args__ = (_check_in("receipts", "status", REVIEW_STATUSES),
+                      Index("uq_receipts_company_external_ref", "company_id", "external_ref", unique=True))
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
@@ -124,6 +127,9 @@ class Receipt(Base):
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     csi_auto_confidence: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)   # set when the division was auto-assigned
+    # Phase 9: approved JobTread vendor bills imported as approved actuals (one row per bill x CSI division)
+    jobtread_document_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True, index=True)
+    external_ref: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
 
@@ -445,3 +451,19 @@ class SubcontractorDocument(Base):
     file_size: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
+
+
+# ============================================================================= Phase 9 (JobTread read-only sync)
+class ExternalAccount(Base):
+    """Vendors and customers imported from an outside system (JobTread). Unique per (company, source, external id)."""
+    __tablename__ = "external_accounts"
+    __table_args__ = (UniqueConstraint("company_id", "source", "external_id", name="uq_external_accounts_source_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(20), default="jobtread")
+    external_id: Mapped[str] = mapped_column(String(80))
+    account_type: Mapped[str] = mapped_column(String(20), default="vendor")      # vendor | customer | other
+    name: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

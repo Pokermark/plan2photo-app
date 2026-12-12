@@ -275,3 +275,7 @@ class AcceptInviteRequest(_Base):
 class SubJobAssign(_Base):
     job_ids: list[int] = Field(min_length=1, max_length=200)
     vendor_name: str = Field(default="", max_length=200)
+
+
+class JobTreadSyncRequest(BaseModel):
+    skip_test_records: bool = True       # skip "Template" / "Jason test" style jobs and customers

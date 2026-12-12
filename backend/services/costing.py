@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from .csi import CSI_TITLES
+from .csi import ALL_CSI_TITLES, CSI_TITLES
 from .operations import contract_summary, get_job, num, serialize_job
 from .tax import money
 
@@ -102,7 +102,7 @@ def job_costing(session: Session, company_id: int, job_id: int) -> dict:
         pct, alert = alert_status(b, total)
         ppct, palert = alert_status(b, projected)
         divisions.append({
-            "csi_code": code, "csi_title": CSI_TITLES.get(code, ""), "label": f"{code} {CSI_TITLES.get(code, '')}",
+            "csi_code": code, "csi_title": ALL_CSI_TITLES.get(code, ""), "label": f"{code} {ALL_CSI_TITLES.get(code, '')}",
             "budget": num(b), "budget_change_orders": num(money(budget_co[code])),
             "actual_materials": {"approved": num(ma), "pending": num(mp), "total": num(ma + mp)},
             "actual_labor": {"approved": num(la), "pending": num(lp), "total": num(la + lp),

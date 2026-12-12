@@ -1,14 +1,21 @@
-"""JobTread integration: budget-vs-actual export (CSV / JSON) + API client stub.
+"""JobTread integration.
 
-NOTE: The CSV/JSON column layout here is our own clean budget/actual format keyed by CSI
-MasterFormat division. It has NOT been verified against JobTread's import templates or API
-schema yet - confirm field mapping with JobTread (or a test account) before live sync.
+1. Budget-vs-actual export (CSV / JSON) keyed by CSI MasterFormat division (our own layout).
+2. Phase 9 (v7.1.0): a live, STRICTLY READ-ONLY client for JobTread's Pave API
+   (POST https://api.jobtread.com/pave, grant key sent as {"query": {"$": {"grantKey": ...}, ...}}).
+   It only ever sends queries for read roots (currentGrant / organization / job / document / account) and
+   pages through every connection with Pave's cursor pagination ($.size + $.page <- nextPage).
+   The grant key is read from JOBTREAD_GRANT_KEY (JOBTREAD_API_KEY still works) and is never logged,
+   returned by the API, or included in error messages.
 """
 from __future__ import annotations
 
 import csv
 import io
+import json
 import os
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -72,26 +79,166 @@ def report_to_csv(report: dict) -> str:
     return buf.getvalue()
 
 
-class JobTreadNotConfigured(RuntimeError):
+class JobTreadError(RuntimeError):
+    """Any problem talking to JobTread (message never contains the grant key)."""
+
+
+class JobTreadNotConfigured(JobTreadError):
     pass
 
 
+PAVE_URL = "https://api.jobtread.com/pave"
+# Only these top-level Pave roots are ever queried. Pave mutations are separate root fields (createJob, updateJob,
+# deleteDocument, ...) - refusing every other root keeps this client read-only by construction.
+READ_ONLY_ROOTS = frozenset({"currentGrant", "organization", "job", "document", "account"})
+
+
+def grant_key_from_env() -> Optional[str]:
+    key = (os.environ.get("JOBTREAD_GRANT_KEY") or os.environ.get("JOBTREAD_API_KEY") or "").strip()
+    return key or None
+
+
 class JobTreadClient:
-    """Stub for live JobTread sync (Phase 2).
+    """Read-only JobTread Pave client."""
 
-    Reads JOBTREAD_API_KEY (and optional JOBTREAD_API_URL). Network calls are intentionally NOT
-    implemented yet: JobTread's API ("Pave" query API) schema must be confirmed with JobTread first.
-    build_budget_sync_payload() shows exactly what we would send.
-    """
+    PAGE_SIZE = 100
+    MAX_PAGES = 500
 
-    def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None):
-        self.api_key = api_key or os.environ.get("JOBTREAD_API_KEY")
-        self.base_url = base_url or os.environ.get("JOBTREAD_API_URL", "https://api.jobtread.com/pave")
+    def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None,
+                 org_id: Optional[str] = None, timeout: float = 60):
+        self.api_key = api_key or grant_key_from_env()
+        self.base_url = base_url or os.environ.get("JOBTREAD_API_URL", PAVE_URL)
+        self.org_id = (org_id or os.environ.get("JOBTREAD_ORG_ID") or "").strip() or None
+        self.timeout = timeout
+        self.requests_made = 0
+
+    def __repr__(self) -> str:                      # never show the key
+        return f"JobTreadClient(configured={self.configured}, base_url={self.base_url!r}, org_id={self.org_id!r})"
 
     @property
     def configured(self) -> bool:
         return bool(self.api_key)
 
+    # ------------------------------------------------------------------ transport
+    def _scrub(self, text: str) -> str:
+        return text.replace(self.api_key, "***") if self.api_key else text
+
+    def _post(self, payload: dict) -> dict:
+        """One HTTP POST to Pave. Tests replace this method; nothing here logs the payload."""
+        from .. import __version__
+        req = urllib.request.Request(self.base_url, data=json.dumps(payload).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", "Accept": "application/json",
+                                              "User-Agent": f"contractor-ops/{__version__}"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                body = resp.read()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:400].strip()
+            if detail.lstrip().startswith("<"):
+                detail = "server error page"
+            raise JobTreadError(f"JobTread API error {exc.code}: {self._scrub(detail)}") from None
+        except urllib.error.URLError as exc:
+            raise JobTreadError(f"Could not reach JobTread: {self._scrub(str(exc.reason))}") from None
+        except TimeoutError:
+            raise JobTreadError("JobTread did not answer in time") from None
+        try:
+            return json.loads(body)
+        except ValueError:
+            raise JobTreadError("JobTread returned something that is not JSON") from None
+
+    def query(self, q: dict) -> dict:
+        if not self.configured:
+            raise JobTreadNotConfigured("Set JOBTREAD_GRANT_KEY to connect JobTread")
+        bad = [k for k in q if k not in READ_ONLY_ROOTS]
+        if bad:
+            raise JobTreadError(f"Refusing non read-only JobTread query root(s): {', '.join(sorted(bad))}")
+        self.requests_made += 1
+        res = self._post({"query": {"$": {"grantKey": self.api_key}, **q}})
+        if not isinstance(res, dict):
+            raise JobTreadError("Unexpected JobTread response")
+        return res
+
+    def paginate(self, root: str, root_args: dict, field: str, nodes: dict) -> list[dict]:
+        """Every node of root(root_args).field, following Pave's nextPage cursor until it is empty."""
+        out: list[dict] = []
+        page = None
+        for _ in range(self.MAX_PAGES):
+            params: dict = {"size": self.PAGE_SIZE}
+            if page:
+                params["page"] = page
+            res = self.query({root: {"$": root_args, field: {"$": params, "nextPage": {}, "nodes": nodes}}})
+            parent = res.get(root)
+            if parent is None:
+                raise JobTreadError(f"JobTread returned no {root} - check the grant's access / JOBTREAD_ORG_ID")
+            conn = parent.get(field) or {}
+            out.extend(conn.get("nodes") or [])
+            page = conn.get("nextPage")
+            if not page:
+                return out
+        raise JobTreadError(f"Too many pages while reading {root}.{field}")
+
+    # ------------------------------------------------------------------ read helpers
+    def current_grant(self) -> dict:
+        res = self.query({"currentGrant": {"id": {}, "user": {"id": {}, "name": {}, "memberships": {"nodes": {
+            "id": {}, "role": {"name": {}}, "organization": {"id": {}, "name": {}}}}}}})
+        g = res.get("currentGrant")
+        if not g:
+            raise JobTreadError("JobTread did not accept the grant key")
+        return g
+
+    def organization(self) -> dict:
+        """{'id', 'name', 'grant_user', 'role'} for JOBTREAD_ORG_ID (or the grant's first organization)."""
+        g = self.current_grant()
+        user = g.get("user") or {}
+        mems = (user.get("memberships") or {}).get("nodes") or []
+        if not mems:
+            raise JobTreadError("This JobTread grant has no organization membership")
+        pick = next((mm for mm in mems if (mm.get("organization") or {}).get("id") == self.org_id), None) if self.org_id else mems[0]
+        if pick is None:
+            raise JobTreadError("JOBTREAD_ORG_ID does not match any organization on this grant")
+        org = pick.get("organization") or {}
+        return {"id": org.get("id"), "name": org.get("name"), "grant_user": user.get("name"),
+                "role": (pick.get("role") or {}).get("name")}
+
+    JOB_NODES = {"id": {}, "name": {}, "number": {}, "status": {}, "closedOn": {}, "createdAt": {},
+                 "location": {"id": {}, "name": {}, "address": {}, "account": {"id": {}, "name": {}, "type": {}}}}
+    ACCOUNT_NODES = {"id": {}, "name": {}, "type": {}}
+    COST_CODE_NODES = {"id": {}, "name": {}, "number": {}, "parentCostCode": {"id": {}}}
+    DOCUMENT_NODES = {"id": {}, "type": {}, "status": {}, "number": {}, "name": {}, "issueDate": {}, "createdAt": {},
+                      "cost": {}, "price": {}, "tax": {}, "account": {"id": {}, "name": {}, "type": {}}, "job": {"id": {}}}
+    COST_ITEM_NODES = {"id": {}, "name": {}, "cost": {}, "price": {}, "costCode": {"number": {}, "name": {}},
+                       "costType": {"name": {}}, "document": {"id": {}, "type": {}, "status": {}}}
+
+    def _org_list(self, org_id: str, field: str, nodes: dict) -> list[dict]:
+        return self.paginate("organization", {"id": org_id}, field, nodes)
+
+    def list_jobs(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "jobs", self.JOB_NODES)
+
+    def list_accounts(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "accounts", self.ACCOUNT_NODES)
+
+    def list_cost_codes(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "costCodes", self.COST_CODE_NODES)
+
+    def list_documents(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "documents", self.DOCUMENT_NODES)
+
+    def list_job_cost_items(self, job_id: str) -> list[dict]:
+        """Budget items (document = null) AND document line items (vendor bills, customer orders...) of one job."""
+        return self.paginate("job", {"id": job_id}, "costItems", self.COST_ITEM_NODES)
+
+    def snapshot(self, job_filter=None) -> dict:
+        """Everything the sync needs, read-only. job_filter(job) -> bool limits which jobs' cost items are read."""
+        org = self.organization()
+        oid = org["id"]
+        jobs = self.list_jobs(oid)
+        items = {j["id"]: self.list_job_cost_items(j["id"]) for j in jobs if job_filter is None or job_filter(j)}
+        return {"organization": org, "jobs": jobs, "accounts": self.list_accounts(oid),
+                "cost_codes": self.list_cost_codes(oid), "documents": self.list_documents(oid),
+                "job_cost_items": items, "requests": self.requests_made}
+
+    # ------------------------------------------------------------------ (future) write side - intentionally disabled
     def build_budget_sync_payload(self, report: dict) -> dict:
         return {"jobId": report["job"]["jobtread_job_id"], "source": "contractor-ops",
                 "costItems": [{"costCode": f"{r['csi_code']} {r['cost_code_name']}", "budget": r["budget"],
@@ -99,6 +246,6 @@ class JobTreadClient:
 
     def push_budget_actuals(self, report: dict) -> dict:
         if not self.configured:
-            raise JobTreadNotConfigured("Set JOBTREAD_API_KEY to enable JobTread sync")
-        raise NotImplementedError("Live JobTread sync is Phase 2 - confirm API schema with JobTread first. "
+            raise JobTreadNotConfigured("Set JOBTREAD_GRANT_KEY to enable JobTread sync")
+        raise NotImplementedError("Writing to JobTread is not enabled - Phase 9 sync is read-only (JobTread -> Contractor Ops). "
                                   "Use the CSV/JSON export meanwhile.")

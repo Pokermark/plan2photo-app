@@ -94,10 +94,18 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("time_punches", "clock_in_geofence_status", String(20), None),
     ("time_punches", "clock_out_distance_ft", Float(), None),
     ("time_punches", "clock_out_geofence_status", String(20), None),
+    # Phase 9: JobTread read-only sync keys
+    ("receipts", "jobtread_document_id", String(80), None),
+    ("receipts", "external_ref", String(160), None),
+    ("job_budget_lines", "external_ref", String(160), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (
     "UPDATE jobs SET geofence_radius_ft = 500 WHERE geofence_radius_ft IS NULL",
+    # Phase 9: idempotency keys for the JobTread sync (NULLs never collide on SQLite or PostgreSQL)
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_receipts_company_external_ref ON receipts (company_id, external_ref)",
+    "CREATE INDEX IF NOT EXISTS ix_receipts_jobtread_document_id ON receipts (jobtread_document_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_job_budget_lines_company_external_ref ON job_budget_lines (company_id, external_ref)",
 )
 
 

@@ -224,9 +224,9 @@ def test_crew_map_payload_and_rbac(login, seeded):
     # PM and superintendent see everyone; field sees ONLY themself (but still sees job circles)
     for c in (pm, sup):
         assert {x["employee_name"] for x in c.get("/v1/timeclock/map").json()["punches"]} == set(names)
-    fm = f.get("/v1/timeclock/map").json()
-    assert fm["scope"] == "mine" and [x["employee_name"] for x in fm["punches"]] == ["Luis Ortega"]
-    assert any(j["id"] == jid and j["site_lat"] == SITE[0] for j in fm["jobs"])
+    # v7.1.0: the Crew Map is office / superintendent only - field users get 403 (they keep their own clock + punches)
+    assert f.get("/v1/timeclock/map").status_code == 403
+    assert {x["crew_member_name"] for x in f.get("/v1/timeclock/punches").json()} == {"Luis Ortega"}
     # window: hours validated; an old punch drops out of the window but a clocked-in one never does
     assert o.get("/v1/timeclock/map?hours=0").status_code == 422 and o.get("/v1/timeclock/map?hours=500").status_code == 422
     from datetime import datetime, timedelta, timezone
@@ -327,7 +327,7 @@ def test_migration_sql_for_postgres_and_sqlite():
 # ============================================================================= wiring
 def test_version_and_frontend_wiring(login):
     c = login("owner")
-    assert c.get("/health").json()["version"] == "7.0.0"
+    assert c.get("/health").json()["version"] == "7.1.0"
     assert "/v1/timeclock/map" in c.get("/openapi.json").json()["paths"]
     html = (FRONTEND / "index.html").read_text()
     for needle in ('name="site_lat"', 'name="site_lng"', 'name="geofence_radius_ft"', "Use My Current Location", 'id="crewMapPanel"',
@@ -340,4 +340,4 @@ def test_version_and_frontend_wiring(login):
     app = (FRONTEND / "app.js").read_text()
     assert "geolocation" in app and "geoHere" in (FRONTEND / "setup.js").read_text()
     assert "geofenceBadge" in app and "Outside geofence" in app and "No GPS" in app
-    assert "co-shell-v7.0.0" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v7.1.0" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()

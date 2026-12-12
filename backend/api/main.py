@@ -36,7 +36,7 @@ from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, Ch
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
                        UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
                        ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest,
-                       InviteCreate, AcceptInviteRequest, SubJobAssign)
+                       InviteCreate, AcceptInviteRequest, SubJobAssign, JobTreadSyncRequest)
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
@@ -44,6 +44,7 @@ from ..services import ai_assistant, ocr, timeclock
 from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
+from ..services import jobtread_sync
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
@@ -707,8 +708,8 @@ def get_timeclock_active(db: DB, p: P, crew_member_id: Optional[int] = None):
     return out
 
 
-@v1.get("/timeclock/map", tags=["timeclock"], dependencies=[_CLOCK_ANY],
-        summary="Crew map data: active jobs + geofence circles, clocked-in crew and recent punches (field sees only their own)")
+@v1.get("/timeclock/map", tags=["timeclock"], dependencies=[need("timeclock.view_all")],
+        summary="Crew map data: active jobs + geofence circles, clocked-in crew and recent punches (owner / PM / super / bookkeeper only)")
 def get_timeclock_map(db: DB, p: P, hours: int = Query(24, ge=1, le=168)):
     return timeclock.crew_map(db, p, hours)
 
@@ -838,6 +839,36 @@ def export_jobtread(job_id: int, db: DB, cid: CID, format: Literal["csv", "json"
         return report if not download else JSONResponse(report, headers={
             "Content-Disposition": f'attachment; filename="{name}.json"'})
     return _download(jobtread.report_to_csv(report), f"{name}.csv", "text/csv")
+
+
+# ----------------------------------------------------------------------------- Phase 9: JobTread read-only sync
+def _jobtread_call(fn):
+    try:
+        return fn()
+    except jobtread.JobTreadNotConfigured as exc:
+        raise HTTPException(409, str(exc))
+    except jobtread.JobTreadError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@v1.get("/integrations/jobtread/status", tags=["integrations"], dependencies=[need("integrations.manage", "exports")],
+        summary="JobTread connection status (never returns the grant key)")
+def jobtread_status(db: DB, cid: CID):
+    return jobtread_sync.status(db, cid)
+
+
+@v1.post("/integrations/jobtread/preview", tags=["integrations"], dependencies=[need("integrations.manage")],
+         summary="Read JobTread and show exactly what a sync would import (nothing is saved)")
+def jobtread_preview(cid: CID, body: Optional[JobTreadSyncRequest] = None):
+    body = body or JobTreadSyncRequest()
+    return _jobtread_call(lambda: jobtread_sync.preview(SessionLocal, cid, body.skip_test_records))
+
+
+@v1.post("/integrations/jobtread/sync", tags=["integrations"], dependencies=[need("integrations.manage")],
+         summary="Idempotent read-only import: JobTread jobs, vendors/customers, budgets, approved vendor bills")
+def jobtread_sync_now(db: DB, cid: CID, actor: ACTOR, body: Optional[JobTreadSyncRequest] = None):
+    body = body or JobTreadSyncRequest()
+    return _jobtread_call(lambda: jobtread_sync.sync(db, cid, body.skip_test_records, actor[0], actor[1]))
 
 
 @v1.get("/exports/quickbooks/{job_id}", tags=["exports"], dependencies=[need("exports")])

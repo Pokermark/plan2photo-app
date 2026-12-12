@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..database import uploads_dir
 from . import geofence
-from .csi import CSI_DIVISIONS, CSI_TITLES, classify_text, normalize_csi_code
+from .csi import ALL_CSI_TITLES, CSI_DIVISIONS, CSI_TITLES, classify_text, normalize_csi_code
 from .tax import calculate_ms_contractors_tax, money
 
 
@@ -433,7 +433,7 @@ def update_job(session: Session, company_id: int, job_id: int, changes: dict, ac
 
 # ----------------------------------------------------------------------------- budget lines
 def serialize_budget_line(b: m.JobBudgetLine) -> dict:
-    return {"id": b.id, "job_id": b.job_id, "csi_code": b.csi_code, "csi_title": CSI_TITLES.get(b.csi_code, ""),
+    return {"id": b.id, "job_id": b.job_id, "csi_code": b.csi_code, "csi_title": ALL_CSI_TITLES.get(b.csi_code, ""),
             "description": b.description, "budget_amount": num(b.budget_amount), "source": b.source}
 
 
@@ -533,7 +533,7 @@ def import_estimate(session: Session, company_id: int, job_id: int, lines: Itera
                                   .where(m.JobBudgetLine.company_id == company_id, m.JobBudgetLine.job_id == job.id))
     result = {
         "job_id": job.id, "mode": mode, "lines_imported": len(prepared), "imported_total": num(imported_total),
-        "by_division": [{"csi_code": c, "csi_title": CSI_TITLES[c], "amount": num(a)} for c, a in sorted(by_div.items())],
+        "by_division": [{"csi_code": c, "csi_title": ALL_CSI_TITLES.get(c, ""), "amount": num(a)} for c, a in sorted(by_div.items())],
         "job_budget_total": num(Decimal(str(budget_total))), "job": serialize_job(job),
     }
     audit(session, company_id, "estimate.import", "job", job.id, actor, channel,
@@ -546,7 +546,7 @@ def serialize_receipt(r: m.Receipt) -> dict:
     return {
         "id": r.id, "company_id": r.company_id, "job_id": r.job_id,
         "job_name": r.job.name if r.job else None, "job_number": r.job.job_number if r.job else None,
-        "csi_code": r.csi_code, "csi_title": CSI_TITLES.get(r.csi_code, ""), "csi_auto_confidence": r.csi_auto_confidence,
+        "csi_code": r.csi_code, "csi_title": ALL_CSI_TITLES.get(r.csi_code, ""), "csi_auto_confidence": r.csi_auto_confidence,
         "submitted_by": r.submitted_by,
         "submitted_by_user_id": r.submitted_by_user_id,
         "vendor": r.vendor, "receipt_date": r.receipt_date.isoformat(), "amount": num(r.amount),
@@ -691,7 +691,7 @@ def serialize_timesheet(t: m.TimesheetEntry, punch: Optional[dict] = None) -> di
     return {
         "id": t.id, "company_id": t.company_id, "job_id": t.job_id,
         "job_name": t.job.name if t.job else None, "job_number": t.job.job_number if t.job else None,
-        "csi_code": t.csi_code, "csi_title": CSI_TITLES.get(t.csi_code, ""), "csi_auto_confidence": t.csi_auto_confidence,
+        "csi_code": t.csi_code, "csi_title": ALL_CSI_TITLES.get(t.csi_code, ""), "csi_auto_confidence": t.csi_auto_confidence,
         "employee_id": t.employee_id,
         "employee_name": t.employee.name if t.employee else None, "work_date": t.work_date.isoformat(),
         "regular_hours": float(t.regular_hours), "overtime_hours": float(t.overtime_hours),

@@ -32,6 +32,22 @@ CSI_DIVISIONS: list[tuple[str, str]] = [
     ("33", "Utilities"),
 ]
 CSI_TITLES = dict(CSI_DIVISIONS)
+# Other MasterFormat 2016 divisions. Not seeded by default (the app's core 24 above), but valid when a company has the
+# cost code - e.g. the JobTread sync (Phase 9) auto-creates 00 / 41 when JobTread budgets or bills use them.
+CSI_EXTENDED_DIVISIONS: list[tuple[str, str]] = [
+    ("00", "Procurement and Contracting Requirements"),
+    ("34", "Transportation"),
+    ("35", "Waterway and Marine Construction"),
+    ("40", "Process Interconnections"),
+    ("41", "Material Processing and Handling Equipment"),
+    ("42", "Process Heating, Cooling, and Drying Equipment"),
+    ("43", "Process Gas and Liquid Handling, Purification, and Storage Equipment"),
+    ("44", "Pollution and Waste Control Equipment"),
+    ("45", "Industry-Specific Manufacturing Equipment"),
+    ("46", "Water and Wastewater Equipment"),
+    ("48", "Electrical Power Generation"),
+]
+ALL_CSI_TITLES = dict(sorted(CSI_DIVISIONS + CSI_EXTENDED_DIVISIONS))
 
 _LEADING = re.compile(r"^\s*(?:div(?:ision)?\s*[.#:\-]?\s*)?(\d+)", re.IGNORECASE)
 
@@ -49,7 +65,7 @@ def normalize_csi_code(raw: object) -> str:
         code = digits[:2]
     else:
         raise ValueError(f"Could not read a CSI MasterFormat division from {raw!r}")
-    if code not in CSI_TITLES:
+    if code not in ALL_CSI_TITLES:
         raise ValueError(f"Division {code} is not a CSI MasterFormat division in this app "
                          f"(valid: {', '.join(CSI_TITLES)})")
     return code

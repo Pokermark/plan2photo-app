@@ -153,7 +153,7 @@
       <p class="fine" id="crewMapNote"></p>
       <div class="tablewrap"><table class="costing crewtable" id="crewMapTable"></table></div>
     </div>
-    <div class="panel" data-perm="timesheets.submit">
+    <div class="panel" id="crewTsPanel" data-perm="timesheets.submit_any">
       <h2>Crew Timesheet</h2>
       <form id="tsForm" class="form">
         <div class="grid2">
@@ -387,6 +387,17 @@
         <p class="fine">Subcontractors only see the jobs checked here (job name, city and status &mdash; no contract values, budgets or costs), those jobs' chat channels, and their own uploads.</p>
         <div id="subsAdmin" class="queue"></div>
       </div>
+      <div class="panel span-all" id="jtCard" data-perm="integrations.manage">
+        <h2>Integrations &middot; JobTread Sync</h2>
+        <div id="jtStatus" role="status"></div>
+        <label class="inline"><input type="checkbox" id="jtSkip" checked> Skip Template &amp; test records</label>
+        <div class="btnrow">
+          <button type="button" class="ghost" id="jtPreview">Preview Sync</button>
+          <button type="button" class="primary" id="jtSync">Sync from JobTread</button>
+        </div>
+        <p class="fine">Read-only: imports JobTread jobs, vendors &amp; customers, budgets (rolled up by CSI division and labor / sub / equipment / material) and <b>approved</b> vendor bills as approved job actuals. Nothing is ever changed in JobTread, and re-running never duplicates anything.</p>
+        <div id="jtResult"></div>
+      </div>
     </div>
   </section>
   <section id="tab-chat" class="tab">
@@ -479,5 +490,6 @@
 <script src="/chat.js"></script>
 <script src="/crewmap.js"></script>
 <script src="/subportal.js"></script>
+<script src="/jobtread.js"></script>
 </body>
 </html>
