@@ -30,8 +30,18 @@ def uploads_dir() -> Path:
     return p
 
 
+def _normalize_db_url(url: str) -> str:
+    url = url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
 def database_url() -> str:
-    return os.environ.get("CONTRACTOR_OPS_DATABASE_URL") or f"sqlite:///{data_dir() / 'contractor_ops.db'}"
+    raw = os.environ.get("CONTRACTOR_OPS_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    return _normalize_db_url(raw) if raw else f"sqlite:///{data_dir() / 'contractor_ops.db'}"
 
 
 _engine: Optional[Engine] = None
@@ -45,10 +55,13 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
     if _engine is not None:
         _engine.dispose()
     kwargs: dict = {}
+    url = _normalize_db_url(url)
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
         if ":///" in url and ":memory:" not in url:
             Path(url.split(":///", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
+    else:
+        kwargs["pool_pre_ping"] = True
     _engine = create_engine(url, **kwargs)
     if url.startswith("sqlite"):
         @event.listens_for(_engine, "connect")
