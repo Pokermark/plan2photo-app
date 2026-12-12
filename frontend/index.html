@@ -133,12 +133,28 @@
         <div id="clockCsi" class="csipill" aria-live="polite"></div>
         <label class="inline gpsrow"><input type="checkbox" id="clockGps" checked> Include GPS location</label>
         <div id="clockGpsNote" class="fine"></div>
+        <div class="clockverify" id="clockVerifyIn">
+          <label class="pinwrap" id="clockPinWrapIn"><span id="clockPinLblIn">4-digit PIN</span>
+            <input id="clockPinIn" class="pinbox" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="one-time-code" placeholder="&bull;&bull;&bull;&bull;" aria-label="4-digit clock PIN"></label>
+          <label class="photobtn" for="clockPhotoIn"><span id="clockPhotoLblIn">&#128247; Take Photo (Required)</span>
+            <input id="clockPhotoIn" type="file" accept="image/*" capture="user" hidden></label>
+          <img id="clockPhotoPrevIn" class="clockthumb" alt="Clock-in photo preview" hidden>
+        </div>
+        <div id="clockNeedIn" class="fine clockneed" role="status"></div>
         <button class="clockbtn in" id="clockInBtn" type="button">Clock In</button>
       </div>
       <div id="clockIn" hidden>
         <div class="clocktimer" id="clockTimer" role="timer">00:00:00</div>
         <div class="clockmeta" id="clockMeta"></div>
         <label>Break (minutes)<input id="clockBreak" type="number" min="0" max="720" step="5" value="0" inputmode="numeric"></label>
+        <div class="clockverify" id="clockVerifyOut">
+          <label class="pinwrap" id="clockPinWrapOut"><span id="clockPinLblOut">4-digit PIN</span>
+            <input id="clockPinOut" class="pinbox" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="one-time-code" placeholder="&bull;&bull;&bull;&bull;" aria-label="4-digit clock PIN"></label>
+          <label class="photobtn" for="clockPhotoOut"><span id="clockPhotoLblOut">&#128247; Take Photo (Required)</span>
+            <input id="clockPhotoOut" type="file" accept="image/*" capture="user" hidden></label>
+          <img id="clockPhotoPrevOut" class="clockthumb" alt="Clock-out photo preview" hidden>
+        </div>
+        <div id="clockNeedOut" class="fine clockneed" role="status"></div>
         <button class="clockbtn out" id="clockOutBtn" type="button">Clock Out &amp; Submit Hours</button>
       </div>
       <div id="clockQueued" class="fine" hidden></div>

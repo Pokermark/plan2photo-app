@@ -83,7 +83,7 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
 # Railway PostgreSQL database that already has jobs / time_punches from earlier phases). Every column added after
 # a release goes in this list so existing PostgreSQL and SQLite databases upgrade themselves on startup.
 # (table, column, SQLAlchemy type, SQL DEFAULT or None)  -  all additive, nullable, idempotent.
-from sqlalchemy import Float, Integer, String  # noqa: E402
+from sqlalchemy import Float, Integer, LargeBinary, String  # noqa: E402
 
 STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     # Phase 7: jobsite geofence + punch distances
@@ -98,6 +98,12 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("receipts", "jobtread_document_id", String(80), None),
     ("receipts", "external_ref", String(160), None),
     ("job_budget_lines", "external_ref", String(160), None),
+    # Phase 10: clock PIN + required clock-in / clock-out photos
+    ("user_accounts", "clock_pin_hash", String(200), None),
+    ("time_punches", "clock_in_photo_bytes", LargeBinary(), None),
+    ("time_punches", "clock_in_photo_mime", String(64), None),
+    ("time_punches", "clock_out_photo_bytes", LargeBinary(), None),
+    ("time_punches", "clock_out_photo_mime", String(64), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (

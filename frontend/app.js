@@ -218,6 +218,7 @@ function tsItem(t, actions) {
     if (pu.gps_in) clock += ' &middot; <a class="pin" href="' + esc(pu.gps_in.map_url) + '" target="_blank" rel="noopener">&#128205; GPS in</a>';
     if (pu.gps_out) clock += ' &middot; <a class="pin" href="' + esc(pu.gps_out.map_url) + '" target="_blank" rel="noopener">&#128205; GPS out</a>';
     if (!pu.gps_in && !pu.gps_out) clock += " (no GPS)";
+    clock += punchPhotos(pu);
   }
   return '<div class="item"><div><div class="t">' + esc(t.employee_name) + " &middot; " + t.work_date + " " + (actions ? "" : '<span class="tag ' + t.status + '">' + t.status + "</span>") + "</div>" +
     '<div class="m">' + esc(t.job_number) + " &middot; " + t.csi_code + " " + esc(t.csi_title) + autoTag(t.csi_auto_confidence) + " &middot; " + t.regular_hours + " reg + " + t.overtime_hours + " OT" + rate +
@@ -576,6 +577,7 @@ async function doClockIn() {
   const job = $("#clockJob").value, what = $("#clockWhat").value.trim(), crew = clockCrewId();
   if (!job) return toast("Pick a job first", true);
   if (!what) { $("#clockWhat").focus(); return toast("Tell us what you're working on / Diga en qu\u00e9 trabaja", true); }
+  if (!clockReady("In")) return toast(pinRequired() && !PIN_OK($("#clockPinIn").value) ? "Enter your 4-digit PIN" : "A clock-in photo is required", true);
   const tapped = new Date().toISOString(), btn = $("#clockInBtn");
   TC.busy = true; btn.disabled = true;
   try {
@@ -585,7 +587,7 @@ async function doClockIn() {
       gps = await getGps();
       $("#clockGpsNote").textContent = gps ? "" : "No GPS fix - clocking in without location.";
     }
-    const body = Object.assign({ job_id: +job, work_description: what }, gps || {}, can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {});
+    const body = addClockProof("In", Object.assign({ job_id: +job, work_description: what }, gps || {}, can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {}));
     try {
       if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
       const ci = await api("/v1/timeclock/clock-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -598,19 +600,20 @@ async function doClockIn() {
       await queueAdd({ kind: "punch_in", body: body, crew: crew });
       toast("Offline - clock-in saved with the exact time. It syncs automatically.");
     }
-    $("#clockWhat").value = ""; $("#clockCsi").innerHTML = "";
+    $("#clockWhat").value = ""; $("#clockCsi").innerHTML = ""; resetClockVerify("In");
   } catch (e) { fail(e); }
-  finally { TC.busy = false; btn.disabled = false; await renderClock(); }
+  finally { TC.busy = false; await renderClock(); clockReady("In"); }
 }
 async function doClockOut() {
   if (TC.busy || !TC.cur) return;
+  if (!clockReady("Out")) return toast(pinRequired() && !PIN_OK($("#clockPinOut").value) ? "Enter your 4-digit PIN" : "A clock-out photo is required", true);
   const tapped = new Date().toISOString(), btn = $("#clockOutBtn"), crew = clockCrewId();
   TC.busy = true; btn.disabled = true;
   try {
     let gps = null;
     if ($("#clockGps").checked) gps = await getGps();
-    const body = Object.assign({ break_minutes: Math.max(0, parseInt($("#clockBreak").value, 10) || 0) }, gps || {},
-      can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {});
+    const body = addClockProof("Out", Object.assign({ break_minutes: Math.max(0, parseInt($("#clockBreak").value, 10) || 0) }, gps || {},
+      can("timesheets.submit_any") && crew ? { crew_member_id: +crew } : {}));
     const serverId = TC.cur.src === "server" ? TC.cur.p.id : null;
     try {
       if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
@@ -625,11 +628,100 @@ async function doClockOut() {
       await queueAdd({ kind: "punch_out", body: body, crew: crew });
       toast("Offline - clock-out saved with the exact time. It syncs automatically.");
     }
-    $("#clockBreak").value = "0";
+    $("#clockBreak").value = "0"; resetClockVerify("Out");
     await Promise.all([renderQueues(), renderCosting()]);
   } catch (e) { fail(e); }
-  finally { TC.busy = false; btn.disabled = false; await renderClock(); }
+  finally { TC.busy = false; await renderClock(); clockReady("Out"); }
 }
+
+/* ---------- Phase 10: 4-digit PIN + required photo on clock in AND clock out ---------- */
+TC.photo = { In: null, Out: null };
+const PIN_OK = v => /^\d{4}$/.test(v || "");
+function clockSelf() {                       /* mirrors the server: no crew link = always yourself */
+  if (!S.me || !S.me.employee) return true;
+  return clockCrewId() === String(S.me.employee.id);
+}
+function pinRequired() { return clockSelf() || !can("timesheets.submit_any"); }
+/* Phone photos are huge: draw onto a canvas (max 1024 px) and send a ~100-300 KB JPEG so it uploads on weak signal. */
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type || "image/")) return reject(new Error("Please take a photo"));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      try {
+        const max = 1024, k = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        const data = c.toDataURL("image/jpeg", 0.8);
+        URL.revokeObjectURL(url);
+        resolve({ b64: data.split(",")[1], mime: "image/jpeg", url: data });
+      } catch (e) { URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that photo - try again")); };
+    img.src = url;
+  });
+}
+function clockReady(side) {
+  const pin = $("#clockPin" + side).value.trim(), need = pinRequired();
+  const okPin = need ? PIN_OK(pin) : (!pin || PIN_OK(pin)), okPhoto = !!TC.photo[side];
+  const msg = [];
+  if (!okPin) msg.push(need ? "enter your 4-digit PIN" : "PIN must be 4 digits (or leave it blank - manager override)");
+  if (!okPhoto) msg.push("take a photo");
+  const el = $("#clockNeed" + side);
+  el.textContent = msg.length ? "To clock " + (side === "In" ? "in" : "out") + ": " + msg.join(" and ") + "." : "\u2713 Ready";
+  el.className = "fine clockneed" + (msg.length ? "" : " ready");
+  $("#clockPinLbl" + side).textContent = need ? "4-digit PIN" : "Crew PIN (optional - manager override)";
+  const btn = $(side === "In" ? "#clockInBtn" : "#clockOutBtn");
+  if (!TC.busy) btn.disabled = !(okPin && okPhoto);
+  return okPin && okPhoto;
+}
+function resetClockVerify(side) {
+  TC.photo[side] = null; $("#clockPin" + side).value = ""; $("#clockPhoto" + side).value = "";
+  const pv = $("#clockPhotoPrev" + side); pv.hidden = true; pv.removeAttribute("src");
+  $("#clockPhotoLbl" + side).innerHTML = "&#128247; Take Photo (Required)";
+  $("#clockPhoto" + side).closest(".photobtn").classList.remove("ok");
+  clockReady(side);
+}
+function addClockProof(side, body) {
+  const pin = $("#clockPin" + side).value.trim();
+  if (pin) body.pin = pin;
+  body.photo_base64 = TC.photo[side].b64; body.photo_mime = TC.photo[side].mime;
+  return body;
+}
+["In", "Out"].forEach(side => {
+  $("#clockPin" + side).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); clockReady(side); });
+  $("#clockPhoto" + side).addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    $("#clockPhotoLbl" + side).textContent = "Processing photo\u2026";
+    try {
+      TC.photo[side] = await shrinkPhoto(f);
+      const pv = $("#clockPhotoPrev" + side); pv.src = TC.photo[side].url; pv.hidden = false;
+      $("#clockPhotoLbl" + side).innerHTML = "&#10003; Photo ready - tap to retake";
+      e.target.closest(".photobtn").classList.add("ok");
+    } catch (err) { TC.photo[side] = null; $("#clockPhotoLbl" + side).innerHTML = "&#128247; Take Photo (Required)"; toast(err.message, true); }
+    clockReady(side);
+  });
+});
+$("#clockCrew").addEventListener("change", () => { clockReady("In"); clockReady("Out"); });
+function punchPhotos(pu) {
+  if (!pu || (!pu.clock_in_photo_url && !pu.clock_out_photo_url)) return "";
+  const one = (u, l) => u ? '<a class="punchphoto" href="' + esc(u) + '" target="_blank" rel="noopener" title="' + l + ' photo"><img src="' + esc(u) + '" alt="' + l + ' photo" loading="lazy">' + l + "</a>" : "";
+  return '<span class="punchphotos">' + one(pu.clock_in_photo_url, "In") + one(pu.clock_out_photo_url, "Out") + "</span>";
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a.punchphoto");
+  if (!a || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  const m = document.createElement("div");
+  m.className = "photomodal"; m.setAttribute("role", "dialog"); m.innerHTML = '<img alt="Clock photo" src="' + esc(a.getAttribute("href")) + '">';
+  const close = () => { m.remove(); document.removeEventListener("keydown", esc_); };
+  const esc_ = ev => { if (ev.key === "Escape") close(); };
+  m.addEventListener("click", close); document.addEventListener("keydown", esc_);
+  document.body.appendChild(m);
+});
 $("#clockInBtn").addEventListener("click", doClockIn);
+clockReady("In"); clockReady("Out");
 $("#clockOutBtn").addEventListener("click", doClockOut);
 $("#clockWhat").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doClockIn(); } });

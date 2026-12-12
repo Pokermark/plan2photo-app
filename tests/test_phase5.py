@@ -514,8 +514,9 @@ def test_field_unlinked_user_and_anon(login, seeded):
     from backend import auth
     from backend.database import SessionLocal
     with SessionLocal() as s:
-        auth.create_user(s, 1, username="stranger@demo.local", password="Stranger-Pass-2026", role="superintendent", display_name="Nobody Known")
-        auth.create_user(s, 1, username="dana2@demo.local", password="Dana2-Pass-2026", role="pm", display_name="dana whitfield")
+        for u in (auth.create_user(s, 1, username="stranger@demo.local", password="Stranger-Pass-2026", role="superintendent", display_name="Nobody Known"),
+                  auth.create_user(s, 1, username="dana2@demo.local", password="Dana2-Pass-2026", role="pm", display_name="dana whitfield")):
+            u.clock_pin_hash = auth.hash_pin("2468")          # v7.2.0: clocking yourself needs your PIN (test-only value)
         s.commit()
     for user, pw, code in (("stranger@demo.local", "Stranger-Pass-2026", 422), ("dana2@demo.local", "Dana2-Pass-2026", 201)):
         c = TestClient(app)
@@ -632,7 +633,7 @@ def test_frontend_wired_for_phase5():
     for needle in ("punch_in", "punch_out", "/v1/timeclock/clock-in", "/v1/timeclock/clock-out", "co:queue-changed"):
         assert needle in off, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v7.1.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
+    assert "co-shell-v7.2.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
     css = (FRONTEND / "styles.css").read_text()
     assert ".clockbtn" in css and ".clocktimer" in css
     assert "Who is clocked in right now?" in (FRONTEND / "ai_drawer.js").read_text()

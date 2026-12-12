@@ -168,10 +168,11 @@ async function renderUsers() {
   const empOpts = sel => "<option value=''>- not linked -</option>" + emps.map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.name)}</option>`).join("");
   const roleOpts = sel => ROLES.filter(r => r !== "owner" || S.me.role === "owner" || sel === "owner")
     .map(r => `<option ${r === sel ? "selected" : ""}>${r}</option>`).join("");
-  $("#usersTable").innerHTML = `<thead><tr><th>Login</th><th>Role</th><th>Crew link</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead><tbody>${
+  $("#usersTable").innerHTML = `<thead><tr><th>Login</th><th>Role</th><th>Crew link</th><th>Active</th><th>Clock PIN</th><th>Last sign-in</th><th></th></tr></thead><tbody>${
     users.map(u => `<tr data-user="${u.id}"><td class="div">${esc(u.display_name)}<small>${esc(u.username)}${u.is_demo ? " &middot; demo" : ""}</small></td>
       <td><select name="role">${roleOpts(u.role)}</select></td><td><select name="employee_id">${empOpts(u.employee_id)}</select></td>
       <td><label class="switch"><input type="checkbox" name="active" ${u.active ? "checked" : ""}><span></span></label></td>
+      <td>${u.role === "subcontractor" ? '<small class="fine">n/a</small>' : (u.has_clock_pin ? '<span class="tag approved">PIN set</span>' : '<span class="tag flagged">No PIN</span>') + ' <button class="ghost sm" data-userpin="' + u.id + '" data-name="' + esc(u.display_name) + '">Set PIN</button>'}</td>
       <td><small>${u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "never"}</small></td>
       <td class="acts"><button class="ok sm" data-usersave="${u.id}">Save</button><button class="ghost sm" data-userreset="${u.id}" title="Make a one-time link so they can set a new password">Reset Link</button><button class="ghost sm" data-userpw="${u.id}">Set PW</button></td></tr>`).join("")}</tbody>`;
   $("#newUserForm").elements.employee_id.innerHTML = empOpts(null);
@@ -205,3 +206,17 @@ $("#newUserForm").addEventListener("submit", async e => {
   } catch (err) { fail(err); }
 });
 
+
+/* Phase 10: owner / PM set or clear a login's 4-digit time-clock PIN (stored hashed; never shown again) */
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-userpin]");
+  if (!b) return;
+  const pin = prompt("New 4-digit clock PIN for " + b.dataset.name + " (leave blank to remove it). They type it on Clock In and Clock Out.");
+  if (pin === null) return;
+  const v = pin.trim();
+  if (v && !/^\d{4}$/.test(v)) return toast("The clock PIN must be exactly 4 digits", true);
+  try {
+    await api("/v1/auth/users/" + b.dataset.userpin + "/clock-pin", { method: "POST", headers: JSONH, body: JSON.stringify({ pin: v || null }) });
+    toast(v ? "Clock PIN set for " + b.dataset.name : "Clock PIN removed"); renderUsers();
+  } catch (e) { fail(e); }
+});

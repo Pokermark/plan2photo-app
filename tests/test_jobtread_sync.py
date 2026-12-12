@@ -409,7 +409,7 @@ def test_frontend_jobtread_card():
     js = (FRONTEND / "jobtread.js").read_text()
     assert "/v1/integrations/jobtread/" in js and 'run("sync")' in js and 'run("preview")' in js and "skip_test_records" in js
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v7.1.0" in sw and "/jobtread.js" in sw
+    assert "co-shell-v7.2.0" in sw and "/jobtread.js" in sw
 
 
 # ----------------------------------------------------------------------------- v7.1.0 field-role crew timesheet lock-down

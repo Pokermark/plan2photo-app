@@ -50,8 +50,8 @@
     const rows = d.punches.map(p => `<tr>
       <td><b>${esc(p.employee_name || "")}</b><br><small class="fine">${p.status === "open" ? '<span class="tag ok">on the clock</span>' : "clocked out"}</small></td>
       <td>${esc(p.job_number || "")}<br><small class="fine">${esc(p.job_name || "")}</small></td>
-      <td>${esc(when(p.clock_in_at))} ${mapLink(p.clock_in_lat, p.clock_in_lng)}<br>${geofenceBadge(p.clock_in_geofence_status, p.clock_in_distance_ft) || '<small class="fine">-</small>'}</td>
-      <td>${p.clock_out_at ? esc(when(p.clock_out_at)) + " " + mapLink(p.clock_out_lat, p.clock_out_lng) + "<br>" + (geofenceBadge(p.clock_out_geofence_status, p.clock_out_distance_ft) || "") : '<small class="fine">still working</small>'}</td></tr>`).join("");
+      <td>${esc(when(p.clock_in_at))} ${mapLink(p.clock_in_lat, p.clock_in_lng)}${typeof punchPhotos === "function" ? punchPhotos({ clock_in_photo_url: p.clock_in_photo_url }) : ""}<br>${geofenceBadge(p.clock_in_geofence_status, p.clock_in_distance_ft) || '<small class="fine">-</small>'}</td>
+      <td>${p.clock_out_at ? esc(when(p.clock_out_at)) + " " + mapLink(p.clock_out_lat, p.clock_out_lng) + (typeof punchPhotos === "function" ? punchPhotos({ clock_out_photo_url: p.clock_out_photo_url }) : "") + "<br>" + (geofenceBadge(p.clock_out_geofence_status, p.clock_out_distance_ft) || "") : '<small class="fine">still working</small>'}</td></tr>`).join("");
     tbl.innerHTML = "<thead><tr><th>Crew</th><th>Job</th><th>Clock in</th><th>Clock out</th></tr></thead><tbody>" +
       (rows || "<tr><td colspan=4 class='empty'>No punches in this time window.</td></tr>") + "</tbody>";
     const noSite = d.jobs.filter(j => j.site_lat == null).length;

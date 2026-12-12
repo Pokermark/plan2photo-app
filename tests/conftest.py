@@ -30,10 +30,48 @@ def env(tmp_path, monkeypatch):
     return tmp_path
 
 
+# Phase 10 (v7.2.0): clock-in / clock-out need a 4-digit PIN (when you clock yourself) and a photo. These values are
+# TEST-ONLY: every demo login gets TEST_CLOCK_PIN in the 'seeded' fixture, and older timeclock tests get the PIN + a tiny
+# PNG added to their JSON clock requests automatically (tests/test_clock_pin_photo.py checks the rules without it).
+TEST_CLOCK_PIN = "2468"
+TINY_PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+NO_AUTO_CLOCK_MODULES = ("test_clock_pin_photo",)
+
+
 @pytest.fixture()
 def seeded(env):
     from backend.seed import load_sample_data
-    return load_sample_data()
+    out = load_sample_data()
+    from backend import auth
+    from backend import models as m
+    from backend.database import SessionLocal
+    auth._PIN_FAILS.clear()
+    with SessionLocal() as s:
+        for u in s.query(m.UserAccount).all():
+            if u.role != "subcontractor":
+                u.clock_pin_hash = auth.hash_pin(TEST_CLOCK_PIN)
+        s.commit()
+    return out
+
+
+@pytest.fixture(autouse=True)
+def _auto_clock_pin_photo(request, monkeypatch):
+    """Older tests post JSON clock-ins without PIN / photo: fill them in (only if the test didn't send its own)."""
+    if request.module.__name__.rsplit(".", 1)[-1] in NO_AUTO_CLOCK_MODULES:
+        return
+    from fastapi.testclient import TestClient
+    orig = TestClient.post
+
+    def post(self, url, *args, **kwargs):
+        path = str(url)
+        if path.endswith(("/v1/timeclock/clock-in", "/v1/timeclock/clock-out")) and "files" not in kwargs:
+            body = kwargs.get("json")
+            if body is None and not args and "data" not in kwargs and "content" not in kwargs:
+                body = {}
+            if isinstance(body, dict):
+                kwargs["json"] = {"pin": TEST_CLOCK_PIN, "photo_base64": TINY_PNG_B64, **body}
+        return orig(self, url, *args, **kwargs)
+    monkeypatch.setattr(TestClient, "post", post)
 
 
 @pytest.fixture()

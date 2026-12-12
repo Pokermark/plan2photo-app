@@ -125,11 +125,79 @@ def _check_password(pw: str) -> None:
         raise ValidationError(f"Password must be at least {MIN_PASSWORD_LEN} characters")
 
 
+# ----------------------------------------------------------------------------- Phase 10: 4-digit clock PIN
+import re as _re  # noqa: E402
+
+PIN_RE = _re.compile(r"^\d{4}$")
+PIN_ITERATIONS = 200_000
+PIN_MAX_FAILS = 5
+PIN_LOCK_SECONDS = 15 * 60
+_PIN_FAILS: dict[int, list[float]] = {}
+
+
+def hash_pin(pin: str) -> str:
+    """Salted PBKDF2-HMAC-SHA256 (per-record 16-byte salt). Format: pbkdf2_sha256$iterations$salt_b64$hash_b64."""
+    if not isinstance(pin, str) or not PIN_RE.match(pin):
+        raise ValidationError("The clock PIN must be exactly 4 digits")
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, PIN_ITERATIONS, dklen=32)
+    return "$".join(["pbkdf2_sha256", str(PIN_ITERATIONS), base64.b64encode(salt).decode(), base64.b64encode(dk).decode()])
+
+
+def verify_pin(pin: Optional[str], stored: Optional[str]) -> bool:
+    if not pin or not stored or not PIN_RE.match(str(pin)):
+        return False
+    try:
+        algo, iters, salt, want = stored.split("$")
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", str(pin).encode("utf-8"), base64.b64decode(salt), int(iters), dklen=32)
+        return hmac.compare_digest(dk, base64.b64decode(want))
+    except (ValueError, TypeError):
+        return False
+
+
+def pin_locked(user_id: int) -> bool:
+    now = time.time()
+    fails = [t for t in _PIN_FAILS.get(user_id, []) if now - t < PIN_LOCK_SECONDS]
+    _PIN_FAILS[user_id] = fails
+    return len(fails) >= PIN_MAX_FAILS
+
+
+def record_pin_failure(user_id: int) -> None:
+    _PIN_FAILS.setdefault(user_id, []).append(time.time())
+
+
+def clear_pin_failures(user_id: int) -> None:
+    _PIN_FAILS.pop(user_id, None)
+
+
+def set_clock_pin(session: Session, company_id: int, user_id: int, pin: Optional[str], by: Principal,
+                  channel: str = "api") -> m.UserAccount:
+    """Owner / PM (users.manage) set or clear (pin=None) a login's 4-digit clock PIN. Only an owner may touch an owner."""
+    u = get_user(session, company_id, user_id)
+    if u.role == "owner" and by.role != "owner":
+        raise PermissionError("Only an owner can set an owner's clock PIN")
+    if u.role == "subcontractor":
+        raise ValidationError("Subcontractor portal logins do not use the time clock")
+    if pin is None or str(pin).strip() == "":
+        u.clock_pin_hash = None
+        action = "user.clock_pin_clear"
+    else:
+        u.clock_pin_hash = hash_pin(str(pin).strip())
+        action = "user.clock_pin_set"
+    clear_pin_failures(u.id)
+    session.flush()
+    audit(session, company_id, action, "user_account", u.id, by.display_name or "API user", channel,
+          {"username": u.username})                       # never the PIN
+    return u
+
+
 # ----------------------------------------------------------------------------- users
 def serialize_user(u: m.UserAccount) -> dict:
     return {"id": u.id, "company_id": u.company_id, "username": u.username, "display_name": u.display_name,
             "role": u.role, "employee_id": u.employee_id, "employee_name": u.employee.name if u.employee else None,
-            "active": u.active, "is_demo": u.is_demo,
+            "active": u.active, "is_demo": u.is_demo, "has_clock_pin": bool(u.clock_pin_hash),
             "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
 
 

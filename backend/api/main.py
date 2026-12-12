@@ -21,6 +21,7 @@ from typing import Annotated, Callable, Iterator, Literal, Optional
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel as _PinBase
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -358,6 +359,20 @@ def _public_base(request: Request) -> str:
     return f"{proto}://{host}"
 
 
+class _ClockPinBody(_PinBase):
+    pin: Optional[str] = None                         # 4 digits; null / "" clears it
+
+
+def _set_pin(user_id: int, body: "_ClockPinBody", db, cid, p, actor):
+    return auth.serialize_user(auth.set_clock_pin(db, cid, user_id, body.pin, p, actor[1]))
+
+
+@auth_router.post("/users/{user_id}/clock-pin", dependencies=[need("users.manage")],
+                  summary="Owner / PM: set (4 digits) or clear (null) a login's time-clock PIN. Never returned - only has_clock_pin.")
+def post_user_clock_pin(user_id: int, body: _ClockPinBody, db: DB, cid: CID, p: P, actor: ACTOR):
+    return _set_pin(user_id, body, db, cid, p, actor)
+
+
 @auth_router.post("/invites", status_code=201, dependencies=[need("users.manage")],
                   summary="Create a one-time invite link (or kind='reset' password-reset link). The link is shown ONCE.")
 def post_invite(body: InviteCreate, request: Request, p: P, db: DB):
@@ -398,6 +413,12 @@ def post_accept_invite(body: AcceptInviteRequest, request: Request, response: Re
 def get_companies(db: DB, p: P):
     rows = ops.list_companies(db)
     return rows if p.kind != "user" else [c for c in rows if c["id"] == p.company_id]
+
+
+@v1.post("/users/{user_id}/clock-pin", tags=["auth"], dependencies=[need("users.manage")],
+         summary="Alias of /v1/auth/users/{user_id}/clock-pin")
+def post_user_clock_pin_alias(user_id: int, body: _ClockPinBody, db: DB, cid: CID, p: P, actor: ACTOR):
+    return _set_pin(user_id, body, db, cid, p, actor)
 
 
 @v1.post("/companies", status_code=201, tags=["companies"], dependencies=[need("companies.manage")])
@@ -714,17 +735,76 @@ def get_timeclock_map(db: DB, p: P, hours: int = Query(24, ge=1, le=168)):
     return timeclock.crew_map(db, p, hours)
 
 
-@v1.post("/timeclock/clock-in", status_code=201, tags=["timeclock"], dependencies=[_CLOCK_USE])
-def post_clock_in(body: ClockInRequest, db: DB, p: P, actor: ACTOR):
-    pu = timeclock.clock_in(db, p, actor[0], actor[1], **body.model_dump())
+_CLOCK_BODY_DOC = {"requestBody": {"content": {
+    "application/json": {"schema": {"type": "object", "description":
+        "Clock fields (job_id, work_description, crew_member_id, lat/lng, ...) plus pin (4 digits), "
+        "photo_base64 (JPEG/PNG/WebP/GIF, max 5 MB, data-URL ok) and optional photo_mime."}},
+    "multipart/form-data": {"schema": {"type": "object", "properties": {
+        "photo": {"type": "string", "format": "binary"}, "pin": {"type": "string"}}}}}, "required": True}}
+
+
+async def _clock_request(request: Request, model, which: str):
+    """JSON (photo_base64) or multipart/form-data (photo file) -> (validated model, pin, (bytes, mime) | None)."""
+    from fastapi.exceptions import RequestValidationError
+    from pydantic import ValidationError as PydValidationError
+    ctype = (request.headers.get("content-type") or "").lower()
+    raw = None
+    if ctype.startswith("multipart/form-data") or ctype.startswith("application/x-www-form-urlencoded"):
+        form = await request.form()
+        data = {}
+        for k, v in form.multi_items():
+            if hasattr(v, "read"):
+                if k == "photo":
+                    raw = await v.read(timeclock.MAX_PHOTO_BYTES + 1)
+                continue
+            if str(v).strip() != "":
+                data[k] = v
+    else:
+        try:
+            data = await request.json() if (await request.body()) else {}
+        except ValueError:
+            raise HTTPException(422, "Send JSON or multipart/form-data")
+        if not isinstance(data, dict):
+            raise HTTPException(422, "Send a JSON object")
+    pin = data.pop("pin", None)
+    b64 = data.pop("photo_base64", None)
+    data.pop("photo_mime", None)                      # the real type is read from the image bytes
+    try:
+        body = model.model_validate(data)
+    except PydValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False))
+    photo = timeclock.decode_photo(raw=raw, b64=b64, which=which)
+    return body, (str(pin) if pin is not None else None), photo
+
+
+@v1.post("/timeclock/clock-in", status_code=201, tags=["timeclock"], dependencies=[_CLOCK_USE], openapi_extra=_CLOCK_BODY_DOC,
+         summary="Clock in: 4-digit PIN (yourself) + REQUIRED photo. JSON with photo_base64, or multipart with a photo file.")
+async def post_clock_in(request: Request, db: DB, p: P, actor: ACTOR):
+    body, pin, photo = await _clock_request(request, ClockInRequest, "clock-in")
+    pu = timeclock.clock_in(db, p, actor[0], actor[1], pin=pin, photo=photo, **body.model_dump())
     return {"punch": _punch_json(p, pu)}
 
 
-@v1.post("/timeclock/clock-out", tags=["timeclock"], dependencies=[_CLOCK_USE],
-         summary="Clock out: computes hours, creates a pending timesheet entry. Pay fields are stripped for field.")
-def post_clock_out(body: ClockOutRequest, db: DB, p: P, actor: ACTOR):
-    pu, ts = timeclock.clock_out(db, p, actor[0], actor[1], **body.model_dump())
+@v1.post("/timeclock/clock-out", tags=["timeclock"], dependencies=[_CLOCK_USE], openapi_extra=_CLOCK_BODY_DOC,
+         summary="Clock out: 4-digit PIN + REQUIRED photo; creates a pending timesheet entry. Pay fields are stripped for field.")
+async def post_clock_out(request: Request, db: DB, p: P, actor: ACTOR):
+    body, pin, photo = await _clock_request(request, ClockOutRequest, "clock-out")
+    pu, ts = timeclock.clock_out(db, p, actor[0], actor[1], pin=pin, photo=photo, **body.model_dump())
     return {"punch": _punch_json(p, pu), "timesheet": ts_view(p, ops.serialize_timesheet(ts, timeclock.punch_brief(pu)))}
+
+
+@v1.get("/timeclock/punches/{punch_id}/photo/{side}", tags=["timeclock"], dependencies=[_CLOCK_ANY],
+        summary="Clock-in / clock-out photo. Office roles: any company punch; field: only their own.")
+def get_punch_photo(punch_id: int, side: Literal["in", "out"], db: DB, p: P):
+    pu = timeclock.get_punch(db, p.company_id, punch_id)
+    if not p.can("timeclock.view_all") and (p.employee_id is None or pu.crew_member_id != p.employee_id):
+        raise HTTPException(403, "You can only see your own clock photos")
+    data = pu.clock_in_photo_bytes if side == "in" else pu.clock_out_photo_bytes
+    mime = pu.clock_in_photo_mime if side == "in" else pu.clock_out_photo_mime
+    if not data or not mime:
+        raise HTTPException(404, f"No clock-{side} photo on punch {punch_id}")
+    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=86400",
+                                                    "X-Content-Type-Options": "nosniff"})
 
 
 @v1.get("/timeclock/punches", tags=["timeclock"], dependencies=[_CLOCK_ANY],

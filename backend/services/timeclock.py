@@ -26,6 +26,106 @@ MAX_FUTURE = timedelta(minutes=5)          # tolerated device clock skew
 MAX_OFFLINE_AGE = timedelta(days=14)       # an offline punch older than this is rejected
 MAX_SHIFT_HOURS = 24
 
+# ----------------------------------------------------------------------------- Phase 10: PIN + required photo
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
+
+
+class ClockPinError(ops.ServiceError):
+    status_code = 400
+
+
+class ClockPinLocked(ops.ServiceError):
+    status_code = 429
+
+
+def sniff_image(data: bytes) -> Optional[str]:
+    """Real image type from the magic bytes (the browser's claimed type is not trusted)."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def decode_photo(raw: Optional[bytes] = None, b64: Optional[str] = None, which: str = "clock-in") -> Optional[tuple[bytes, str]]:
+    """bytes (multipart) or base64 / data-URL (JSON) -> (bytes, sniffed mime). None when nothing was sent."""
+    import base64
+    import binascii
+    if raw is None and b64:
+        s = str(b64).strip()
+        if s.startswith("data:") and "," in s:
+            s = s.split(",", 1)[1]
+        if len(s) > (MAX_PHOTO_BYTES * 4) // 3 + 16:
+            raise ops.ValidationError(f"The {which} photo is too large (max 5 MB)")
+        try:
+            raw = base64.b64decode(s, validate=False)
+        except (binascii.Error, ValueError):
+            raise ops.ValidationError(f"The {which} photo could not be read (bad base64)")
+    if not raw:
+        return None
+    if len(raw) > MAX_PHOTO_BYTES:
+        raise ops.ValidationError(f"The {which} photo is too large (max 5 MB)")
+    mime = sniff_image(raw)
+    if mime is None:
+        raise ops.ValidationError(f"The {which} photo must be a JPEG, PNG, WebP or GIF image")
+    return raw, mime
+
+
+def _require_photo(photo: Optional[tuple[bytes, str]], which: str) -> tuple[bytes, str]:
+    if not photo or not photo[0]:
+        raise ops.ValidationError(f"A {which} photo is required")
+    return photo
+
+
+def _check_pin(session: Session, p: Principal, emp: m.Employee, pin: Optional[str]) -> None:
+    """Clocking YOURSELF: your own 4-digit PIN is required. A manager (timesheets.submit_any) clocking a crew member on
+    their behalf may override (no PIN) - but a PIN that IS typed must be the manager's or the crew member's.
+    Service / API-key callers (automation) act as the owner and skip the PIN; the photo is still required."""
+    from .. import auth
+    if p.kind != "user" or p.user_id is None:
+        return
+    me = session.get(m.UserAccount, p.user_id)
+    pin = (str(pin).strip() if pin is not None else "") or None
+    self_clock = p.employee_id is None or emp.id == p.employee_id
+    if not self_clock:
+        if pin is None:
+            return                                             # manager override
+        cands = [me] + list(session.scalars(select(m.UserAccount).where(
+            m.UserAccount.company_id == p.company_id, m.UserAccount.employee_id == emp.id, m.UserAccount.active.is_(True))))
+        if auth.pin_locked(me.id):
+            raise ClockPinLocked("Too many wrong PIN attempts - wait 15 minutes")
+        if any(auth.verify_pin(pin, u.clock_pin_hash) for u in cands if u is not None):
+            auth.clear_pin_failures(me.id)
+            return
+        auth.record_pin_failure(me.id)
+        raise ClockPinError("Wrong clock PIN")
+    if me is None or not me.clock_pin_hash:
+        raise ClockPinError("Ask your manager to set your 4-digit clock PIN in Setup > Users" if p.role == "field"
+                            else "Set your 4-digit clock PIN in Setup > Users first")
+    if pin is None or not auth.PIN_RE.match(pin):
+        raise ClockPinError("Enter your 4-digit clock PIN")
+    if auth.pin_locked(me.id):
+        raise ClockPinLocked("Too many wrong PIN attempts - wait 15 minutes")
+    if not auth.verify_pin(pin, me.clock_pin_hash):
+        auth.record_pin_failure(me.id)
+        raise ClockPinError("Wrong clock PIN")
+    auth.clear_pin_failures(me.id)
+
+
+def photo_url(pu: m.TimePunch, side: str) -> Optional[str]:
+    mime = pu.clock_in_photo_mime if side == "in" else pu.clock_out_photo_mime
+    return f"/v1/timeclock/punches/{pu.id}/photo/{side}" if mime else None
+
+
+def _photo_fields(pu: m.TimePunch) -> dict:
+    return {"has_clock_in_photo": bool(pu.clock_in_photo_mime), "has_clock_out_photo": bool(pu.clock_out_photo_mime),
+            "clock_in_photo_url": photo_url(pu, "in"), "clock_out_photo_url": photo_url(pu, "out")}
+
 
 # ----------------------------------------------------------------------------- time helpers
 def _aware(dt: datetime) -> datetime:
@@ -98,7 +198,7 @@ def punch_brief(pu: m.TimePunch) -> dict:
             "csi_confidence": pu.csi_confidence,
             "gps_in": _gps(pu.clock_in_lat, pu.clock_in_lng, pu.clock_in_accuracy_m),
             "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m),
-            **_geofence_fields(pu)}
+            **_geofence_fields(pu), **_photo_fields(pu)}
 
 
 def worked_hours(pu: m.TimePunch) -> Optional[float]:
@@ -122,7 +222,8 @@ def serialize_punch(pu: m.TimePunch, now: Optional[datetime] = None) -> dict:
             "gps_in": _gps(pu.clock_in_lat, pu.clock_in_lng, pu.clock_in_accuracy_m),
             "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m),
             "status": pu.status, "timesheet_id": pu.timesheet_id, "elapsed_minutes": elapsed,
-            "worked_hours": worked_hours(pu), "created_at": _iso(pu.created_at), **_geofence_fields(pu)}
+            "worked_hours": worked_hours(pu), "created_at": _iso(pu.created_at), **_geofence_fields(pu),
+            **_photo_fields(pu)}
 
 
 def _hours(clock_in: datetime, clock_out: datetime, break_minutes: int) -> Decimal:
@@ -169,11 +270,14 @@ def _classify(session: Session, company_id: int, text: str) -> tuple[str, str]:
 def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id: int, work_description: str = "",
              csi_division: Any = None, lat: Optional[float] = None, lng: Optional[float] = None,
              accuracy_m: Optional[float] = None, crew_member_id: Optional[int] = None,
-             clock_in_at: Any = None) -> m.TimePunch:
+             clock_in_at: Any = None, pin: Optional[str] = None,
+             photo: Optional[tuple[bytes, str]] = None) -> m.TimePunch:
     cid = p.company_id
     emp = resolve_crew(session, p, crew_member_id)
     if not emp.active:
         raise ops.ValidationError(f"{emp.name} is inactive")
+    _check_pin(session, p, emp, pin)
+    photo = _require_photo(photo, "clock-in")
     job = ops.get_job(session, cid, job_id)
     desc = (work_description or "").strip()[:300]
     manual = csi_division is not None and str(csi_division).strip() != ""
@@ -191,7 +295,8 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
         code, conf = _classify(session, cid, desc)
     pu = m.TimePunch(company_id=cid, job_id=job.id, crew_member_id=emp.id, user_id=p.user_id, work_description=desc,
                      csi_division=code, csi_confidence=conf, clock_in_at=when, break_minutes=0,
-                     clock_in_lat=lat, clock_in_lng=lng, clock_in_accuracy_m=accuracy_m, status="active")
+                     clock_in_lat=lat, clock_in_lng=lng, clock_in_accuracy_m=accuracy_m, status="active",
+                     clock_in_photo_bytes=photo[0], clock_in_photo_mime=photo[1])
     pu.clock_in_geofence_status, pu.clock_in_distance_ft = geofence.evaluate(job, lat, lng)     # recorded, never blocks
     session.add(pu)
     try:
@@ -209,7 +314,8 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
 def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch_id: Optional[int] = None,
               crew_member_id: Optional[int] = None, work_description: Optional[str] = None, break_minutes: int = 0,
               lat: Optional[float] = None, lng: Optional[float] = None, accuracy_m: Optional[float] = None,
-              clock_out_at: Any = None) -> tuple[m.TimePunch, m.TimesheetEntry]:
+              clock_out_at: Any = None, pin: Optional[str] = None,
+              photo: Optional[tuple[bytes, str]] = None) -> tuple[m.TimePunch, m.TimesheetEntry]:
     cid = p.company_id
     if punch_id is not None:
         pu = get_punch(session, cid, punch_id)
@@ -222,6 +328,8 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
             raise ops.ConflictError(f"{emp.name} is not clocked in")
     if pu.status != "active":
         raise ops.ConflictError(f"Punch #{pu.id} is already {pu.status}")
+    _check_pin(session, p, pu.crew_member, pin)
+    photo = _require_photo(photo, "clock-out")
     now = datetime.now(timezone.utc)
     out_at = _device_time(clock_out_at, "clock_out_at", now)
     in_at = _aware(pu.clock_in_at)
@@ -257,6 +365,7 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
         regular_hours=hours, overtime_hours=0, notes=" | ".join(parts), actor=actor, channel=channel,
         created_by_user_id=p.user_id, csi_auto=None if pu.csi_confidence == "manual" else pu.csi_confidence)
     pu.clock_out_at, pu.break_minutes, pu.status, pu.timesheet_id = out_at, brk, "completed", ts.id
+    pu.clock_out_photo_bytes, pu.clock_out_photo_mime = photo
     if lat is not None:
         pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m = lat, lng, accuracy_m
     pu.clock_out_geofence_status, pu.clock_out_distance_ft = geofence.evaluate(pu.job, lat, lng)   # recorded, never blocks
@@ -322,7 +431,8 @@ def crew_map(session: Session, p: Principal, hours: int = 24) -> dict:
             "clock_in_geofence_label": geofence.label(pu.clock_in_geofence_status, pu.clock_in_distance_ft),
             "clock_out_at": _iso(pu.clock_out_at), "clock_out_lat": pu.clock_out_lat, "clock_out_lng": pu.clock_out_lng,
             "clock_out_distance_ft": pu.clock_out_distance_ft, "clock_out_geofence_status": pu.clock_out_geofence_status,
-            "clock_out_geofence_label": geofence.label(pu.clock_out_geofence_status, pu.clock_out_distance_ft)})
+            "clock_out_geofence_label": geofence.label(pu.clock_out_geofence_status, pu.clock_out_distance_ft),
+            **_photo_fields(pu)})
     return {"hours": hours, "scope": "all" if all_view else "mine", "generated_at": _iso(now), "jobs": jobs,
             "punches": punches, "counts": {"open": sum(1 for x in punches if x["status"] == "open"),
                                            "outside": sum(1 for x in punches if "outside" in (x["clock_in_geofence_status"], x["clock_out_geofence_status"]))}}

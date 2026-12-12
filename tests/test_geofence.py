@@ -312,14 +312,16 @@ def test_init_engine_upgrades_old_database_and_app_works(tmp_path, monkeypatch):
 def test_migration_sql_for_postgres_and_sqlite():
     have = {"jobs": {"id", "name"}, "time_punches": {"id"}}
     pg = database.migration_statements("postgresql", have)
-    assert len(pg) == 7 and all(" ADD COLUMN IF NOT EXISTS " in s for s in pg)
+    expected = sum(1 for t, _, _, _ in database.STARTUP_COLUMNS if t in have)     # 7 (Phase 7) + 4 photo columns (Phase 10)
+    assert expected == 11
+    assert len(pg) == expected and all(" ADD COLUMN IF NOT EXISTS " in s for s in pg)
     assert "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS site_lat FLOAT" in pg[0]
     assert any("geofence_radius_ft INTEGER DEFAULT 500" in s for s in pg)
     assert any("clock_in_geofence_status VARCHAR(20)" in s for s in pg)
     lite = database.migration_statements("sqlite", have)
-    assert len(lite) == 7 and not any("IF NOT EXISTS" in s for s in lite)
+    assert len(lite) == expected and not any("IF NOT EXISTS" in s for s in lite)
     # already-upgraded tables produce no statements on either dialect; missing tables are left to create_all
-    full = {t: set(cols) | NEW_COLS[t] for t, cols in have.items()}
+    full = {t: set(cols) | NEW_COLS[t] | {c for tt, c, _, _ in database.STARTUP_COLUMNS if tt == t} for t, cols in have.items()}
     assert database.migration_statements("postgresql", full) == [] and database.migration_statements("sqlite", full) == []
     assert database.migration_statements("postgresql", {}) == []
 
@@ -327,7 +329,7 @@ def test_migration_sql_for_postgres_and_sqlite():
 # ============================================================================= wiring
 def test_version_and_frontend_wiring(login):
     c = login("owner")
-    assert c.get("/health").json()["version"] == "7.1.0"
+    assert c.get("/health").json()["version"] == "7.2.0"
     assert "/v1/timeclock/map" in c.get("/openapi.json").json()["paths"]
     html = (FRONTEND / "index.html").read_text()
     for needle in ('name="site_lat"', 'name="site_lng"', 'name="geofence_radius_ft"', "Use My Current Location", 'id="crewMapPanel"',
@@ -340,4 +342,4 @@ def test_version_and_frontend_wiring(login):
     app = (FRONTEND / "app.js").read_text()
     assert "geolocation" in app and "geoHere" in (FRONTEND / "setup.js").read_text()
     assert "geofenceBadge" in app and "Outside geofence" in app and "No GPS" in app
-    assert "co-shell-v7.1.0" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v7.2.0" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()

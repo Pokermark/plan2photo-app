@@ -281,3 +281,12 @@ Set `JOBTREAD_GRANT_KEY` (JobTread > Settings > API > Grants; `JOBTREAD_API_KEY`
 v7.1.0 also locks crew timesheets down for the **field** role: field users only get their own Time Clock and their own
 punches / hours. The Crew Timesheet form needs `timesheets.submit_any` and the Crew Map (`/v1/timeclock/map`) needs
 `timeclock.view_all` (owner, PM, bookkeeper, superintendent).
+
+
+## Phase 10 (v7.2.0): clock PIN + required photo
+
+- Every clock-in AND clock-out needs a 4-digit PIN and a photo (JPEG/PNG/WebP/GIF, max 5 MB; the app shrinks phone photos to 1024 px JPEG).
+- Owner/PM set PINs in Setup > Users > Set PIN (blank clears). PINs are stored only as salted PBKDF2-SHA256 hashes; the API exposes just has_clock_pin. Only an owner can set an owner's PIN. 5 wrong PINs lock clocking for 15 minutes.
+- A manager clocking a crew member in/out may leave the PIN blank (override); the photo is still required.
+- API: POST /v1/timeclock/clock-in and /clock-out accept JSON (pin, photo_base64, photo_mime) or multipart (form fields + file field "photo"). POST /v1/users/{id}/clock-pin sets a PIN. Photos: GET /v1/timeclock/punches/{id}/photo/in or /out (office roles any punch, field only their own, subcontractors never).
+- Startup migration adds user_accounts.clock_pin_hash and the four time_punches photo columns with no data loss.
