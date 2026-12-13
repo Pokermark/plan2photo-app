@@ -1690,6 +1690,83 @@ def get_aia_pay_app_pdf(pay_app_id: int, db: DB, cid: CID):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+
+# ----------------------------------------------------------------------------- Phase 20 (v8.5.0): daily field logs & job schedules
+from ..schemas import DailyLogCreate, DailyLogUpdate, ScheduleTaskCreate, ScheduleTaskUpdate  # noqa: E402
+from ..services import field_ops  # noqa: E402
+
+DateQ = Annotated[Optional[str], Query(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+
+
+@v1.get("/jobs/{job_id}/daily-logs", tags=["field-ops"], dependencies=[need("dailylogs.view")],
+        summary="Daily field logs (newest first), each with photo_count / photo_ids of job photos sent in that day")
+def get_daily_logs(job_id: int, db: DB, cid: CID, start_date: DateQ = None, end_date: DateQ = None):
+    return field_ops.list_logs(db, cid, job_id, start_date, end_date)
+
+
+@v1.post("/jobs/{job_id}/daily-logs", status_code=201, tags=["field-ops"], dependencies=[need("dailylogs.write")],
+         summary="New daily log (one per job per day)")
+def post_daily_log(job_id: int, body: DailyLogCreate, db: DB, cid: CID, actor: ACTOR):
+    return field_ops.create_log(db, cid, job_id, body.model_dump(exclude_none=True), *actor)
+
+
+@v1.get("/jobs/{job_id}/daily-logs/weekly-report.pdf", tags=["field-ops"], dependencies=[need("dailylogs.view")],
+        summary="Branded Calhoun & Co Weekly Owner Update PDF (default: the last 7 days)")
+def get_weekly_report_pdf(job_id: int, db: DB, cid: CID, start_date: DateQ = None, end_date: DateQ = None):
+    pdf, name = field_ops.weekly_report_pdf(db, cid, job_id, start_date, end_date)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@v1.get("/jobs/{job_id}/daily-logs/weekly-summary", tags=["field-ops"], dependencies=[need("dailylogs.view")],
+        summary="Weekly totals (man-days, weather delay days, photos) + the day-by-day logs")
+def get_weekly_summary(job_id: int, db: DB, cid: CID, start_date: DateQ = None, end_date: DateQ = None):
+    return field_ops.weekly_summary(db, cid, job_id, start_date, end_date)
+
+
+@v1.patch("/daily-logs/{log_id}", tags=["field-ops"], dependencies=[need("dailylogs.write")])
+def patch_daily_log(log_id: int, body: DailyLogUpdate, db: DB, cid: CID, actor: ACTOR):
+    return field_ops.update_log(db, cid, log_id, body.model_dump(exclude_unset=True), *actor)
+
+
+@v1.delete("/daily-logs/{log_id}", tags=["field-ops"], dependencies=[need("dailylogs.delete")])
+def delete_daily_log(log_id: int, db: DB, cid: CID, actor: ACTOR):
+    return field_ops.delete_log(db, cid, log_id, *actor)
+
+
+@v1.get("/jobs/{job_id}/schedule", tags=["field-ops"], dependencies=[need("schedule.view")],
+        summary="Ordered schedule tasks + KPIs (total, completed, in progress, delayed, milestones, overall %) + slip alerts")
+def get_job_schedule(job_id: int, db: DB, cid: CID, as_of: DateQ = None):
+    return field_ops.schedule(db, cid, job_id, as_of)
+
+
+@v1.post("/jobs/{job_id}/schedule", status_code=201, tags=["field-ops"], dependencies=[need("schedule.manage")],
+         summary="Add a schedule task or milestone")
+def post_schedule_task(job_id: int, body: ScheduleTaskCreate, db: DB, cid: CID, actor: ACTOR):
+    return field_ops.create_task(db, cid, job_id, body.model_dump(exclude_none=True), *actor)
+
+
+@v1.patch("/schedule/{task_id}", tags=["field-ops"], dependencies=[need("schedule.manage")])
+def patch_schedule_task(task_id: int, body: ScheduleTaskUpdate, db: DB, cid: CID, actor: ACTOR):
+    return field_ops.update_task(db, cid, task_id, body.model_dump(exclude_unset=True), *actor)
+
+
+@v1.delete("/schedule/{task_id}", tags=["field-ops"], dependencies=[need("schedule.manage")])
+def delete_schedule_task(task_id: int, db: DB, cid: CID, actor: ACTOR):
+    return field_ops.delete_task(db, cid, task_id, *actor)
+
+
+@v1.get("/subportal/jobs/{job_id}/schedule", tags=["subportal"], dependencies=[need("subportal.use")],
+        summary="Read-only job schedule for a subcontractor assigned to the job")
+def get_subportal_schedule(job_id: int, db: DB, p: P):
+    subportal.require_assigned(db, p, job_id)
+    out = field_ops.schedule(db, int(p.company_id), job_id)
+    for t in out["tasks"]:
+        t.pop("notes", None)
+        t.pop("created_by", None)
+    return out
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

@@ -642,3 +642,64 @@ class AiaPayAppUpdate(_Base):
 
 class ReceiptPaidUpdate(_Base):
     paid_date: Optional[str] = Field(default=None, pattern=_DATE, description="null = mark unpaid (back into AP aging)")
+
+
+
+# ============================================================================= Phase 20 (v8.5.0): daily field logs & job schedules
+ScheduleStatus = Literal["not_started", "in_progress", "completed", "delayed"]
+
+
+class DailyLogCreate(_Base):
+    log_date: Optional[str] = Field(default=None, pattern=_DATE, description="YYYY-MM-DD (default today, Central time)")
+    weather: Optional[str] = Field(default="Clear", max_length=40, description="Clear, Partly Cloudy, Rain, Storm / Wind, Extreme Heat ...")
+    temp_high_f: Optional[int] = Field(default=None, ge=-40, le=140)
+    weather_delay: bool = False
+    crew_count: int = Field(default=0, ge=0, le=1000)
+    sub_count: int = Field(default=0, ge=0, le=1000)
+    work_completed: str = Field(min_length=1, max_length=8000)
+    materials_delivered: Optional[str] = Field(default=None, max_length=4000)
+    delays_issues: Optional[str] = Field(default=None, max_length=4000)
+    safety_notes: Optional[str] = Field(default=None, max_length=4000)
+    visitors: Optional[str] = Field(default=None, max_length=2000)
+
+
+class DailyLogUpdate(_Base):
+    log_date: Optional[str] = Field(default=None, pattern=_DATE)
+    weather: Optional[str] = Field(default=None, max_length=40)
+    temp_high_f: Optional[int] = Field(default=None, ge=-40, le=140)
+    weather_delay: Optional[bool] = None
+    crew_count: Optional[int] = Field(default=None, ge=0, le=1000)
+    sub_count: Optional[int] = Field(default=None, ge=0, le=1000)
+    work_completed: Optional[str] = Field(default=None, min_length=1, max_length=8000)
+    materials_delivered: Optional[str] = Field(default=None, max_length=4000)
+    delays_issues: Optional[str] = Field(default=None, max_length=4000)
+    safety_notes: Optional[str] = Field(default=None, max_length=4000)
+    visitors: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ScheduleTaskCreate(_Base):
+    title: str = Field(min_length=1, max_length=200)
+    csi_division: Optional[str] = Field(default=None, max_length=20, description="2-digit CSI MasterFormat division")
+    assigned_trade: Optional[str] = Field(default=None, max_length=200)
+    start_date: str = Field(pattern=_DATE)
+    end_date: Optional[str] = Field(default=None, pattern=_DATE, description="Default = start_date")
+    status: Optional[ScheduleStatus] = Field(default=None, description="default not_started")
+    percent_complete: Optional[int] = Field(default=None, ge=0, le=100)
+    is_milestone: bool = False
+    predecessor_id: Optional[int] = None
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    sort_order: Optional[int] = None
+
+
+class ScheduleTaskUpdate(_Base):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    assigned_trade: Optional[str] = Field(default=None, max_length=200)
+    start_date: Optional[str] = Field(default=None, pattern=_DATE)
+    end_date: Optional[str] = Field(default=None, pattern=_DATE)
+    status: Optional[ScheduleStatus] = None
+    percent_complete: Optional[int] = Field(default=None, ge=0, le=100)
+    is_milestone: Optional[bool] = None
+    predecessor_id: Optional[int] = Field(default=None, description="null = no predecessor")
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    sort_order: Optional[int] = None

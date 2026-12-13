@@ -58,6 +58,11 @@ PERMISSIONS = {
     "quickbooks.manage": "QuickBooks Online: connect, map accounts, preview and run the two-way sync (owner + bookkeeper)",
     "chat.use": "Team Chat: company / job channels, direct messages, photos and EN/ES translation (every role)",
     "accounting.manage": "Accounting: job cost ledger, commitments (POs / subs), progress billing, WIP and CSI sub-codes (owner, PM, bookkeeper)",
+    "dailylogs.view": "Daily Field Logs: read logs and download the Weekly Owner Update PDF",
+    "dailylogs.write": "Daily Field Logs: add / edit daily logs (owner, PM, superintendent, field)",
+    "dailylogs.delete": "Daily Field Logs: delete a daily log (owner, PM, superintendent)",
+    "schedule.view": "Job Schedule: see tasks, milestones and slip alerts",
+    "schedule.manage": "Job Schedule: add / edit / complete / delete tasks and milestones (owner, PM, superintendent)",
 }
 _ALL = set(PERMISSIONS)
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -66,12 +71,14 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
-                   "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage", "accounting.manage"},
+                   "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage", "accounting.manage",
+                   "dailylogs.view", "schedule.view"},
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
-                       "photos.upload", "photos.view", "photos.view_all"},
+                       "photos.upload", "photos.view", "photos.view_all",
+                       "dailylogs.view", "dailylogs.write", "dailylogs.delete", "schedule.view", "schedule.manage"},
     "field": {"jobs.view", "receipts.submit", "timesheets.submit", "timeclock.use", "chat.use",
-              "photos.upload", "photos.view"},
+              "photos.upload", "photos.view", "dailylogs.view", "dailylogs.write", "schedule.view"},
     # Outside subcontractor: NOTHING internal (no jobs list, costing, pay, timesheets, time clock, Ask AI, All-Hands chat).
     # Every /v1 route outside /v1/subportal, /v1/chat and /v1/sub-docs is refused for this role (see api/main.py).
     "subcontractor": {"subportal.use", "chat.use"},

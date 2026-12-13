@@ -43,7 +43,7 @@
   }
 
   function formHeader() {
-    var f = $("#estForm");
+    var f = $("#estHdrForm");
     return { contract_type: X.ctype, overhead_pct: num(f.overhead_pct.value) || 0, profit_pct: num(f.profit_pct.value) || 0,
       contingency_pct: num(f.contingency_pct.value) || 0, ms_tax_enabled: f.ms_tax_enabled.checked };
   }
@@ -96,7 +96,7 @@
   }
 
   function fillForm(e) {
-    var f = $("#estForm");
+    var f = $("#estHdrForm");
     ["title", "estimate_number", "client_name", "client_email", "client_phone", "project_address", "scope_summary", "exclusions", "payment_terms", "notes", "valid_until"]
       .forEach(function (k) { f[k].value = e && e[k] != null ? e[k] : ""; });
     f.overhead_pct.value = e ? e.overhead_pct : 10; f.profit_pct.value = e ? e.profit_pct : 10; f.contingency_pct.value = e ? e.contingency_pct : 0;
@@ -162,7 +162,7 @@
   }
 
   function headerBody() {
-    var f = $("#estForm"), b = formHeader();
+    var f = $("#estHdrForm"), b = formHeader();
     ["title", "estimate_number", "client_name", "client_email", "client_phone", "project_address", "scope_summary", "exclusions", "payment_terms", "notes"]
       .forEach(function (k) { b[k] = f[k].value.trim(); });
     if (!b.estimate_number) delete b.estimate_number;
@@ -176,7 +176,7 @@
     if (ev) ev.preventDefault();
     if (X.saving) return;
     var b = headerBody();
-    if (!b.title) { toast("Give the estimate a title", true); $("#estForm").title.focus(); return; }
+    if (!b.title) { toast("Give the estimate a title", true); $("#estHdrForm").title.focus(); return; }
     X.saving = true;
     try {
       if (X.cur) { X.cur = await patchJson("/v1/estimates/" + X.cur.id, b); toast("Estimate saved"); }
@@ -303,9 +303,9 @@
     $("#estStatusFilter").addEventListener("change", function (ev) { X.filter = ev.target.value; renderList().catch(fail); });
     $("#estList").addEventListener("click", function (ev) { var b = ev.target.closest("[data-open-est]"); if (b) openEstimate(Number(b.dataset.openEst)).catch(fail); });
     $("#estBack").addEventListener("click", showList);
-    $("#estForm").addEventListener("submit", saveHeader);
-    $("#estForm").addEventListener("input", function (ev) { if (/_pct$/.test(ev.target.name || "")) renderKpis(); });
-    $("#estForm").ms_tax_enabled.addEventListener("change", renderKpis);
+    $("#estHdrForm").addEventListener("submit", saveHeader);
+    $("#estHdrForm").addEventListener("input", function (ev) { if (/_pct$/.test(ev.target.name || "")) renderKpis(); });
+    $("#estHdrForm").ms_tax_enabled.addEventListener("change", renderKpis);
     $$("[data-ctype]").forEach(function (b) { b.addEventListener("click", function () { setCtype(b.dataset.ctype); }); });
     $("#estPdf").addEventListener("click", function () {
       if (!X.cur) return;

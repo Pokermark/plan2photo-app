@@ -41,6 +41,7 @@
   <button data-tab="receipts" data-perm="receipts.submit"><span>&#9993;</span>Receipts <b class="pill" id="rcBadge"></b></button>
   <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
   <button data-tab="photos" data-perm="photos.upload|photos.view"><span>&#128247;</span>Job Photos</button>
+  <button data-tab="fieldops" data-perm="dailylogs.view|schedule.view"><span>&#128197;</span>Schedule &amp; Logs</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage"><span>&#128202;</span>Accounting</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
@@ -227,6 +228,72 @@
         <span id="phFUserWrap"><select id="phFUser" aria-label="Filter by who sent it"><option value="">Everyone</option></select></span>
       </div>
       <div id="phGrid" class="phgrid"></div>
+    </div>
+  </section>
+
+  <section id="tab-fieldops" class="tab">
+    <div class="acct-subtabs fo-subtabs" role="tablist" aria-label="Schedule and logs views">
+      <button type="button" class="active" role="tab" data-fo-sub="logs">&#128221; Daily Field Logs</button>
+      <button type="button" role="tab" data-fo-sub="schedule">&#128197; Job Schedule</button>
+    </div>
+    <div class="fo-pane" id="fo-logs">
+      <div class="panel">
+        <div class="panel-h fo-head"><h2>Daily Field Logs <small class="fo-jobname"></small></h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="foNewLog">+ New Daily Log</button></span></div>
+        <p class="fine">One log per job per day: weather, crew on site, what got done, deliveries, delays and safety. Photos sent in from the job that day are linked automatically.</p>
+        <div class="fo-weekly">
+          <label>From<input type="date" id="foWkStart"></label>
+          <label>To<input type="date" id="foWkEnd"></label>
+          <button type="button" class="ghost sm" id="foWeeklyPdf">&#128196; Download Weekly Owner Update PDF</button>
+        </div>
+        <div class="fo-stats" id="foLogStats" role="status"></div>
+      </div>
+      <div class="panel fo-formcard" id="foLogWrap" hidden>
+        <h2 id="foLogTitle">New Daily Log</h2>
+        <form id="foLogForm" class="fo-form" autocomplete="off">
+          <label>Date<input name="log_date" type="date" required></label>
+          <label>Weather<select name="weather"></select></label>
+          <label>High Temp (&deg;F)<input name="temp_high_f" type="number" inputmode="numeric" min="-40" max="140" placeholder="e.g. 88"></label>
+          <label class="fo-check"><input name="weather_delay" type="checkbox"> Weather delay today</label>
+          <label>Crew Count<input name="crew_count" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+          <label>Sub Count<input name="sub_count" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+          <label class="span2">Work Completed<textarea name="work_completed" rows="3" maxlength="8000" required placeholder="e.g. Set trusses on Bldg A, sheathed east wall"></textarea></label>
+          <label class="span2">Materials Delivered<textarea name="materials_delivered" rows="2" maxlength="4000" placeholder="Optional - what arrived, from whom"></textarea></label>
+          <label class="span2">Delays / Issues<textarea name="delays_issues" rows="2" maxlength="4000" placeholder="Optional - rain, inspections, missing material, RFIs"></textarea></label>
+          <label class="span2">Safety Notes<textarea name="safety_notes" rows="2" maxlength="4000" placeholder="Optional - toolbox talk, incidents, near misses"></textarea></label>
+          <label class="span2">Visitors<input name="visitors" maxlength="2000" placeholder="Optional - owner, inspector, architect"></label>
+          <div class="btnrow span2"><button type="submit" class="primary">Save Daily Log</button><button type="button" class="ghost" id="foLogCancel">Cancel</button></div>
+        </form>
+      </div>
+      <div class="fo-loglist" id="foLogList"></div>
+    </div>
+    <div class="fo-pane" id="fo-schedule" hidden>
+      <div class="panel">
+        <div class="panel-h fo-head"><h2>Job Schedule <small class="fo-jobname"></small></h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="foNewTask">+ Add Task / Milestone</button></span></div>
+        <div class="acct-kpis fo-kpis" id="foKpis" role="status"></div>
+        <div class="fo-alerts" id="foAlerts" role="alert" hidden></div>
+      </div>
+      <div class="panel fo-formcard" id="foTaskWrap" hidden>
+        <h2 id="foTaskTitle">Add Task / Milestone</h2>
+        <form id="foTaskForm" class="fo-form" autocomplete="off">
+          <label class="span2">Task / Milestone<input name="title" maxlength="200" required placeholder="e.g. Pour slab on grade"></label>
+          <label>CSI Division<input name="csi_division" maxlength="2" inputmode="numeric" placeholder="e.g. 03"></label>
+          <label>Trade / Sub<input name="assigned_trade" maxlength="200" placeholder="e.g. Coastal Concrete LLC"></label>
+          <label>Start<input name="start_date" type="date" required></label>
+          <label>End<input name="end_date" type="date"></label>
+          <label>Status<select name="status"><option value="not_started">Not Started</option><option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option><option value="delayed">Delayed</option></select></label>
+          <label>% Complete<input name="percent_complete" type="number" inputmode="numeric" min="0" max="100" value="0"></label>
+          <label>Predecessor (finish before this starts)<select name="predecessor_id"><option value="">None</option></select></label>
+          <label class="fo-check"><input name="is_milestone" type="checkbox"> Milestone (single date)</label>
+          <label class="span2">Notes<textarea name="notes" rows="2" maxlength="4000" placeholder="Optional"></textarea></label>
+          <div class="btnrow span2"><button type="submit" class="primary">Save Task</button><button type="button" class="ghost" id="foTaskCancel">Cancel</button></div>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="tablewrap"><table class="costing fo-tasks" id="foTaskTable"></table></div>
+      </div>
     </div>
   </section>
 
@@ -606,7 +673,7 @@
             <button type="button" class="primary sm" id="estConvert">Convert to Live Job Budget</button>
             <button type="button" class="flag sm" id="estDelete">Delete</button></span></div>
         <div class="acct-kpis est-kpis" id="estKpis" role="status"></div>
-        <form id="estForm" class="form acct-form est-form" autocomplete="off" novalidate>
+        <form id="estHdrForm" class="form acct-form est-form" autocomplete="off" novalidate>
           <div class="grid2">
             <label class="span2">Estimate Title<input name="title" required maxlength="200" placeholder="e.g. Gulfport Retail Shell Building"></label>
             <label>Estimate #<input name="estimate_number" maxlength="40" placeholder="Auto (EST-1001)"></label>
@@ -946,5 +1013,6 @@
 <script src="/estimating.js"></script>
 <script src="/compliance.js"></script>
 <script src="/aging_aia.js"></script>
+<script src="/field_ops.js"></script>
 </body>
 </html>

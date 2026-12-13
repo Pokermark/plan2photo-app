@@ -86,7 +86,7 @@ function applyRole() {
   $$("#tabs button").forEach(b => (b.hidden = (!!b.dataset.perm && !can(...b.dataset.perm.split("|"))) ||
     (b.dataset.tab === "chat" && me.kind !== "user")));      // chat needs a personal login (messages carry the sender)
   const vis = $$("#tabs button").filter(b => !b.hidden);
-  $("#tabs").style.gridTemplateColumns = `repeat(${Math.max(vis.length, 1)},1fr)`;
+  $("#tabs").style.gridTemplateColumns = `repeat(${Math.max(vis.length, 1)},minmax(${vis.length > 6 ? 64 : 0}px,1fr))`;   // many tabs: phones scroll the bar sideways
   $$("[data-perm]").forEach(el => { if (!el.closest("#tabs")) el.hidden = !can(...el.dataset.perm.split("|")); });
   const act = $$("#tabs button").find(b => b.classList.contains("active"));
   if (!act || act.hidden) showTab(location.hash ? location.hash.slice(1) : "");
@@ -142,6 +142,7 @@ async function refreshAll() {
       return;
     }
     await loadCompanies(); await loadRefs();
+    window.dispatchEvent(new Event("co:refs"));            // jobs / cost codes loaded (S.jobId is set)
     await Promise.all([renderCosting(), renderQueues(), typeof renderCos === "function" ? renderCos() : null, typeof renderClock === "function" ? renderClock() : null]);
     if (typeof renderSetup === "function" && can("jobs.manage", "employees.manage", "users.manage")) await renderSetup();
   } catch (e) { fail(e); }
@@ -418,6 +419,7 @@ function showTab(name) {
   $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
   $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   document.body.dataset.tab = b.dataset.tab;
+  if (b.scrollIntoView && $("#tabs").scrollWidth > $("#tabs").clientWidth) b.scrollIntoView({ block: "nearest", inline: "nearest" });
   window.dispatchEvent(new CustomEvent("co:tab", { detail: b.dataset.tab }));
 }
 $$("#tabs button").forEach(b => b.addEventListener("click", () => {

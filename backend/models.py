@@ -843,3 +843,55 @@ class AiaPayAppLine(Base):
     materials_stored: Mapped[float] = mapped_column(Float, default=0.0)
     retainage_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ============================================================================= Phase 20 (v8.5.0): daily field logs & job schedules
+WEATHER_CONDITIONS = ("Clear", "Partly Cloudy", "Cloudy", "Rain", "Storm / Wind", "Fog", "Extreme Heat", "Cold")
+SCHEDULE_STATUSES = ("not_started", "in_progress", "completed", "delayed")
+
+
+class DailyLog(Base):
+    """Superintendent / field daily log for one job on one day (weather, crew, work done, deliveries, delays, safety)."""
+    __tablename__ = "daily_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    log_date: Mapped[str] = mapped_column(String(10), index=True)
+    weather: Mapped[str] = mapped_column(String(40), default="Clear")
+    temp_high_f: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    weather_delay: Mapped[bool] = mapped_column(Boolean, default=False)
+    crew_count: Mapped[int] = mapped_column(Integer, default=0)
+    sub_count: Mapped[int] = mapped_column(Integer, default=0)
+    work_completed: Mapped[str] = mapped_column(Text, default="")
+    materials_delivered: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    delays_issues: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    safety_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    visitors: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class ScheduleTask(Base):
+    """Job schedule task or milestone (lightweight Gantt row) with an optional finish-to-start predecessor."""
+    __tablename__ = "schedule_tasks"
+    __table_args__ = (_check_in("schedule_tasks", "status", SCHEDULE_STATUSES),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    csi_division: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    title: Mapped[str] = mapped_column(String(200))
+    assigned_trade: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    start_date: Mapped[str] = mapped_column(String(10))
+    end_date: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12), default="not_started", index=True)
+    percent_complete: Mapped[int] = mapped_column(Integer, default=0)
+    is_milestone: Mapped[bool] = mapped_column(Boolean, default=False)
+    predecessor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("schedule_tasks.id", ondelete="SET NULL"), nullable=True, index=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
