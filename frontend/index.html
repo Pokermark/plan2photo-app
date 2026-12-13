@@ -21,7 +21,7 @@
 <header class="topbar">
   <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small id="companyName">Job costing by CSI MasterFormat</small></div></div>
   <div class="topctl">
-    <span class="langtog" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English">EN</button><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol">ES</button></span>
+    <span class="langtog" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English" aria-label="Switch to English">English</button><span class="langsep" aria-hidden="true">|</span><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol" aria-label="Cambiar a espa&ntilde;ol">Espa&ntilde;ol</button></span>
     <span id="netPill" class="net on" role="status">&#9679; Online</span>
     <span id="userChip" class="userchip"></span>
     <button class="ghost sm" id="logoutBtn" hidden>Sign out</button>
@@ -1169,10 +1169,11 @@
     <label>Your name (used on approvals)<input id="setName"></label>
     <label>API key (only if the server requires one)<input id="setKey" type="password" autocomplete="off"></label>
     <div class="btnrow"><button value="cancel" class="ghost">Cancel</button><button id="saveSettings" value="ok" class="primary">Save</button></div>
+    <p class="fine appver" id="appVersionSettings" translate="no"></p>
   </form>
 </dialog>
 <div id="loginView" class="loginview" hidden>
-  <span class="langtog floating" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English">EN</button><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol">ES</button></span>
+  <span class="langtog floating" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English" aria-label="Switch to English">English</button><span class="langsep" aria-hidden="true">|</span><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol" aria-label="Cambiar a espa&ntilde;ol">Espa&ntilde;ol</button></span>
   <form id="loginForm" class="form loginbox" autocomplete="on">
     <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small>Sign in to continue</small></div></div>
     <label>Email<input name="username" type="email" autocomplete="username" required placeholder="you@company.com"></label>
@@ -1180,11 +1181,14 @@
     <div id="loginMsg" class="loginmsg" role="alert"></div>
     <button class="primary big" type="submit">Sign In</button>
     <div id="demoList" class="demolist"></div>
+    <p class="fine appver" id="appVersionLogin" translate="no"></p>
+    <p class="fine installrow" id="installRow" hidden><a href="#" id="installLink">&#11015; Install Contractor Ops app</a></p>
+    <div class="installhelp fine" id="installHelp" hidden role="status"></div>
     <p class="fine">Office automation / AI assistants use an API key instead &mdash; <a href="#" id="useKeyLink">enter API key</a>.</p>
   </form>
 </div>
 <div id="inviteView" class="loginview inviteview" hidden>
-  <span class="langtog floating" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English">EN</button><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol">ES</button></span>
+  <span class="langtog floating" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English" aria-label="Switch to English">English</button><span class="langsep" aria-hidden="true">|</span><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol" aria-label="Cambiar a espa&ntilde;ol">Espa&ntilde;ol</button></span>
   <div class="form loginbox">
     <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small>One-time sign-in link</small></div></div>
     <h2 id="inviteTitle">Checking your link&hellip;</h2>

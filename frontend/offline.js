@@ -121,8 +121,80 @@ document.addEventListener("click", async ev => {
 });
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(() => navigator.serviceWorker.ready).then(setNet).catch(() => {});
-    navigator.serviceWorker.addEventListener("controllerchange", setNet);
+    const hadController = !!navigator.serviceWorker.controller;   // false on the very first install: no reload then
+    navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).then(reg => {
+      navigator.serviceWorker.ready.then(setNet);
+      // v8.9.1: look for a new release on launch, whenever the app comes back to the foreground, and every 30 minutes
+      const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+      check();
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+      window.addEventListener("focus", check);
+      setInterval(check, 30 * 60 * 1000);
+    }).catch(() => {});
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      setNet();
+      if (!hadController || reloading) return;
+      reloading = true;                       // a new version took over: reload once to run it
+      try { sessionStorage.setItem("co.updated", "1"); } catch (e) {}
+      location.reload();
+    });
   });
 }
 window.addEventListener("DOMContentLoaded", () => { setNet(); updateSyncBar(); if (navigator.onLine) setTimeout(syncQueue, 1500); });
+
+/* v8.9.1: show the running app version (from /health, network-first) in Settings and on the sign-in screen. */
+(function () {
+  function showVersion() {
+    fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => {
+      if (!h || !h.version) return;
+      ["appVersionSettings", "appVersionLogin"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = "Contractor Ops v" + h.version;
+      });
+    }).catch(() => {});
+  }
+  window.addEventListener("DOMContentLoaded", showVersion);
+})();
+
+/* v8.9.1: "Install Contractor Ops app" link on the sign-in page, on desktop and phones.
+   Android / desktop Chrome: uses the browser install prompt when it is available; otherwise shows short steps.
+   iPhone / iPad: shows Share > Add to Home Screen. Hidden only when the app is already running installed (standalone). */
+(function () {
+  let deferredPrompt = null;
+  const standalone = () => (window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches
+      || window.matchMedia("(display-mode: fullscreen)").matches || window.matchMedia("(display-mode: minimal-ui)").matches))
+    || window.navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const t = s => (window.i18n && window.i18n.lang() === "es" && window.i18n.tr) ? (window.i18n.tr(s) || s) : s;
+  function refresh() {
+    const row = document.getElementById("installRow");
+    if (row) row.hidden = standalone();
+  }
+  function showHelp(msg) {
+    const h = document.getElementById("installHelp");
+    if (!h) return;
+    h.textContent = msg; h.hidden = false;
+  }
+  window.addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); deferredPrompt = ev; });
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    const row = document.getElementById("installRow"); if (row) row.hidden = true;
+    const h = document.getElementById("installHelp"); if (h) h.hidden = true;
+  });
+  document.addEventListener("click", async ev => {
+    const a = ev.target.closest && ev.target.closest("#installLink");
+    if (!a) return;
+    ev.preventDefault();
+    if (deferredPrompt) {
+      const dp = deferredPrompt; deferredPrompt = null;
+      try { dp.prompt(); await dp.userChoice; } catch (e) {}
+      return;
+    }
+    if (isIOS()) showHelp(t("To install: tap the Share button, then tap Add to Home Screen."));
+    else showHelp(t("To install: tap the Chrome menu (⋮), then tap Install app or Add to Home screen."));
+  });
+  window.addEventListener("DOMContentLoaded", refresh);
+  window.addEventListener("load", refresh);
+})();

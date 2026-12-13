@@ -2,7 +2,7 @@
   "name": "Contractor Ops",
   "short_name": "ContractorOps",
   "description": "Job costing, field receipts, crew timesheets, change orders and subs by CSI MasterFormat division",
-  "start_url": "/?source=pwa",
+  "start_url": "/launch?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

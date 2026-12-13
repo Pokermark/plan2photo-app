@@ -2,9 +2,9 @@
    Receipt / timesheet POSTs made while offline are queued in IndexedDB by the page (offline.js) and
    replayed when the connection comes back; this worker never replays writes itself. */
 "use strict";
-const VERSION = "co-shell-v8.9.0";
+const VERSION = "co-shell-v8.9.1";
 const API_CACHE = "co-api-v1";
-const SHELL = ["/", "/index.html", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js",
+const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js",
   "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Read-only lists the field needs offline (network-first, cached copy when offline)
 const CACHEABLE_API = [/^\/v1\/jobs$/, /^\/v1\/cost-codes$/, /^\/v1\/crew$/, /^\/v1\/employees$/, /^\/v1\/auth\/me$/,
@@ -15,8 +15,14 @@ self.addEventListener("install", ev => {
 });
 
 self.addEventListener("activate", ev => {
-  ev.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== API_CACHE)
-    .map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  let hadOldShell = false;
+  ev.waitUntil(caches.keys().then(keys => { hadOldShell = keys.some(k => k.startsWith("co-shell-") && k !== VERSION); return Promise.all(keys.filter(k => k !== VERSION && k !== API_CACHE)
+    .map(k => caches.delete(k))); }).then(() => self.clients.claim()).then(() => {
+    // v8.9.1: if an older release was cached, reload open windows / installed apps once so they run the new build
+    // even when that older page has no update listener of its own.
+    if (!hadOldShell) return;
+    return self.clients.matchAll({ type: "window" }).then(cs => Promise.all(cs.map(c => c.navigate(c.url).catch(() => null))));
+  }));
 });
 
 self.addEventListener("message", ev => {
@@ -34,6 +40,22 @@ async function networkFirst(req) {
     if (hit) { const h = new Headers(hit.headers); h.set("X-From-Offline-Cache", "1");
       return new Response(await hit.blob(), { status: 200, headers: h }); }
     throw err;
+  }
+}
+
+// v8.9.1: network-first for the page and its JS/CSS so an installed app always opens the newest release when online;
+// the cached copy is only used when the network fails (offline).
+async function networkFirstShell(req) {
+  const cache = await caches.open(VERSION);
+  try {
+    const res = await fetch(req, { cache: "no-cache" });
+    if (res.ok && res.type === "basic") cache.put(req, res.clone());
+    return res;
+  } catch (err) {
+    const hit = await cache.match(req, { ignoreSearch: true });
+    if (hit) return hit;
+    if (req.mode === "navigate") return (await cache.match("/")) || (await cache.match("/index.html")) || Response.error();
+    return Response.error();
   }
 }
 
@@ -59,5 +81,8 @@ self.addEventListener("fetch", ev => {
     return;                                          // everything else under /v1 is live-only
   }
   if (url.pathname === "/sw.js" || url.pathname === "/health" || url.pathname.startsWith("/docs")) return;
-  ev.respondWith(staleWhileRevalidate(req));
+  const p = url.pathname;
+  const fresh = req.mode === "navigate" || p === "/" || p.endsWith(".html") || p.endsWith(".js") || p.endsWith(".css")
+    || p === "/manifest.webmanifest";
+  ev.respondWith(fresh ? networkFirstShell(req) : staleWhileRevalidate(req));
 });

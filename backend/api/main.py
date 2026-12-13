@@ -265,6 +265,14 @@ def manifest():
                         headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/launch", include_in_schema=False)
+def pwa_launch():
+    """v8.9.1: installed-app start page. A path no older service worker ever cached, so launching the installed app
+    fetches the current index.html from the network even if an old worker still controls the app."""
+    return FileResponse(FRONTEND_DIR / "index.html", media_type="text/html",
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
     return FileResponse(FRONTEND_DIR / "sw.js", media_type="application/javascript",
@@ -2164,6 +2172,16 @@ for _p in ("/mcp", "/mcp/"):
 
 # Phase 14: public legal pages (Intuit Developer production) - registered before the static mount below
 app.include_router(legal.router)
+
+@app.middleware("http")
+async def _static_no_cache(request, call_next):
+    """v8.9.1: browsers must revalidate the app shell (HTML/JS/CSS) every time, so installed apps never keep an old build."""
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/index.html") or path.endswith((".html", ".js", ".css", ".webmanifest")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 
 if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
