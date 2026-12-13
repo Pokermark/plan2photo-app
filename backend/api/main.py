@@ -1281,6 +1281,117 @@ async def post_subportal_doc(job_id: int, db: DB, p: P, doc_type: Annotated[str,
     return subportal.serialize_doc(d)
 
 
+# ----------------------------------------------------------------------------- Phase 15 (v8.0.0): Accounting
+from ..schemas import (CommitmentCreate, CommitmentUpdate, InvoiceCreate, InvoiceUpdate,  # noqa: E402
+                       SubcodeCreate, SubcodeUpdate)
+from ..services import accounting as acct  # noqa: E402
+
+ACCT = need("accounting.manage")
+CostTypeQ = Optional[Literal["material", "labor", "subcontract", "equipment", "other"]]
+
+
+@v1.get("/jobs/{job_id}/subcodes", tags=["accounting"], dependencies=[ACCT], summary="CSI sub-codes (line items) for a job")
+def get_subcodes(job_id: int, db: DB, cid: CID, include_templates: bool = True):
+    return acct.list_subcodes(db, cid, job_id, include_templates)
+
+
+@v1.post("/jobs/{job_id}/subcodes", status_code=201, tags=["accounting"], dependencies=[ACCT])
+def post_subcode(job_id: int, body: SubcodeCreate, db: DB, cid: CID, actor: ACTOR):
+    data = body.model_dump()
+    tmpl = data.pop("company_template", False)
+    if tmpl:
+        ops.get_job(db, cid, job_id)
+    return acct.serialize_subcode(acct.create_subcode(db, cid, None if tmpl else job_id, data, *actor))
+
+
+@v1.patch("/subcodes/{subcode_id}", tags=["accounting"], dependencies=[ACCT])
+def patch_subcode(subcode_id: int, body: SubcodeUpdate, db: DB, cid: CID, actor: ACTOR):
+    return acct.serialize_subcode(acct.update_subcode(db, cid, subcode_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.delete("/subcodes/{subcode_id}", tags=["accounting"], dependencies=[ACCT])
+def delete_subcode(subcode_id: int, db: DB, cid: CID, actor: ACTOR):
+    return acct.delete_subcode(db, cid, subcode_id, *actor)
+
+
+@v1.get("/jobs/{job_id}/commitments", tags=["accounting"], dependencies=[ACCT], summary="Purchase orders & subcontracts")
+def get_commitments(job_id: int, db: DB, cid: CID, kind: Optional[Literal["po", "subcontract"]] = None,
+                    status: Optional[Literal["draft", "open", "closed", "void"]] = None):
+    return acct.list_commitments(db, cid, job_id, kind, status)
+
+
+def _commitment_out(db, cid, c):
+    sc = db.get(m.CostSubcode, c.subcode_id) if c.subcode_id else None
+    return acct.serialize_commitment(c, sc)
+
+
+@v1.post("/jobs/{job_id}/commitments", status_code=201, tags=["accounting"], dependencies=[ACCT])
+def post_commitment(job_id: int, body: CommitmentCreate, db: DB, cid: CID, actor: ACTOR):
+    return _commitment_out(db, cid, acct.create_commitment(db, cid, job_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.patch("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT])
+def patch_commitment(commitment_id: int, body: CommitmentUpdate, db: DB, cid: CID, actor: ACTOR):
+    return _commitment_out(db, cid, acct.update_commitment(db, cid, commitment_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.delete("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT])
+def delete_commitment(commitment_id: int, db: DB, cid: CID, actor: ACTOR):
+    return acct.delete_commitment(db, cid, commitment_id, *actor)
+
+
+@v1.get("/jobs/{job_id}/invoices", tags=["accounting"], dependencies=[ACCT], summary="Customer progress billing (draws)")
+def get_invoices(job_id: int, db: DB, cid: CID):
+    return acct.list_invoices(db, cid, job_id)
+
+
+@v1.post("/jobs/{job_id}/invoices", status_code=201, tags=["accounting"], dependencies=[ACCT])
+def post_invoice(job_id: int, body: InvoiceCreate, db: DB, cid: CID, actor: ACTOR):
+    return acct.invoice_json(db, acct.create_invoice(db, cid, job_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.patch("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT])
+def patch_invoice(invoice_id: int, body: InvoiceUpdate, db: DB, cid: CID, actor: ACTOR):
+    return acct.invoice_json(db, acct.update_invoice(db, cid, invoice_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.delete("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT])
+def delete_invoice(invoice_id: int, db: DB, cid: CID, actor: ACTOR):
+    return acct.delete_invoice(db, cid, invoice_id, *actor)
+
+
+@v1.get("/jobs/{job_id}/accounting/ledger", tags=["accounting"], dependencies=[ACCT],
+        summary="Unified job cost drill-down ledger by CSI division (every receipt, bill, pay app, labor entry, commitment, CO)")
+def get_job_ledger(job_id: int, db: DB, cid: CID, csi_division: Optional[str] = None, cost_type: CostTypeQ = None,
+                   source: Optional[str] = None, q: Optional[str] = Query(None, max_length=200)):
+    return acct.job_ledger(db, cid, job_id, csi_division=csi_division, cost_type=cost_type, source=source, q=q)
+
+
+@v1.get("/jobs/{job_id}/accounting/ledger.csv", tags=["accounting"], dependencies=[ACCT])
+def get_job_ledger_csv(job_id: int, db: DB, cid: CID, csi_division: Optional[str] = None, cost_type: CostTypeQ = None,
+                       source: Optional[str] = None, q: Optional[str] = Query(None, max_length=200)):
+    job = ops.get_job(db, cid, job_id)
+    content = acct.ledger_csv(db, cid, job_id, csi_division=csi_division, cost_type=cost_type, source=source, q=q)
+    return _download(content, f"ledger-{_slug(job.job_number)}.csv", "text/csv")
+
+
+@v1.get("/jobs/{job_id}/accounting/wip", tags=["accounting"], dependencies=[ACCT], summary="WIP / gross profit for one job")
+def get_job_wip(job_id: int, db: DB, cid: CID):
+    return acct.job_wip(db, cid, job_id)
+
+
+@v1.get("/accounting/wip", tags=["accounting"], dependencies=[ACCT],
+        summary="Company WIP: contract, earned revenue, billed, over / under billing, gross margin per active job")
+def get_company_wip(db: DB, cid: CID, include_completed: bool = False):
+    return acct.company_wip(db, cid, include_completed)
+
+
+@v1.get("/accounting/wip.csv", tags=["accounting"], dependencies=[ACCT])
+def get_company_wip_csv(db: DB, cid: CID, include_completed: bool = False):
+    from datetime import date as _date
+    return _download(acct.wip_csv(db, cid, include_completed), f"wip-{_date.today().isoformat()}.csv", "text/csv")
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

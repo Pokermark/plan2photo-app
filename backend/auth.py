@@ -57,6 +57,7 @@ PERMISSIONS = {
     "photos.view_all": "Job Photos: see every company photo (office roles)",
     "quickbooks.manage": "QuickBooks Online: connect, map accounts, preview and run the two-way sync (owner + bookkeeper)",
     "chat.use": "Team Chat: company / job channels, direct messages, photos and EN/ES translation (every role)",
+    "accounting.manage": "Accounting: job cost ledger, commitments (POs / subs), progress billing, WIP and CSI sub-codes (owner, PM, bookkeeper)",
 }
 _ALL = set(PERMISSIONS)
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -65,7 +66,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
-                   "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage"},
+                   "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage", "accounting.manage"},
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
                        "photos.upload", "photos.view", "photos.view_all"},

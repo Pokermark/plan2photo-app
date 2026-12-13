@@ -12,7 +12,8 @@ PUSH  (Contractor Ops -> QBO):
       receipt    -> Purchase (company card / cash / check / other) or Bill (vendor account / reimbursable)
       sub_draw   -> Bill: gross to Subcontractors + NEGATIVE retainage line to Retainage Payable
       timesheet  -> TimeActivity (Employee + Customer/job, burdened cost rate)
-      invoice    -> Invoice (no customer-invoice / progress-billing model exists yet; client method is ready)
+      invoice    -> Invoice (Phase 15 customer progress billing: SENT / PAID draws; gross line + NEGATIVE retainage
+                    withheld line, linked to the job's QBO customer; balance 0 in QBO marks the draw paid here)
 
 DOUBLE-ENTRY GUARD: JobTread already posts its vendor bills to QBO. Any receipt imported from JobTread
 (external_ref 'jobtread:*' or jobtread_document_id set) is ALWAYS skipped while skip_jobtread_bills is on (default)
@@ -321,6 +322,14 @@ def pull_paid_statuses(session: Session, company_id: int, api: QboApi) -> dict:
                 if d is not None and d.status == "approved":
                     set_draw_status(session, company_id, d.id, "paid", "QuickBooks Online", "Paid in QuickBooks Online", "api")
                     out["marked_paid"] += 1
+            if ln.local_type == "invoice":
+                inv = session.get(m.CustomerInvoice, ln.local_id)
+                if inv is not None and inv.status == "sent":
+                    inv.status = "paid"
+                    inv.paid_date = inv.paid_date or utcnow().date()
+                    audit(session, company_id, "invoice.paid", "customer_invoice", inv.id, "QuickBooks Online", "api",
+                          {"qbo_id": ln.qbo_id})
+                    out["marked_paid"] += 1
             if not (ln.detail or "").startswith("Paid in QuickBooks"):
                 ln.detail = "Paid in QuickBooks Online"
                 ln.direction = "pull"
@@ -348,6 +357,20 @@ class Ctx:
         if self._customers is None:
             self._customers = list(self.api.customers())
         return self._customers
+
+    def service_item(self) -> Optional[str]:
+        """QBO Item for progress-billing lines: 'Services' (QBO's default) or the first Service item; None = QBO default."""
+        if not hasattr(self, "_item"):
+            self._item = None
+            try:
+                items = [i for i in self.api.query("select * from Item") if i.get("Active", True)]
+                hit = next((i for i in items if (i.get("Name") or "").strip().lower() == "services"), None) or                     next((i for i in items if i.get("Type") == "Service"), None)
+                self._item = str(hit["Id"]) if hit else None
+            except QboAuthError:
+                raise
+            except Exception:                                     # noqa: BLE001 - fall back to QBO's default item
+                self._item = None
+        return self._item
 
     def employees(self) -> dict[str, dict]:
         if self._employees is None:
@@ -474,7 +497,32 @@ def build_time_activity(t: m.TimesheetEntry, employee_id: str, customer_id: str)
     return body
 
 
+def build_customer_invoice(inv: m.CustomerInvoice, job: m.Job, customer_id: str, item_id: Optional[str]) -> dict:
+    """Progress billing draw -> QBO Invoice: gross work billed + NEGATIVE retainage-withheld line (total = net due)."""
+    def line(amount: float, desc: str) -> dict:
+        det: dict[str, Any] = {"Qty": 1, "UnitPrice": amount}
+        if item_id:
+            det["ItemRef"] = {"value": item_id}
+        return {"Amount": amount, "DetailType": "SalesItemLineDetail", "Description": desc[:4000], "SalesItemLineDetail": det}
+    period = ""
+    if inv.period_start or inv.period_end:
+        period = f" ({inv.period_start.isoformat() if inv.period_start else ''} to {inv.period_end.isoformat() if inv.period_end else ''})"
+    lines = [line(_money(inv.gross_amount), f"Draw #{inv.draw_number}{period} - {inv.description or 'Work completed this period'}")]
+    if Decimal(str(inv.retainage_amount or 0)) > 0:
+        lines.append(line(-_money(inv.retainage_amount), f"Less retainage withheld ({float(inv.retainage_pct or 0):g}%) - draw #{inv.draw_number}"))
+    body: dict[str, Any] = {"CustomerRef": {"value": customer_id}, "Line": lines,
+                            "DocNumber": (inv.invoice_number or f"{job.job_number}-{inv.draw_number:02d}")[:21],
+                            "PrivateNote": _memo("customer invoice", inv.id, "net due " + _usd(inv.net_amount))[:4000]}
+    if inv.issued_date:
+        body["TxnDate"] = inv.issued_date.isoformat()
+    if inv.due_date:
+        body["DueDate"] = inv.due_date.isoformat()
+    return body
+
+
 def _item_label(local_type: str, obj: Any) -> tuple[str, float]:
+    if local_type == "invoice":
+        return f"Invoice {obj.invoice_number} (draw #{obj.draw_number})", _money(obj.net_amount)
     if local_type == "receipt":
         return f"{obj.vendor} - {obj.receipt_date.isoformat()}", _money(obj.amount)
     if local_type == "sub_draw":
@@ -500,6 +548,8 @@ def candidates(session: Session, company_id: int) -> list[tuple[str, Any]]:
         m.SubcontractorDraw.company_id == company_id, m.SubcontractorDraw.status.in_(("approved", "paid"))).order_by(m.SubcontractorDraw.id))]
     out += [("timesheet", t) for t in session.scalars(select(m.TimesheetEntry).where(
         m.TimesheetEntry.company_id == company_id, m.TimesheetEntry.status == "approved").order_by(m.TimesheetEntry.id))]
+    out += [("invoice", i) for i in session.scalars(select(m.CustomerInvoice).where(
+        m.CustomerInvoice.company_id == company_id, m.CustomerInvoice.status.in_(("sent", "paid"))).order_by(m.CustomerInvoice.id))]
     return out
 
 
@@ -577,6 +627,11 @@ def push_one(session: Session, company_id: int, conn: m.QboConnection, ctx: Ctx,
             cust = ensure_customer(session, company_id, ctx, obj.job)
             emp = ensure_employee(ctx, obj.employee.name if obj.employee else "Crew member")
             res = ctx.api.create_time_activity(build_time_activity(obj, emp, cust))
+        elif local_type == "invoice":
+            job = session.get(m.Job, obj.job_id)
+            cust = ensure_customer(session, company_id, ctx, job)
+            res = ctx.api.create_invoice(build_customer_invoice(obj, job, cust, ctx.service_item()))
+            obj.qbo_invoice_id = str(res.get("Id")) if res.get("Id") is not None else None
         else:
             raise ValidationError(f"Unsupported QuickBooks sync type: {local_type}")
         return _set_link(session, company_id, local_type, obj.id, "synced", entity, res, f"Created QBO {entity} {res.get('Id')}")
@@ -666,7 +721,8 @@ event.listen(Session, "after_soft_rollback", _after_rollback)
 
 _LOADERS: dict[str, Callable[[Session, int], Any]] = {
     "receipt": lambda s, i: s.get(m.Receipt, i), "timesheet": lambda s, i: s.get(m.TimesheetEntry, i),
-    "sub_draw": lambda s, i: s.get(m.SubcontractorDraw, i), "job": lambda s, i: s.get(m.Job, i)}
+    "sub_draw": lambda s, i: s.get(m.SubcontractorDraw, i), "job": lambda s, i: s.get(m.Job, i),
+    "invoice": lambda s, i: s.get(m.CustomerInvoice, i)}
 
 
 def run_auto_sync(items, session_factory=None) -> list[dict]:

@@ -106,6 +106,9 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("time_punches", "clock_out_photo_mime", String(64), None),
     # Phase 11: JobTread employee sync key
     ("user_accounts", "jobtread_user_id", String(64), None),
+    # Phase 15 (v8.0.0): optional sub-code + cost type on receipts / JobTread vendor bills (nullable, no FK, additive)
+    ("receipts", "subcode_id", Integer(), None),
+    ("receipts", "cost_type", String(20), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (

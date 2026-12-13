@@ -42,6 +42,7 @@
   <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
   <button data-tab="photos" data-perm="photos.upload|photos.view"><span>&#128247;</span>Job Photos</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
+  <button data-tab="accounting" data-perm="accounting.manage"><span>&#128202;</span>Accounting</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
   <button data-tab="tools" data-perm="exports|jobs.manage"><span>&#8681;</span>Exports</button>
   <button data-tab="setup" data-perm="jobs.manage|employees.manage|users.manage"><span>&#9881;</span>Setup</button>
@@ -477,6 +478,110 @@
       </div>
     </div>
   </section>
+  <section id="tab-accounting" class="tab">
+    <div class="acct-subtabs" role="tablist" aria-label="Accounting views">
+      <button type="button" class="active" role="tab" data-acct-sub="ledger">&#128203; Job Cost Ledger</button>
+      <button type="button" role="tab" data-acct-sub="commitments">&#128221; Commitments (POs &amp; Subs)</button>
+      <button type="button" role="tab" data-acct-sub="billing">&#128200; Progress Billing &amp; WIP</button>
+      <button type="button" role="tab" data-acct-sub="subcodes">&#127991; CSI Sub-Codes</button>
+    </div>
+
+    <div class="acct-pane active" data-acct-pane="ledger">
+      <div class="panel">
+        <div class="panel-h"><h2>Job Cost Ledger <small class="acct-job" data-acct-jobname></small></h2>
+          <button type="button" class="ghost sm" id="acctLedgerCsv">&#8681; Export CSV</button></div>
+        <div class="acct-filters">
+          <div class="acct-pills" id="acctTypePills" role="group" aria-label="Cost type">
+            <button type="button" class="active" data-ct="">All</button><button type="button" data-ct="material">Material</button>
+            <button type="button" data-ct="labor">Labor</button><button type="button" data-ct="subcontract">Subcontract</button>
+            <button type="button" data-ct="equipment">Equipment</button><button type="button" data-ct="other">Other</button>
+          </div>
+          <select id="acctSource" aria-label="Source"><option value="">All sources</option></select>
+          <input type="search" id="acctSearch" placeholder="Search vendor, worker, description&hellip;" aria-label="Search the ledger" autocomplete="off">
+        </div>
+        <div class="acct-kpis" id="acctKpis" role="status"></div>
+        <div class="acct-ctbar" id="acctCtBar"></div>
+        <p class="fine">Tap any CSI division to see every receipt, vendor bill, sub pay app, labor entry, commitment and change order that went into it.</p>
+        <div class="tablewrap"><table class="costing acct-ledger" id="acctLedgerTable"></table></div>
+        <p class="fine" id="acctLedgerNotes"></p>
+      </div>
+    </div>
+
+    <div class="acct-pane" data-acct-pane="commitments" hidden>
+      <div class="panel">
+        <h2>Commitments &middot; POs &amp; Subcontracts <small class="acct-job" data-acct-jobname></small></h2>
+        <form id="acctCmtForm" class="form acct-form">
+          <div class="grid2">
+            <label>Type<select name="kind"><option value="subcontract">Subcontract</option><option value="po">Purchase Order</option></select></label>
+            <label>Number (auto if blank)<input name="number" placeholder="SUB-101 / PO-204" autocomplete="off"></label>
+            <label>Vendor / Subcontractor<input name="vendor_name" required placeholder="Company name" autocomplete="off"></label>
+            <label>CSI Division<select name="csi_division" class="csiPick" required></select></label>
+            <label>Sub-code (optional)<select name="subcode_id" id="acctCmtSubcode"></select></label>
+            <label>Cost type<select name="cost_type"><option value="">Auto (Subcontract / Material)</option><option value="material">Material</option>
+              <option value="subcontract">Subcontract</option><option value="equipment">Equipment</option><option value="other">Other</option></select></label>
+            <label>Original amount ($)<input name="original_amount" required inputmode="decimal" placeholder="0.00"></label>
+            <label>Approved change orders ($)<input name="approved_co_amount" inputmode="decimal" placeholder="0.00"></label>
+            <label>Retainage % (10 subs / 0 POs if blank)<input name="retainage_pct" inputmode="decimal"></label>
+            <label>Billed to date ($)<input name="billed_to_date" inputmode="decimal" placeholder="0.00"></label>
+            <label>Paid to date ($)<input name="paid_to_date" inputmode="decimal" placeholder="0.00"></label>
+            <label>Issued date<input name="issued_date" type="date"></label>
+            <label class="span2">Scope / description<input name="description" placeholder="e.g. Foundations, slab and site concrete" autocomplete="off"></label>
+          </div>
+          <div class="btnrow"><button class="primary" type="submit">+ Add Commitment</button></div>
+        </form>
+        <div class="tablewrap"><table class="costing list acct-table" id="acctCmtTable"></table></div>
+      </div>
+    </div>
+
+    <div class="acct-pane" data-acct-pane="billing" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Company WIP &amp; Gross Profit</h2>
+          <span><label class="inline"><input type="checkbox" id="acctWipDone"> Include completed jobs</label>
+          <button type="button" class="ghost sm" id="acctWipCsv">&#8681; Export WIP CSV</button></span></div>
+        <div class="acct-kpis" id="acctWipKpis"></div>
+        <div class="tablewrap"><table class="costing list acct-table" id="acctWipTable"></table></div>
+        <p class="fine" id="acctWipNote"></p>
+      </div>
+      <div class="panel">
+        <h2>Customer Progress Billing <small class="acct-job" data-acct-jobname></small></h2>
+        <form id="acctInvForm" class="form acct-form">
+          <div class="grid2">
+            <label>Gross amount this draw ($, pre-tax)<input name="gross_amount" required inputmode="decimal" placeholder="0.00"></label>
+            <label>Retainage %<input name="retainage_pct" inputmode="decimal" value="10"></label>
+            <label>Period start<input name="period_start" type="date"></label>
+            <label>Period end<input name="period_end" type="date"></label>
+            <label>Due date<input name="due_date" type="date"></label>
+            <label>Invoice # (auto if blank)<input name="invoice_number" autocomplete="off"></label>
+            <label class="span2">Description<input name="description" placeholder="e.g. Pay Application #3 - work completed through Nov 30" autocomplete="off"></label>
+          </div>
+          <div id="acctInvPrev" class="taxprev"></div>
+          <div class="btnrow"><button class="ghost" type="submit" value="draft">Save Draft</button><button class="primary" type="submit" value="sent">Create &amp; Mark Sent</button></div>
+        </form>
+        <div class="tablewrap"><table class="costing list acct-table" id="acctInvTable"></table></div>
+        <p class="fine">Sent and paid draws push to QuickBooks Online as an Invoice for this job's customer (gross line + retainage withheld) when QuickBooks is connected. A QuickBooks outage never blocks billing &mdash; failed pushes retry on the next Sync Now.</p>
+      </div>
+    </div>
+
+    <div class="acct-pane" data-acct-pane="subcodes" hidden>
+      <div class="panel">
+        <h2>CSI Sub-Codes <small class="acct-job" data-acct-jobname></small></h2>
+        <form id="acctScForm" class="form acct-form">
+          <div class="grid2">
+            <label>CSI Division<select name="csi_division" class="csiPick" required></select></label>
+            <label>Code (auto if blank)<input name="code" placeholder="03-100" autocomplete="off"></label>
+            <label>Name<input name="name" required placeholder="e.g. Footings" autocomplete="off"></label>
+            <label>Cost type<select name="cost_type"><option value="material">Material</option><option value="labor">Labor</option>
+              <option value="subcontract">Subcontract</option><option value="equipment">Equipment</option><option value="other">Other</option></select></label>
+            <label>Line-item budget ($)<input name="budget_amount" inputmode="decimal" placeholder="0.00"></label>
+            <label>Notes<input name="notes" autocomplete="off"></label>
+            <label class="inline span2"><input type="checkbox" name="company_template"> Company-wide template (shows on every job)</label>
+          </div>
+          <div class="btnrow"><button class="primary" type="submit">+ Add Sub-Code</button></div>
+        </form>
+        <div class="tablewrap"><table class="costing list acct-table" id="acctScTable"></table></div>
+      </div>
+    </div>
+  </section>
   <section id="tab-chat" class="tab">
     <div class="chat" id="chatRoot" data-view="list">
       <aside class="chat-side" aria-label="Chat channels">
@@ -572,5 +677,6 @@
 <script src="/jobtread.js"></script>
 <script src="/photos.js"></script>
 <script src="/quickbooks.js"></script>
+<script src="/accounting.js"></script>
 </body>
 </html>

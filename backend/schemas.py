@@ -285,3 +285,96 @@ class QboSettingsUpdate(BaseModel):
 
 class JobTreadSyncRequest(BaseModel):
     skip_test_records: bool = True       # skip "Template" / "Jason test" style jobs and customers
+
+
+# ============================================================================= Phase 15 (v8.0.0) accounting
+CostTypeLit = Literal["material", "labor", "subcontract", "equipment", "other"]
+
+
+class SubcodeCreate(_Base):
+    csi_division: str = Field(min_length=1, max_length=20, description="CSI division 01-33, e.g. '03'")
+    code: Optional[str] = Field(default=None, max_length=20, description="e.g. '03-100' (auto-numbered when blank)")
+    name: str = Field(min_length=1, max_length=200)
+    cost_type: CostTypeLit = "material"
+    budget_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    notes: Optional[str] = None
+    company_template: bool = Field(default=False, description="true = company-wide template (job_id NULL)")
+
+
+class SubcodeUpdate(_Base):
+    csi_division: Optional[str] = None
+    code: Optional[str] = Field(default=None, max_length=20)
+    name: Optional[str] = Field(default=None, max_length=200)
+    cost_type: Optional[CostTypeLit] = None
+    budget_amount: Optional[Decimal] = Field(default=None, ge=0)
+    notes: Optional[str] = None
+
+
+class CommitmentCreate(_Base):
+    kind: Literal["po", "subcontract"] = "po"
+    number: Optional[str] = Field(default=None, max_length=40)
+    vendor_name: str = Field(min_length=1, max_length=200)
+    csi_division: str = Field(min_length=1, max_length=20)
+    subcode_id: Optional[int] = None
+    cost_type: Optional[Literal["material", "subcontract", "equipment", "other", "labor"]] = None
+    description: str = ""
+    original_amount: Decimal = Field(ge=0)
+    approved_co_amount: Decimal = Decimal("0")
+    retainage_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    billed_to_date: Decimal = Field(default=Decimal("0"), ge=0)
+    paid_to_date: Decimal = Field(default=Decimal("0"), ge=0)
+    retainage_held: Optional[Decimal] = Field(default=None, ge=0)
+    status: Literal["draft", "open", "closed", "void"] = "open"
+    issued_date: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class CommitmentUpdate(_Base):
+    kind: Optional[Literal["po", "subcontract"]] = None
+    number: Optional[str] = Field(default=None, max_length=40)
+    vendor_name: Optional[str] = Field(default=None, max_length=200)
+    csi_division: Optional[str] = None
+    subcode_id: Optional[int] = None
+    cost_type: Optional[Literal["material", "subcontract", "equipment", "other", "labor"]] = None
+    description: Optional[str] = None
+    original_amount: Optional[Decimal] = Field(default=None, ge=0)
+    approved_co_amount: Optional[Decimal] = None
+    retainage_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    billed_to_date: Optional[Decimal] = Field(default=None, ge=0)
+    paid_to_date: Optional[Decimal] = Field(default=None, ge=0)
+    retainage_held: Optional[Decimal] = Field(default=None, ge=0)
+    status: Optional[Literal["draft", "open", "closed", "void"]] = None
+    issued_date: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class InvoiceCreate(_Base):
+    invoice_number: Optional[str] = Field(default=None, max_length=40)
+    draw_number: Optional[int] = Field(default=None, ge=1)
+    period_start: Optional[date] = None
+    period_end: Optional[date] = None
+    description: Optional[str] = None
+    gross_amount: Decimal = Field(gt=0)
+    retainage_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    retainage_amount: Optional[Decimal] = Field(default=None, ge=0)
+    status: Literal["draft", "sent", "paid", "void"] = "draft"
+    issued_date: Optional[date] = None
+    due_date: Optional[date] = None
+    paid_date: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class InvoiceUpdate(_Base):
+    invoice_number: Optional[str] = Field(default=None, max_length=40)
+    draw_number: Optional[int] = Field(default=None, ge=1)
+    period_start: Optional[date] = None
+    period_end: Optional[date] = None
+    description: Optional[str] = None
+    gross_amount: Optional[Decimal] = Field(default=None, gt=0)
+    retainage_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    retainage_amount: Optional[Decimal] = Field(default=None, ge=0)
+    status: Optional[Literal["draft", "sent", "paid", "void"]] = None
+    issued_date: Optional[date] = None
+    due_date: Optional[date] = None
+    paid_date: Optional[date] = None
+    notes: Optional[str] = None

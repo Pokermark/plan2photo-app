@@ -130,6 +130,9 @@ class Receipt(Base):
     # Phase 9: approved JobTread vendor bills imported as approved actuals (one row per bill x CSI division)
     jobtread_document_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True, index=True)
     external_ref: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    # Phase 15 (v8.0.0): optional line-item sub-code + cost type (NULL = division only / material by default)
+    subcode_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cost_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
 
@@ -503,7 +506,7 @@ class JobPhoto(Base):
 
 # ============================================================================= Phase 13 (v7.5.0: two-way QuickBooks Online sync)
 QBO_ENVIRONMENTS = ("production", "sandbox")
-QBO_LOCAL_TYPES = ("job", "receipt", "timesheet", "sub_draw", "invoice", "vendor", "customer")
+QBO_LOCAL_TYPES = ("job", "receipt", "timesheet", "sub_draw", "invoice", "vendor", "customer")  # invoice = customer_invoices (Phase 15)
 QBO_LINK_STATUSES = ("synced", "skipped_jobtread", "error")
 
 
@@ -546,3 +549,75 @@ class QboEntityLink(Base):
     status: Mapped[str] = mapped_column(String(20), default="synced", index=True)
     detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+# ============================================================================= Phase 15 (v8.0.0: deep job costing + construction accounting)
+COST_TYPES = ("material", "labor", "subcontract", "equipment", "other")
+COMMITMENT_KINDS = ("po", "subcontract")
+COMMITMENT_STATUSES = ("draft", "open", "closed", "void")
+INVOICE_STATUSES = ("draft", "sent", "paid", "void")
+
+
+class CostSubcode(Base):
+    """Line-item sub-code under a CSI division (e.g. 03-100 Footings). job_id NULL = company-wide template."""
+    __tablename__ = "cost_subcodes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=True, index=True)
+    csi_division: Mapped[str] = mapped_column(String(2), index=True)
+    code: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(200))
+    cost_type: Mapped[str] = mapped_column(String(20), default="material")
+    budget_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Commitment(Base):
+    """Purchase order or subcontract committed against a job (contracted vs. billed vs. paid vs. retainage)."""
+    __tablename__ = "commitments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="po")
+    number: Mapped[str] = mapped_column(String(40), default="")
+    vendor_name: Mapped[str] = mapped_column(String(200), default="")
+    csi_division: Mapped[str] = mapped_column(String(2), index=True)
+    subcode_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    cost_type: Mapped[str] = mapped_column(String(20), default="material")
+    description: Mapped[str] = mapped_column(Text, default="")
+    original_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    approved_co_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    retainage_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"))
+    billed_to_date: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    paid_to_date: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    retainage_held: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)
+    issued_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CustomerInvoice(Base):
+    """Owner progress billing (AIA-style draw): gross work billed, retainage withheld, net due."""
+    __tablename__ = "customer_invoices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    invoice_number: Mapped[str] = mapped_column(String(40), default="")
+    draw_number: Mapped[int] = mapped_column(Integer, default=1)
+    period_start: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    period_end: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    gross_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    retainage_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("10"))
+    retainage_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    net_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)
+    issued_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    paid_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    qbo_invoice_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()

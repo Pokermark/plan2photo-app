@@ -299,3 +299,26 @@ punches / hours. The Crew Timesheet form needs `timesheets.submit_any` and the C
 - New team members become active logins (lower-case email as username, JobTread name, mapped role, jobtread_user_id) with a random unguessable password (secrets.token_urlsafe(32), hashed). Nobody can sign in until the owner sets a password or 4-digit clock PIN in Setup > Users. Field logins are linked to a crew member (an existing one with the same name, or a new one at a $0 rate for the owner to set).
 - Existing logins are matched by jobtread_user_id first, then case-insensitive email. A matching login keeps its password, clock PIN, active flag and role (an owner is never downgraded); only jobtread_user_id and the display name are filled in/updated. People without an email, and test records (when "Skip Template & test records" is on), are skipped.
 - Re-running creates zero duplicates. A startup migration adds the nullable user_accounts.jobtread_user_id column (SQLite + PostgreSQL, no data loss).
+
+
+## Phase 15 (v8.0.0): Accounting tab - deep job costing & construction accounting ledger
+Owner, PM and Bookkeeper (permission accounting.manage; Superintendent, Field and Subcontractor logins are refused).
+- Job Cost Ledger: GET /v1/jobs/{id}/accounting/ledger (filters csi_division, cost_type, source, q) and ledger.csv.
+  Every approved receipt, JobTread vendor bill, sub pay app (gross + retainage), labor entry (hours x rate snapshot),
+  commitment, subcontract and change order on the job, grouped by CSI division, with budget / committed / actual /
+  remaining / projected and a Material / Labor / Subcontract / Equipment / Other split. Pending field entries are listed
+  but kept out of actual; flagged items are excluded.
+- Commitments (POs & Subs): /v1/jobs/{id}/commitments, /v1/commitments/{id}. Revised = original + approved COs;
+  remaining = revised - billed; retainage held = billed x retainage % (10% subs / 0% POs by default) unless entered.
+- Progress Billing: /v1/jobs/{id}/invoices, /v1/invoices/{id}. Retainage = gross x %, net = gross - retainage.
+  Sent / paid draws push to QuickBooks Online as an Invoice for the job's customer (gross line + negative retainage line),
+  with the same fail-open auto-sync, Preview Sync, Sync Now idempotency and paid-status pull as Phase 13.
+- WIP: /v1/accounting/wip, /v1/accounting/wip.csv, /v1/jobs/{id}/accounting/wip. Projected final cost (per division)
+  = max(revised budget, actual + open commitments); % complete = actual / projected (cost-to-cost); earned = revised
+  pre-tax contract x % complete; over / (under) billed = billed to date - earned. MS contractor's tax (commercial over
+  $10,000, x 1.0362694) is shown separately; revenue and margin are pre-tax.
+- CSI Sub-Codes: /v1/jobs/{id}/subcodes, /v1/subcodes/{id} - line items such as 03-100 Footings with cost type and budget
+  (job-specific or company-wide templates). Receipts gained optional subcode_id / cost_type columns.
+- New tables cost_subcodes, commitments, customer_invoices are created on startup; new receipt columns are added with
+  ADD COLUMN IF NOT EXISTS (PostgreSQL) / PRAGMA-checked ADD COLUMN (SQLite). Nothing is dropped or rewritten.
+
