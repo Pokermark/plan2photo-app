@@ -486,6 +486,7 @@
       <button type="button" role="tab" data-acct-sub="subcodes">&#127991; CSI Sub-Codes</button>
       <button type="button" role="tab" data-acct-sub="estimates">&#128209; Estimates &amp; Proposals</button>
       <button type="button" role="tab" data-acct-sub="compliance">&#128737; Compliance &amp; Waivers</button>
+      <button type="button" role="tab" data-acct-sub="aia">&#128181; AIA Pay Apps &amp; Aging</button>
     </div>
 
     <div class="acct-pane active" data-acct-pane="ledger">
@@ -669,6 +670,68 @@
           <select id="cmpWStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="requested">Requested</option>
             <option value="received">Received</option><option value="verified">Verified</option></select></span></div>
         <div class="tablewrap"><table class="costing cmp-waivers" id="cmpWaivers"></table></div>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="aia" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>AIA Pay Apps &amp; Aging</h2></div>
+        <p class="fine">Formal AIA-style G702 / G703 progress billing for commercial owners and banks, who owes you and whom you owe (aging), the next 90 days of cash, and the payroll burden that loads field labor in the Job Cost Ledger &amp; WIP.</p>
+        <div class="acct-kpis aia-kpis" id="aiaKpis" role="status"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>AIA G702/G703 Pay Apps <small class="acct-job" id="aiaJobName"></small></h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="aiaNew">+ New Pay App (Auto-Fill SOV from Budget)</button></span></div>
+        <p class="fine">The first application fills the G703 Schedule of Values from the job's CSI budgets, scaled to the contract sum (taxable commercial work gets its own Mississippi contractor's tax line). Each later application carries the SOV forward with column D = the prior application's total completed &amp; stored, and line 7 = the prior certificate.</p>
+        <div class="aia-list" id="aiaList"></div>
+        <div class="aia-editor" id="aiaEditor" hidden>
+          <div class="aia-ed-h"><h3 id="aiaEdTitle">Application</h3><span id="aiaEdStatus"></span><span class="aia-due" id="aiaDueBadge"></span>
+            <span class="aia-status-btns" id="aiaStatusBtns"></span></div>
+          <form class="aia-hdr" id="aiaHdr" autocomplete="off">
+            <label>Period To<input name="period_to" type="date"></label>
+            <label>Owner<input name="owner_name" maxlength="200"></label>
+            <label>Architect<input name="architect_name" maxlength="200"></label>
+            <label>Contract Date<input name="contract_date" type="date"></label>
+            <label>Original Contract Sum<input name="original_contract_sum" inputmode="decimal"></label>
+            <label>Net Change Orders<input name="net_change_orders" inputmode="decimal"></label>
+            <label>Retainage % (Work)<input name="retainage_work_pct" inputmode="decimal"></label>
+            <label>Retainage % (Stored)<input name="retainage_stored_pct" inputmode="decimal"></label>
+            <label>Less Previous Certificates<input name="less_previous_certificates" inputmode="decimal" placeholder="Auto"></label>
+          </form>
+          <div class="aia-g702" id="aiaG702" aria-live="polite"></div>
+          <div class="tablewrap"><table class="costing aia-lines" id="aiaLines"></table></div>
+          <div class="btnrow aia-actions">
+            <button type="button" class="ghost sm" id="aiaAddLine">+ Add Line</button>
+            <button type="button" class="primary sm" id="aiaSave">Save Changes</button>
+            <button type="button" class="ghost sm" id="aiaPdf">Download G702/G703 PDF</button>
+            <button type="button" class="flag sm" id="aiaDelete">Delete</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>30 / 60 / 90-Day Cash-Flow Forecast</h2></div>
+        <div class="aia-cash" id="aiaCash"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>AR Aging <small>(owner receivables)</small></h2></div>
+        <div class="tablewrap"><table class="costing aia-aging" id="aiaAr"></table></div>
+        <details class="aia-more"><summary>Open receivable documents</summary><div class="tablewrap"><table class="costing aia-aging" id="aiaArItems"></table></div></details>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>AP Aging <small>(vendors &amp; subs)</small></h2></div>
+        <div class="tablewrap"><table class="costing aia-aging" id="aiaAp"></table></div>
+        <details class="aia-more"><summary>Open payable documents</summary><div class="tablewrap"><table class="costing aia-aging" id="aiaApItems"></table></div></details>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Payroll Labor Burden Settings</h2><span class="tag aia-burden-badge" id="aiaBurdenTotal">Total Burden 0.00%</span></div>
+        <p class="fine">Percent of base wages. Saving immediately recalculates loaded labor (base x (1 + total %)) in the Job Cost Ledger, WIP, earned revenue and gross profit. Leave everything at 0 to use raw timesheet labor.</p>
+        <form class="aia-burden" id="aiaBurden" autocomplete="off">
+          <label>FICA %<input name="fica_pct" inputmode="decimal" placeholder="7.65"></label>
+          <label>FUTA/SUTA %<input name="futa_suta_pct" inputmode="decimal"></label>
+          <label>Workers' Comp %<input name="workers_comp_pct" inputmode="decimal"></label>
+          <label>GL Insurance %<input name="gl_insurance_pct" inputmode="decimal"></label>
+          <label>Benefits %<input name="benefits_pct" inputmode="decimal"></label>
+          <button type="submit" class="primary sm">Save</button>
+        </form>
       </div>
     </div>
   </section>
@@ -882,5 +945,6 @@
 <script src="/accounting.js"></script>
 <script src="/estimating.js"></script>
 <script src="/compliance.js"></script>
+<script src="/aging_aia.js"></script>
 </body>
 </html>

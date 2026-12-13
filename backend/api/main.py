@@ -1607,6 +1607,89 @@ def get_check_draw(draw_id: int, db: DB, cid: CID):
     return out
 
 
+# Phase 19 (v8.4.0): AIA G702 / G703 pay apps, AP / AR aging, cash-flow forecast, labor burden (accounting.manage)
+from ..schemas import AiaPayAppCreate, AiaPayAppUpdate, LaborBurdenUpdate, ReceiptPaidUpdate  # noqa: E402
+from ..services import aia_aging as aia  # noqa: E402
+
+AsOfQ = Annotated[Optional[str], Query(pattern=r"^\d{4}-\d{2}-\d{2}$", description="Age as of this date (default today)")]
+
+
+@v1.get("/accounting/labor-burden", tags=["accounting"], dependencies=[ACCT], summary="Payroll labor burden % (0 = off)")
+def get_labor_burden(db: DB, cid: CID):
+    out = aia.burden_json(aia.get_burden(db, cid))
+    db.commit()
+    return out
+
+
+@v1.patch("/accounting/labor-burden", tags=["accounting"], dependencies=[ACCT],
+          summary="Set FICA / FUTA-SUTA / WC / GL / benefits % - loads labor in the Job Cost Ledger and WIP")
+def patch_labor_burden(body: LaborBurdenUpdate, db: DB, cid: CID, actor: ACTOR):
+    return aia.burden_json(aia.update_burden(db, cid, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.get("/accounting/aging/ap", tags=["accounting"], dependencies=[ACCT], summary="AP aging (current / 1-30 / 31-60 / 61-90 / 90+)")
+def get_ap_aging(db: DB, cid: CID, as_of: AsOfQ = None):
+    return aia.ap_aging(db, cid, as_of)
+
+
+@v1.get("/accounting/aging/ar", tags=["accounting"], dependencies=[ACCT], summary="AR aging (current / 1-30 / 31-60 / 61-90 / 90+)")
+def get_ar_aging(db: DB, cid: CID, as_of: AsOfQ = None):
+    return aia.ar_aging(db, cid, as_of)
+
+
+@v1.get("/accounting/cashflow", tags=["accounting"], dependencies=[ACCT], summary="30 / 60 / 90-day cash-flow forecast")
+def get_cashflow(db: DB, cid: CID, as_of: AsOfQ = None):
+    return aia.cashflow(db, cid, as_of)
+
+
+@v1.get("/accounting/aging/kpis", tags=["accounting"], dependencies=[ACCT], summary="Open AR, open AP, net 90-day cash, burden %")
+def get_aging_kpis(db: DB, cid: CID, as_of: AsOfQ = None):
+    return aia.kpis(db, cid, as_of)
+
+
+@v1.patch("/accounting/payables/receipts/{receipt_id}", tags=["accounting"], dependencies=[ACCT],
+          summary="Mark an on-account / reimbursable receipt or vendor bill paid (drops out of AP aging)")
+def patch_receipt_paid(receipt_id: int, body: ReceiptPaidUpdate, db: DB, cid: CID, actor: ACTOR):
+    pd = (body.paid_date or "") if "paid_date" in body.model_fields_set else None   # unset = today, null = unpaid
+    return aia.mark_receipt_paid(db, cid, receipt_id, pd, *actor)
+
+
+@v1.get("/jobs/{job_id}/aia-pay-apps", tags=["accounting"], dependencies=[ACCT], summary="AIA G702 / G703 applications on a job")
+def get_aia_pay_apps(job_id: int, db: DB, cid: CID):
+    return aia.list_pay_apps(db, cid, job_id)
+
+
+@v1.post("/jobs/{job_id}/aia-pay-apps", status_code=201, tags=["accounting"], dependencies=[ACCT],
+         summary="New application (seed_from_budget fills the SOV; later apps carry column D forward)")
+def post_aia_pay_app(job_id: int, body: AiaPayAppCreate, db: DB, cid: CID, actor: ACTOR):
+    a = aia.create_pay_app(db, cid, job_id, body.model_dump(exclude_none=True), *actor)
+    return aia.serialize(db, a)
+
+
+@v1.get("/aia-pay-apps/{pay_app_id}", tags=["accounting"], dependencies=[ACCT], summary="G702 summary (lines 1-9) + G703 lines")
+def get_aia_pay_app(pay_app_id: int, db: DB, cid: CID):
+    return aia.serialize(db, aia.get_pay_app(db, cid, pay_app_id))
+
+
+@v1.patch("/aia-pay-apps/{pay_app_id}", tags=["accounting"], dependencies=[ACCT])
+def patch_aia_pay_app(pay_app_id: int, body: AiaPayAppUpdate, db: DB, cid: CID, actor: ACTOR):
+    data = body.model_dump(exclude_unset=True)              # nested lines keep only the fields actually sent
+    return aia.serialize(db, aia.update_pay_app(db, cid, pay_app_id, data, *actor))
+
+
+@v1.delete("/aia-pay-apps/{pay_app_id}", tags=["accounting"], dependencies=[ACCT])
+def delete_aia_pay_app(pay_app_id: int, db: DB, cid: CID, actor: ACTOR):
+    return aia.delete_pay_app(db, cid, pay_app_id, *actor)
+
+
+@v1.get("/aia-pay-apps/{pay_app_id}/pdf", tags=["accounting"], dependencies=[ACCT],
+        summary="Printable Calhoun & Co G702 + G703 (AIA-style) PDF")
+def get_aia_pay_app_pdf(pay_app_id: int, db: DB, cid: CID):
+    pdf, name = aia.pay_app_pdf(db, cid, pay_app_id)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

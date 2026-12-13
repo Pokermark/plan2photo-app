@@ -736,6 +736,23 @@ def _item(source: str, d: Optional[date], who: str, desc: str, ct: str, subcode:
             "retainage": _f(retainage), "ref_id": ref_id, "csi_division": division, "bucket": bucket}
 
 
+def labor_burden_pct(session: Session, company_id: int) -> Decimal:
+    """Phase 19 (v8.4.0): the company's total payroll burden % (0 when never configured - read-only, no row created)."""
+    row = session.scalar(select(m.LaborBurdenSettings).where(m.LaborBurdenSettings.company_id == company_id))
+    return Decimal(str(row.total_burden_pct)) if row is not None else ZERO
+
+
+def _burden_fields(data: dict) -> dict:
+    """Extra ledger / WIP keys, only when a burden is configured (so 0% output is byte-for-byte v8.3.0)."""
+    pct = data["burden_pct"]
+    if pct <= 0:
+        return {}
+    L = data["labor"]
+    return {"base_labor_cost": _f(L["actual_base"]), "labor_burden_pct": float(pct),
+            "labor_burden_amount": _f(L["actual_burden"]), "loaded_labor_cost": _f(L["actual_base"] + L["actual_burden"]),
+            "pending_base_labor_cost": _f(L["pending_base"]), "pending_labor_burden_amount": _f(L["pending_burden"])}
+
+
 def _collect(session: Session, company_id: int, job: m.Job) -> dict:
     """Every cost record on a job, as ledger items + per-division buckets (Decimal)."""
     subs_all = {s.id: s for s in session.scalars(select(m.CostSubcode).where(
@@ -744,6 +761,8 @@ def _collect(session: Session, company_id: int, job: m.Job) -> dict:
     items: list[dict] = []
     B: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
     by_type: dict[str, dict[str, Decimal]] = {k: defaultdict(lambda: ZERO) for k in ("actual", "committed", "budget", "pending")}
+    burden_pct = labor_burden_pct(session, company_id)
+    labor_tot: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
     for ln in session.scalars(select(m.JobBudgetLine).where(m.JobBudgetLine.company_id == company_id,
                                                             m.JobBudgetLine.job_id == job.id)):
@@ -794,12 +813,21 @@ def _collect(session: Session, company_id: int, job: m.Job) -> dict:
             continue
         bucket = "actual" if t.status == "approved" else "pending"
         hrs = _d(t.regular_hours) + _d(t.overtime_hours)
-        B[t.csi_code][bucket] += _d(t.labor_cost)
-        by_type[bucket]["labor"] += _d(t.labor_cost)
-        items.append(_item("labor", t.work_date, t.employee.name if t.employee else "Crew",
-                           f"{float(hrs):g} hrs x {_f(t.hourly_rate_snapshot):,.2f}/hr" + (f" ({float(_d(t.overtime_hours)):g} OT)" if _d(t.overtime_hours) else "")
-                           + (f" - {t.notes}" if t.notes else ""), "labor", None, t.status, _d(t.labor_cost), ZERO, t.id,
-                           t.csi_code, bucket))
+        base = _d(t.labor_cost)
+        burden = money(base * burden_pct / HUNDRED) if burden_pct > 0 else ZERO     # Phase 19: loaded labor
+        loaded = base + burden
+        B[t.csi_code][bucket] += loaded
+        by_type[bucket]["labor"] += loaded
+        if burden_pct > 0:
+            labor_tot[bucket + "_base"] += base
+            labor_tot[bucket + "_burden"] += burden
+        it = _item("labor", t.work_date, t.employee.name if t.employee else "Crew",
+                   f"{float(hrs):g} hrs x {_f(t.hourly_rate_snapshot):,.2f}/hr" + (f" ({float(_d(t.overtime_hours)):g} OT)" if _d(t.overtime_hours) else "")
+                   + (f" - {t.notes}" if t.notes else ""), "labor", None, t.status, loaded, ZERO, t.id,
+                   t.csi_code, bucket)
+        if burden_pct > 0:
+            it.update({"base_labor_cost": _f(base), "labor_burden_pct": float(burden_pct), "labor_burden_amount": _f(burden)})
+        items.append(it)
 
     for s in legacy_subs.values():                               # existing Subcontracts (COs & Subs tab) are commitments too
         B[s.csi_code]["committed"] += _d(s.contract_amount)
@@ -858,7 +886,7 @@ def _collect(session: Session, company_id: int, job: m.Job) -> dict:
                    "unit_cost": float(e.unit_cost or 0), "vendor_name": e.vendor_name, "invoice_number": e.invoice_number,
                    "notes": e.notes, "editable": True})
         items.append(it)
-    return {"items": items, "B": B, "by_type": by_type, "subcodes": subs_all}
+    return {"items": items, "B": B, "by_type": by_type, "subcodes": subs_all, "burden_pct": burden_pct, "labor": labor_tot}
 
 
 def _match(it: dict, csi_division: Optional[str], cost_type: Optional[str], source: Optional[str], q: Optional[str]) -> bool:
@@ -959,6 +987,7 @@ def job_ledger(session: Session, company_id: int, job_id: int, csi_division: Opt
         "revised_contract_pre_tax": cs["revised_pre_tax"], "revised_ms_tax": cs["revised_ms_tax"],
         "revised_contract_total": cs["revised_total"],
     }
+    summary.update(_burden_fields(data))
     return {"job": {"id": job.id, "job_number": job.job_number, "name": job.name, "project_type": job.project_type,
                     "status": job.status, "client_name": job.client_name},
             "filters": {"csi_division": csi_division, "cost_type": cost_type, "source": source, "q": q},
@@ -1022,7 +1051,7 @@ def job_wip(session: Session, company_id: int, job_id: int) -> dict:
     gp = contract - projected
     over_under = billed - earned
     tax = calculate_ms_contractors_tax(contract, job.project_type)
-    return {
+    out = {
         "job_id": job.id, "job_number": job.job_number, "job_name": job.name, "client_name": job.client_name,
         "project_type": job.project_type, "status": job.status,
         "original_contract": cs["original_pre_tax"], "approved_change_orders": cs["approved_co_pre_tax"],
@@ -1041,6 +1070,10 @@ def job_wip(session: Session, company_id: int, job_id: int) -> dict:
                         f"(+3.62694% = {_f(tax.ms_contractors_tax):,.2f} MS contractor's tax). Revenue and margin are pre-tax."
                         if tax.taxable else tax.reason),
     }
+    for k in ("base_labor_cost", "labor_burden_pct", "labor_burden_amount", "loaded_labor_cost"):
+        if k in s:
+            out[k] = s[k]
+    return out
 
 
 def company_wip(session: Session, company_id: int, include_completed: bool = False) -> dict:

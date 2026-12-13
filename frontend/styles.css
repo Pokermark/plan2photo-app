@@ -475,3 +475,46 @@ dialog.acct-dlg{width:min(640px,96vw);max-height:92vh;overflow:auto;padding:14px
 .cmp-matrix td.acts,.cmp-waivers td.acts{white-space:nowrap;text-align:right}
 .cmp-matrix td.acts button.sm,.cmp-waivers td.acts button.sm{min-height:30px;padding:3px 9px;font-size:12px;margin:2px}
 .cmp-pill{white-space:nowrap}
+
+/* Phase 19 (v8.4.0): AIA Pay Apps & Aging (colors from themes.css variables only) */
+.aia-kpis .acct-kpi.warn{border-left-color:var(--warn);background:var(--warn-bg)}.aia-kpis .acct-kpi.warn b{color:var(--warn-fg)}
+.aia-kpis .acct-kpi.bad{border-left-color:var(--bad);background:var(--bad-bg)}.aia-kpis .acct-kpi.bad b{color:var(--bad-fg)}
+.aia-kpis .acct-kpi.ok b{color:var(--ok-fg)}
+.aia-list{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.aia-app{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:150px;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--text);cursor:pointer;text-align:left;font:inherit}
+.aia-app small{color:var(--muted);font-size:11px}.aia-app span{font-size:12px;color:var(--muted)}
+.aia-app.active,.aia-app:hover{border-left-color:var(--accent);background:var(--panel)}
+.aia-editor{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel);margin-top:6px}
+.aia-ed-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.aia-ed-h h3{margin:0;color:var(--accent)}
+.aia-due{background:var(--accent);color:var(--on-accent);border-radius:99px;padding:3px 10px;font-weight:800;font-size:13px}
+.aia-status-btns{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.aia-hdr{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.aia-hdr label,.aia-burden label{display:flex;flex-direction:column;font-size:12px;font-weight:700;color:var(--muted);gap:3px}
+.aia-hdr input,.aia-burden input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:14px}
+.aia-g702{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 14px;margin:10px 0}
+.aia-g7{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed var(--line);padding:3px 0;font-size:13px;color:var(--text)}
+.aia-g7.due{background:var(--accent);color:var(--on-accent);border-radius:8px;padding:5px 8px;border-bottom:0;font-weight:800}
+.aia-warn{grid-column:1/-1;color:var(--warn-fg);background:var(--warn-bg);border:1px solid var(--warn-bd);border-radius:8px;padding:5px 8px;margin:4px 0;font-size:12px}
+.aia-lines td,.aia-lines th{white-space:nowrap;font-size:12.5px;padding:4px 5px}
+.aia-lines td.g{font-weight:700;color:var(--accent)}
+.aia-in{width:96px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--text);font:inherit;text-align:right}
+.aia-in.sm{width:54px}.aia-in.wide{width:200px;text-align:left}
+.aia-in:focus{outline:2px solid var(--accent);background:var(--panel)}
+.aia-lines td.acts button.sm{min-height:28px;padding:2px 8px}
+tr.aia-tot td{background:var(--panel2);font-weight:800;color:var(--text);border-top:2px solid var(--accent)}
+.aia-actions{margin-top:8px}
+.aia-cash{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.aia-cash-card{background:var(--panel2);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:10px;padding:8px 10px}
+.aia-cash-card.total{background:var(--sunk)}
+.aia-cash-card small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
+.aia-cash-row{display:flex;justify-content:space-between;font-size:13px;color:var(--text);padding:2px 0}
+.aia-cash-row.in b{color:var(--ok-fg)}.aia-cash-row.out b{color:var(--bad-fg)}
+.aia-cash-row.net{border-top:1px solid var(--line);margin-top:3px;padding-top:4px}
+.aia-cash-row.net.pos b{color:var(--ok-fg)}.aia-cash-row.net.neg b{color:var(--bad-fg)}
+.aia-cash-note{grid-column:1/-1}
+.aia-aging td.aia-late{color:var(--bad-fg);font-weight:700}
+.aia-aging td.div{text-align:left;font-weight:700}
+.aia-more summary{cursor:pointer;color:var(--accent);font-weight:700;margin:6px 0}
+.aia-burden{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.aia-burden input{width:110px}
+.aia-burden-badge{background:var(--info-bg);color:var(--info-fg);border:1px solid var(--info-bd);font-weight:800}

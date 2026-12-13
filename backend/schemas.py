@@ -577,3 +577,68 @@ class LienWaiverUpdate(_Base):
     signed_date: Optional[str] = Field(default=None, pattern=_DATE)
     check_or_ref: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+# ============================================================================= Phase 19 (v8.4.0): AIA pay apps, aging, labor burden
+AiaStatus = Literal["draft", "submitted", "approved", "paid"]
+_PCT = dict(ge=0, le=100)
+
+
+class LaborBurdenUpdate(_Base):
+    fica_pct: Optional[float] = Field(default=None, **_PCT)
+    futa_suta_pct: Optional[float] = Field(default=None, **_PCT)
+    workers_comp_pct: Optional[float] = Field(default=None, **_PCT)
+    gl_insurance_pct: Optional[float] = Field(default=None, **_PCT)
+    benefits_pct: Optional[float] = Field(default=None, **_PCT)
+
+
+class AiaLineIn(_Base):
+    id: Optional[int] = None
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    description: Optional[str] = Field(default=None, max_length=300)
+    scheduled_value: Optional[float] = Field(default=None, ge=0)
+    work_previous: Optional[float] = Field(default=None, ge=0)
+    work_this_period: Optional[float] = None
+    this_period_pct: Optional[float] = Field(default=None, ge=-100, le=100,
+                                             description="Bill this % of the scheduled value this period (sets work_this_period)")
+    materials_stored: Optional[float] = Field(default=None, ge=0)
+    retainage_pct: Optional[float] = Field(default=None, **_PCT)
+    sort_order: Optional[int] = None
+    delete: bool = False
+
+
+class AiaPayAppCreate(_Base):
+    period_to: Optional[str] = Field(default=None, pattern=_DATE)
+    status: Optional[AiaStatus] = None
+    owner_name: Optional[str] = Field(default=None, max_length=200)
+    architect_name: Optional[str] = Field(default=None, max_length=200)
+    contract_date: Optional[str] = Field(default=None, pattern=_DATE)
+    original_contract_sum: Optional[float] = Field(default=None, ge=0)
+    net_change_orders: Optional[float] = None
+    retainage_work_pct: Optional[float] = Field(default=None, **_PCT)
+    retainage_stored_pct: Optional[float] = Field(default=None, **_PCT)
+    less_previous_certificates: Optional[float] = Field(default=None, ge=0)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    seed_from_budget: bool = Field(default=False, description="Auto-fill the G703 SOV from the job's CSI budgets "
+                                   "(or carry forward the prior application's SOV with column D = prior G)")
+    lines: Optional[list[AiaLineIn]] = None
+
+
+class AiaPayAppUpdate(_Base):
+    period_to: Optional[str] = Field(default=None, pattern=_DATE)
+    status: Optional[AiaStatus] = None
+    owner_name: Optional[str] = Field(default=None, max_length=200)
+    architect_name: Optional[str] = Field(default=None, max_length=200)
+    contract_date: Optional[str] = Field(default=None, pattern=_DATE)
+    original_contract_sum: Optional[float] = Field(default=None, ge=0)
+    net_change_orders: Optional[float] = None
+    retainage_work_pct: Optional[float] = Field(default=None, **_PCT)
+    retainage_stored_pct: Optional[float] = Field(default=None, **_PCT)
+    less_previous_certificates: Optional[float] = Field(default=None, ge=0, description="null = auto from prior app")
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    lines: Optional[list[AiaLineIn]] = None
+    replace_lines: bool = Field(default=False, description="Delete lines not included in 'lines'")
+
+
+class ReceiptPaidUpdate(_Base):
+    paid_date: Optional[str] = Field(default=None, pattern=_DATE, description="null = mark unpaid (back into AP aging)")

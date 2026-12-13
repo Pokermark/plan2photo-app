@@ -133,6 +133,8 @@ class Receipt(Base):
     # Phase 15 (v8.0.0): optional line-item sub-code + cost type (NULL = division only / material by default)
     subcode_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     cost_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Phase 19 (v8.4.0): AP aging - when an on-account / reimbursable receipt or vendor bill was paid (NULL = open)
+    paid_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
 
@@ -777,3 +779,67 @@ class ComplianceSettings(Base):
     require_lien_waiver: Mapped[bool] = mapped_column(Boolean, default=True)
     expiring_warning_days: Mapped[int] = mapped_column(Integer, default=30)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ============================================================================= Phase 19 (v8.4.0: AIA pay apps, aging, cash flow, labor burden)
+AIA_STATUSES = ("draft", "submitted", "approved", "paid")
+
+
+class LaborBurdenSettings(Base):
+    """Per-company payroll burden percentages (one row per company, created on first read with 0% everywhere, so
+    job costs are unchanged until the office sets them). total = FICA + FUTA/SUTA + WC + GL + benefits."""
+    __tablename__ = "labor_burden_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), unique=True, index=True)
+    fica_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    futa_suta_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    workers_comp_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    gl_insurance_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    benefits_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    @property
+    def total_burden_pct(self) -> float:
+        return round(sum(float(getattr(self, f) or 0) for f in
+                         ("fica_pct", "futa_suta_pct", "workers_comp_pct", "gl_insurance_pct", "benefits_pct")), 2)
+
+
+class AiaPayApp(Base):
+    """AIA-style G702 Application and Certificate for Payment (one per job per billing period)."""
+    __tablename__ = "aia_pay_apps"
+    __table_args__ = (UniqueConstraint("job_id", "application_number", name="uq_aia_pay_apps_job_number"),
+                      _check_in("aia_pay_apps", "status", AIA_STATUSES))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    application_number: Mapped[int] = mapped_column(Integer, default=1)
+    period_to: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)
+    owner_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    architect_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    contract_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    original_contract_sum: Mapped[float] = mapped_column(Float, default=0.0)
+    net_change_orders: Mapped[float] = mapped_column(Float, default=0.0)
+    retainage_work_pct: Mapped[float] = mapped_column(Float, default=10.0)
+    retainage_stored_pct: Mapped[float] = mapped_column(Float, default=10.0)
+    less_previous_certificates: Mapped[Optional[float]] = mapped_column(Float, nullable=True)   # NULL = auto from prior app
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class AiaPayAppLine(Base):
+    """G703 Continuation Sheet (Schedule of Values) line."""
+    __tablename__ = "aia_pay_app_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pay_app_id: Mapped[int] = mapped_column(ForeignKey("aia_pay_apps.id", ondelete="CASCADE"), index=True)
+    csi_division: Mapped[str] = mapped_column(String(2), default="01")
+    description: Mapped[str] = mapped_column(String(300), default="")
+    scheduled_value: Mapped[float] = mapped_column(Float, default=0.0)
+    work_previous: Mapped[float] = mapped_column(Float, default=0.0)
+    work_this_period: Mapped[float] = mapped_column(Float, default=0.0)
+    materials_stored: Mapped[float] = mapped_column(Float, default=0.0)
+    retainage_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
