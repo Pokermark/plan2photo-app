@@ -169,7 +169,7 @@ async function renderUsers() {
   const roleOpts = sel => ROLES.filter(r => r !== "owner" || S.me.role === "owner" || sel === "owner")
     .map(r => `<option ${r === sel ? "selected" : ""}>${r}</option>`).join("");
   $("#usersTable").innerHTML = `<thead><tr><th>Login</th><th>Role</th><th>Crew link</th><th>Active</th><th>Clock PIN</th><th>Last sign-in</th><th></th></tr></thead><tbody>${
-    users.map(u => `<tr data-user="${u.id}"><td class="div">${esc(u.display_name)}<small>${esc(u.username)}${u.is_demo ? " &middot; demo" : ""}</small></td>
+    users.map(u => `<tr data-user="${u.id}"><td class="div">${esc(u.display_name)}<br><small class="useremail">${esc(u.username)}${u.is_demo ? " &middot; demo" : ""}</small></td>
       <td><select name="role">${roleOpts(u.role)}</select></td><td><select name="employee_id">${empOpts(u.employee_id)}</select></td>
       <td><label class="switch"><input type="checkbox" name="active" ${u.active ? "checked" : ""}><span></span></label></td>
       <td>${u.role === "subcontractor" ? '<small class="fine">n/a</small>' : (u.has_clock_pin ? '<span class="tag approved">PIN set</span>' : '<span class="tag flagged">No PIN</span>') + ' <button class="ghost sm" data-userpin="' + u.id + '" data-name="' + esc(u.display_name) + '">Set PIN</button>'}</td>
