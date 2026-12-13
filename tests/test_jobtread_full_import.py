@@ -297,3 +297,13 @@ def test_non_jobtread_records_still_push(qbo, seeded, pave):
         s.commit()
     assert res["counts"].get("synced", 0) > 0
     assert qbo_sync.is_jobtread_historical(_db(), cid, "receipt", 10 ** 9) is False
+
+
+def test_sync_team_false_leaves_logins_untouched(seeded, pave):
+    cid = seeded["company_id"]
+    with _db() as s:
+        before = {u.username: (u.display_name, u.jobtread_user_id, u.role) for u in s.scalars(select(m.UserAccount))}
+        r = jts.sync(s, cid, True, sync_team=False)
+        s.commit()
+        after = {u.username: (u.display_name, u.jobtread_user_id, u.role) for u in s.scalars(select(m.UserAccount))}
+    assert after == before and r["employees"] == [] and r["invoices_created"] == 1

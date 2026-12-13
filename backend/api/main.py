@@ -986,7 +986,8 @@ def jobtread_preview(cid: CID, body: Optional[JobTreadSyncRequest] = None):
          summary="Idempotent read-only import: JobTread jobs, vendors/customers, budgets, approved vendor bills")
 def jobtread_sync_now(db: DB, cid: CID, actor: ACTOR, body: Optional[JobTreadSyncRequest] = None):
     body = body or JobTreadSyncRequest()
-    return _jobtread_call(lambda: jobtread_sync.sync(db, cid, body.skip_test_records, actor[0], actor[1]))
+    return _jobtread_call(lambda: jobtread_sync.sync(db, cid, body.skip_test_records, actor[0], actor[1],
+                                                     sync_team=body.sync_team))
 
 
 

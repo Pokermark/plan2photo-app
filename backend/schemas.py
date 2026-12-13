@@ -294,6 +294,7 @@ class QboSettingsUpdate(BaseModel):
 
 class JobTreadSyncRequest(BaseModel):
     skip_test_records: bool = True       # skip "Template" / "Jason test" style jobs and customers
+    sync_team: bool = True               # False = leave existing logins / display names exactly as they are
 
 
 # ============================================================================= Phase 15 (v8.0.0) accounting

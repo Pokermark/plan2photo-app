@@ -385,13 +385,14 @@ def _apply_unapproved_bills(session: Session, company_id: int, plan: dict, job_m
     return handled
 
 
-def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobTread sync", channel: str = "api") -> dict:
+def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobTread sync", channel: str = "api",
+               sync_team: bool = True) -> dict:
     c: dict[str, Any] = defaultdict(int)
     c["divisions_created"] = _ensure_divisions(session, company_id, plan["divisions_used"])
     now = utcnow()
 
     # ---- employees (JobTread team members -> logins)
-    employees = _apply_employees(session, company_id, plan, actor, channel)
+    employees = _apply_employees(session, company_id, plan, actor, channel) if sync_team else []
     ecount = defaultdict(int)
     for e in employees:
         ecount[e["action"]] += 1
@@ -660,9 +661,9 @@ def preview(session_factory, company_id: int, skip_test_records: bool = True,
 
 
 def sync(session: Session, company_id: int, skip_test_records: bool = True, actor: str = "JobTread sync",
-         channel: str = "api", client: Optional[JobTreadClient] = None) -> dict:
+         channel: str = "api", client: Optional[JobTreadClient] = None, sync_team: bool = True) -> dict:
     plan = fetch_plan(skip_test_records, client)
-    res = apply_plan(session, company_id, plan, actor, channel)
+    res = apply_plan(session, company_id, plan, actor, channel, sync_team=sync_team)
     return {"synced": True, **res, "jobs": [{"number": j["number"], "name": j["name"], "status": j["status"],
                                               "budget_basis": j["budget_basis"]} for j in plan["jobs"]]}
 
