@@ -337,3 +337,21 @@ Owner, PM and Bookkeeper (accounting.manage); Superintendent, Field and Subcontr
   division also returns sub_codes with Budget / Actual / Variance subtotals.
 - UI (Accounting > Job Cost Ledger): + Add Material / Cost, + Add Item and + Sub-Code on every division row, sub-code cards,
   Budget / Takeoff Items and Actual Cost Entries with Edit / Delete, live Qty x Unit Cost total, Save & Add Another.
+
+
+## Phase 17 (v8.2.0): Estimating & branded Calhoun & Co proposals
+Accounting > Estimates & Proposals. Owner, PM and Bookkeeper (accounting.manage); Superintendent, Field and Subcontractor get 403.
+- Tables estimates and estimate_lines (created on startup, SQLite + PostgreSQL). Estimates can be standalone prospect bids
+  or linked to an existing job; numbers auto-generate as EST-1001, EST-1002, ...
+- Lines: CSI division 01-33, optional sub-code, cost type (material, labor, subcontract, equipment, allowance, other),
+  qty x unit cost (half-up to the cent) or a lump sum, allowance flag, vendor, notes, sort order.
+- Pricing: direct cost; overhead = direct x OH%; profit = (direct + overhead) x profit%; contingency = direct x cont%;
+  pre-tax total; Mississippi contractor's tax = pre-tax x 0.0362694 only on commercial bids over $10,000 (residential and
+  commercial $10,000 or less = $0; can be turned off per estimate); grand total = pre-tax + tax.
+- API: GET/POST /v1/estimates (seed_from_job_id imports a job's budget lines + takeoff entries), GET/PATCH/DELETE
+  /v1/estimates/{id}, POST /v1/estimates/{id}/lines, PATCH/DELETE /v1/estimates/lines/{id},
+  POST /v1/estimates/{id}/import-job/{job_id}, POST /v1/estimates/{id}/convert-to-job, GET /v1/estimates/{id}/proposal.pdf.
+- Convert to Live Job Budget creates a job (or updates the linked job) with the pre-tax contract amount and writes every
+  line as a budget cost-code entry (plus a Div 01 contingency line), so the Job Cost Ledger and WIP show the full bid.
+- Branded PDF proposal (reportlab): Calhoun & Co plaque, estimate #, dates, commercial / residential badge, client and
+  address, scope, CSI division breakdown with allowance badges, pricing summary, exclusions, payment terms, signatures.

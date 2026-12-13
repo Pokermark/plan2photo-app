@@ -484,6 +484,7 @@
       <button type="button" role="tab" data-acct-sub="commitments">&#128221; Commitments (POs &amp; Subs)</button>
       <button type="button" role="tab" data-acct-sub="billing">&#128200; Progress Billing &amp; WIP</button>
       <button type="button" role="tab" data-acct-sub="subcodes">&#127991; CSI Sub-Codes</button>
+      <button type="button" role="tab" data-acct-sub="estimates">&#128209; Estimates &amp; Proposals</button>
     </div>
 
     <div class="acct-pane active" data-acct-pane="ledger">
@@ -582,6 +583,62 @@
         <div class="tablewrap"><table class="costing list acct-table" id="acctScTable"></table></div>
       </div>
     </div>
+    <div class="acct-pane" data-acct-pane="estimates" hidden>
+      <div class="panel" id="estListPanel">
+        <div class="panel-h"><h2>Estimates &amp; Proposals</h2>
+          <span class="acct-toolbar"><select id="estStatusFilter" aria-label="Filter by status"><option value="">All statuses</option>
+            <option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option>
+            <option value="declined">Declined</option><option value="converted">Converted</option></select>
+          <button type="button" class="primary sm" id="estNew">+ New Estimate</button></span></div>
+        <p class="fine">Price bids by CSI division with overhead, profit and contingency. Mississippi contractor's tax (3.62694%) is added automatically on commercial bids over $10,000. Download a branded Calhoun &amp; Co proposal, then convert the signed bid into a live job budget.</p>
+        <div class="est-cards" id="estList" aria-live="polite"></div>
+      </div>
+
+      <div class="panel" id="estWork" hidden>
+        <div class="panel-h est-workh"><h2><button type="button" class="ghost sm" id="estBack">&lsaquo; All Estimates</button>
+            <span id="estWorkTitle">New Estimate</span> <span id="estWorkTags"></span></h2>
+          <span class="acct-toolbar est-actions">
+            <button type="button" class="ghost sm" id="estPdf">&#8681; Download Proposal PDF</button>
+            <button type="button" class="ghost sm" id="estSent">Mark Sent</button>
+            <button type="button" class="ghost sm" id="estApproved">Mark Approved</button>
+            <button type="button" class="primary sm" id="estConvert">Convert to Live Job Budget</button>
+            <button type="button" class="flag sm" id="estDelete">Delete</button></span></div>
+        <div class="acct-kpis est-kpis" id="estKpis" role="status"></div>
+        <form id="estForm" class="form acct-form est-form" autocomplete="off" novalidate>
+          <div class="grid2">
+            <label class="span2">Estimate Title<input name="title" required maxlength="200" placeholder="e.g. Gulfport Retail Shell Building"></label>
+            <label>Estimate #<input name="estimate_number" maxlength="40" placeholder="Auto (EST-1001)"></label>
+            <label>Status<select name="status"><option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option>
+              <option value="declined">Declined</option><option value="converted" disabled>Converted</option></select></label>
+            <label>Client<input name="client_name" maxlength="200" placeholder="Owner / customer name"></label>
+            <label>Client Email<input name="client_email" type="email" maxlength="200"></label>
+            <label>Client Phone<input name="client_phone" maxlength="60" inputmode="tel"></label>
+            <label>Linked Job<select name="job_id" id="estJobSel"></select></label>
+            <label class="span2">Project Address<input name="project_address" maxlength="300" placeholder="Street, City, MS ZIP"></label>
+            <div class="span2 est-ctype" role="group" aria-label="Contract type">
+              <button type="button" data-ctype="commercial" class="active" aria-pressed="true">Commercial</button>
+              <button type="button" data-ctype="residential" aria-pressed="false">Residential</button>
+            </div>
+            <label>Overhead %<input name="overhead_pct" inputmode="decimal" value="10"></label>
+            <label>Profit %<input name="profit_pct" inputmode="decimal" value="10"></label>
+            <label>Contingency %<input name="contingency_pct" inputmode="decimal" value="0"></label>
+            <label>Valid Until<input name="valid_until" type="date"></label>
+            <label class="span2 inline est-tax"><input type="checkbox" name="ms_tax_enabled" checked> Apply Mississippi contractor's tax (3.62694%, commercial over $10,000 only)</label>
+            <label class="span2">Scope of Work<textarea name="scope_summary" rows="3" placeholder="What Calhoun &amp; Co will furnish and install"></textarea></label>
+            <label class="span2">Exclusions<textarea name="exclusions" rows="2" placeholder="e.g. Permits and impact fees, utility tap fees"></textarea></label>
+            <label class="span2">Payment Terms<textarea name="payment_terms" rows="2" placeholder="e.g. Monthly progress draws, net 15, 10% retainage"></textarea></label>
+            <label class="span2">Internal Notes<textarea name="notes" rows="2" placeholder="Optional (prints on the proposal)"></textarea></label>
+          </div>
+          <div class="btnrow"><button type="submit" class="primary" id="estSave">Save Estimate</button></div>
+        </form>
+        <div id="estLinesWrap">
+          <div class="acct-sec-h"><h4>CSI Division Takeoff Lines</h4>
+            <span class="acct-toolbar"><button type="button" class="ghost sm" id="estImport">Import from Current Job</button>
+            <button type="button" class="primary sm" id="estAddLine">+ Add Line</button></span></div>
+          <div class="tablewrap"><table class="costing list acct-items est-lines" id="estLines"></table></div>
+        </div>
+      </div>
+    </div>
   </section>
   <section id="tab-chat" class="tab">
     <div class="chat" id="chatRoot" data-view="list">
@@ -641,6 +698,30 @@
     <div class="btnrow"><button type="button" class="ghost" id="aeCancel">Cancel</button>
       <button type="button" class="ghost" id="aeAgain">Save &amp; Add Another</button>
       <button type="submit" class="primary" id="aeSave">Save</button></div>
+  </form>
+</dialog>
+<dialog id="estLineDlg" class="acct-dlg" aria-labelledby="estLineTitle">
+  <form id="estLineForm" class="form" autocomplete="off" novalidate>
+    <h2 id="estLineTitle">Add Takeoff Line</h2>
+    <div class="grid2">
+      <label>CSI Division<select name="csi_division" id="elDiv" required></select></label>
+      <label>Cost Type<select name="cost_type"><option value="material">Material</option><option value="labor">Labor</option>
+        <option value="subcontract">Subcontract</option><option value="equipment">Equipment</option><option value="allowance">Allowance</option><option value="other">Other</option></select></label>
+      <label class="span2">Description<input name="description" required maxlength="300" placeholder="e.g. 3000 psi slab on grade, 5 in"></label>
+      <label>Quantity<input name="quantity" inputmode="decimal" value="1"></label>
+      <label>Unit<input name="unit" list="elUnits" maxlength="12" value="EA"></label>
+      <label>Unit Cost ($)<input name="unit_cost" inputmode="decimal" placeholder="0.00"></label>
+      <label>or Lump Sum ($)<input name="line_cost" inputmode="decimal" placeholder="used when unit cost is blank"></label>
+      <div class="acct-total span2" aria-live="polite"><small>Line Total ($)</small><b id="elTotal">$0.00</b></div>
+      <label class="span2 inline"><input type="checkbox" name="is_allowance"> Allowance (shown with an Allowance badge on the proposal)</label>
+      <label>Vendor / Sub<input name="vendor_name" maxlength="200" placeholder="e.g. Coast Ready-Mix"></label>
+      <label>Sort Order<input name="sort_order" inputmode="numeric" placeholder="0"></label>
+      <label class="span2">Notes<textarea name="notes" rows="2" placeholder="Optional"></textarea></label>
+    </div>
+    <datalist id="elUnits"><option value="EA"><option value="SF"><option value="LF"><option value="SY"><option value="CY"><option value="TON"><option value="HR"><option value="DAY"><option value="WK"><option value="MO"><option value="LS"><option value="BF"><option value="GAL"><option value="SQ"></datalist>
+    <div class="btnrow"><button type="button" class="ghost" id="elCancel">Cancel</button>
+      <button type="button" class="ghost" id="elAgain">Save &amp; Add Another</button>
+      <button type="submit" class="primary" id="elSave">Save Line</button></div>
   </form>
 </dialog>
 <dialog id="acctScDlg" class="acct-dlg" aria-labelledby="acctScDlgTitle">
@@ -726,5 +807,6 @@
 <script src="/photos.js"></script>
 <script src="/quickbooks.js"></script>
 <script src="/accounting.js"></script>
+<script src="/estimating.js"></script>
 </body>
 </html>

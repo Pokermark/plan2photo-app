@@ -411,3 +411,85 @@ class CostEntryUpdate(_Base):
     invoice_number: Optional[str] = Field(default=None, max_length=80)
     entry_date: Optional[date] = None
     notes: Optional[str] = None
+
+# ============================================================================= Phase 17 (v8.2.0) estimating & proposals
+EstimateStatusLit = Literal["draft", "sent", "approved", "declined", "converted"]
+EstimateCostTypeLit = Literal["material", "labor", "subcontract", "equipment", "allowance", "other"]
+
+
+class EstimateCreate(_Base):
+    title: str = Field(min_length=1, max_length=200)
+    job_id: Optional[int] = None
+    seed_from_job_id: Optional[int] = Field(default=None, description="Import that job's budget / takeoff lines")
+    estimate_number: Optional[str] = Field(default=None, max_length=40)
+    client_name: Optional[str] = Field(default=None, max_length=200)
+    client_email: Optional[str] = Field(default=None, max_length=200)
+    client_phone: Optional[str] = Field(default=None, max_length=60)
+    project_address: Optional[str] = Field(default=None, max_length=300)
+    contract_type: Literal["commercial", "residential"] = "commercial"
+    status: Optional[EstimateStatusLit] = None
+    overhead_pct: float = Field(default=10.0, ge=0, le=100)
+    profit_pct: float = Field(default=10.0, ge=0, le=100)
+    contingency_pct: float = Field(default=0.0, ge=0, le=100)
+    ms_tax_enabled: bool = True
+    valid_until: Optional[date] = None
+    scope_summary: Optional[str] = None
+    exclusions: Optional[str] = None
+    payment_terms: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class EstimateUpdate(_Base):
+    title: Optional[str] = Field(default=None, max_length=200)
+    job_id: Optional[int] = None
+    estimate_number: Optional[str] = Field(default=None, max_length=40)
+    client_name: Optional[str] = Field(default=None, max_length=200)
+    client_email: Optional[str] = Field(default=None, max_length=200)
+    client_phone: Optional[str] = Field(default=None, max_length=60)
+    project_address: Optional[str] = Field(default=None, max_length=300)
+    contract_type: Optional[Literal["commercial", "residential"]] = None
+    status: Optional[EstimateStatusLit] = None
+    overhead_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    profit_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    contingency_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    ms_tax_enabled: Optional[bool] = None
+    valid_until: Optional[date] = None
+    scope_summary: Optional[str] = None
+    exclusions: Optional[str] = None
+    payment_terms: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class EstimateLineCreate(_Base):
+    csi_division: str = Field(min_length=1, max_length=20)
+    subcode_id: Optional[int] = None
+    cost_type: EstimateCostTypeLit = "material"
+    description: str = Field(min_length=1, max_length=300)
+    quantity: Optional[float] = Field(default=None, ge=0)
+    unit: Optional[str] = Field(default=None, max_length=12)
+    unit_cost: Optional[float] = Field(default=None, ge=0)
+    line_cost: Optional[float] = Field(default=None, ge=0, description="lump sum: used only when unit_cost is not given")
+    is_allowance: Optional[bool] = None
+    vendor_name: Optional[str] = Field(default=None, max_length=200)
+    notes: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class EstimateLineUpdate(_Base):
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    subcode_id: Optional[int] = None
+    cost_type: Optional[EstimateCostTypeLit] = None
+    description: Optional[str] = Field(default=None, max_length=300)
+    quantity: Optional[float] = Field(default=None, ge=0)
+    unit: Optional[str] = Field(default=None, max_length=12)
+    unit_cost: Optional[float] = Field(default=None, ge=0)
+    line_cost: Optional[float] = Field(default=None, ge=0)
+    is_allowance: Optional[bool] = None
+    vendor_name: Optional[str] = Field(default=None, max_length=200)
+    notes: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class EstimateConvert(_Base):
+    job_number: Optional[str] = Field(default=None, max_length=40)
+    job_status: Literal["bidding", "active", "completed"] = "active"

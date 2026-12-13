@@ -652,3 +652,60 @@ class CostCodeEntry(Base):
     created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+# ============================================================================= Phase 17 (v8.2.0: estimating & branded proposals)
+ESTIMATE_STATUSES = ("draft", "sent", "approved", "declined", "converted")
+ESTIMATE_COST_TYPES = ("material", "labor", "subcontract", "equipment", "allowance", "other")
+
+
+class Estimate(Base):
+    """A bid / estimate (standalone prospect or tied to an existing job) priced by CSI division with overhead, profit,
+    contingency and the Mississippi contractor's tax (commercial > $10,000 only). Converts into a live job budget."""
+    __tablename__ = "estimates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    estimate_number: Mapped[str] = mapped_column(String(40), default="")
+    title: Mapped[str] = mapped_column(String(200))
+    client_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    client_email: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    client_phone: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    project_address: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    contract_type: Mapped[str] = mapped_column(String(12), default="commercial")
+    status: Mapped[str] = mapped_column(String(12), default="draft", index=True)
+    overhead_pct: Mapped[float] = mapped_column(Float, default=10.0)
+    profit_pct: Mapped[float] = mapped_column(Float, default=10.0)
+    contingency_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    ms_tax_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    valid_until: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    scope_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    exclusions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    payment_terms: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    converted_job_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class EstimateLine(Base):
+    """One takeoff line on an estimate: CSI division, cost type, qty x unit cost (or lump sum), allowance flag."""
+    __tablename__ = "estimate_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    estimate_id: Mapped[int] = mapped_column(ForeignKey("estimates.id", ondelete="CASCADE"), index=True)
+    csi_division: Mapped[str] = mapped_column(String(2), index=True)
+    subcode_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cost_type: Mapped[str] = mapped_column(String(20), default="material")
+    description: Mapped[str] = mapped_column(String(300))
+    quantity: Mapped[float] = mapped_column(Float, default=1.0)
+    unit: Mapped[str] = mapped_column(String(12), default="EA")
+    unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    line_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    is_allowance: Mapped[bool] = mapped_column(Boolean, default=False)
+    vendor_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
