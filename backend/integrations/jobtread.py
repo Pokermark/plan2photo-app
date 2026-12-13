@@ -158,12 +158,12 @@ class JobTreadClient:
             raise JobTreadError("Unexpected JobTread response")
         return res
 
-    def paginate(self, root: str, root_args: dict, field: str, nodes: dict) -> list[dict]:
+    def paginate(self, root: str, root_args: dict, field: str, nodes: dict, page_size: Optional[int] = None) -> list[dict]:
         """Every node of root(root_args).field, following Pave's nextPage cursor until it is empty."""
         out: list[dict] = []
         page = None
         for _ in range(self.MAX_PAGES):
-            params: dict = {"size": self.PAGE_SIZE}
+            params: dict = {"size": page_size or self.PAGE_SIZE}
             if page:
                 params["page"] = page
             res = self.query({root: {"$": root_args, field: {"$": params, "nextPage": {}, "nodes": nodes}}})
@@ -205,12 +205,61 @@ class JobTreadClient:
     ACCOUNT_NODES = {"id": {}, "name": {}, "type": {}}
     COST_CODE_NODES = {"id": {}, "name": {}, "number": {}, "parentCostCode": {"id": {}}}
     DOCUMENT_NODES = {"id": {}, "type": {}, "status": {}, "number": {}, "name": {}, "issueDate": {}, "createdAt": {},
-                      "cost": {}, "price": {}, "tax": {}, "account": {"id": {}, "name": {}, "type": {}}, "job": {"id": {}}}
+                      "cost": {}, "price": {}, "tax": {}, "account": {"id": {}, "name": {}, "type": {}}, "job": {"id": {}},
+                      "dueDate": {}, "balance": {}, "amountPaid": {}, "description": {}}
     COST_ITEM_NODES = {"id": {}, "name": {}, "cost": {}, "price": {}, "costCode": {"number": {}, "name": {}},
                        "costType": {"name": {}}, "document": {"id": {}, "type": {}, "status": {}}}
 
-    def _org_list(self, org_id: str, field: str, nodes: dict) -> list[dict]:
-        return self.paginate("organization", {"id": org_id}, field, nodes)
+    # Phase 23 (v8.8.0): everything else the office keeps in JobTread (read-only)
+    PAYMENT_NODES = {"id": {}, "amount": {}, "description": {}, "paidAt": {}, "createdAt": {}, "type": {},
+                     "account": {"id": {}, "name": {}, "type": {}},
+                     "documentPayments": {"nodes": {"id": {}, "amount": {}, "document": {
+                         "id": {}, "type": {}, "number": {}, "status": {}, "job": {"id": {}}}}}}
+    TIME_ENTRY_NODES = {"id": {}, "type": {}, "notes": {}, "minutes": {}, "startedAt": {}, "endedAt": {}, "isApproved": {},
+                        "job": {"id": {}, "number": {}}, "user": {"id": {}, "name": {}},
+                        "costItem": {"id": {}, "name": {}, "costCode": {"number": {}}}}
+    DAILY_LOG_NODES = {"id": {}, "date": {}, "notes": {}, "createdAt": {}, "job": {"id": {}}, "user": {"id": {}, "name": {}}}
+    TASK_NODES = {"id": {}, "name": {}, "description": {}, "startDate": {}, "endDate": {}, "progress": {}, "completed": {},
+                  "isToDo": {}, "createdAt": {}, "job": {"id": {}}, "assignedMemberships": {"nodes": {"user": {"name": {}}}}}
+    FILE_NODES = {"id": {}, "name": {}, "type": {}, "size": {}, "folder": {}, "description": {}, "createdAt": {},
+                  "job": {"id": {}}, "document": {"id": {}, "type": {}, "number": {}}}
+
+    def _org_list(self, org_id: str, field: str, nodes: dict, page_size: Optional[int] = None) -> list[dict]:
+        return self.paginate("organization", {"id": org_id}, field, nodes, page_size)
+
+    def list_payments(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "payments", self.PAYMENT_NODES, 20)       # nested -> small pages (Pave size cap)
+
+    def list_time_entries(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "timeEntries", self.TIME_ENTRY_NODES, 20)
+
+    def list_daily_logs(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "dailyLogs", self.DAILY_LOG_NODES, 20)
+
+    def list_tasks(self, org_id: str) -> list[dict]:
+        return self._org_list(org_id, "tasks", self.TASK_NODES, 10)
+
+    def list_files(self, org_id: str, with_url: bool = False) -> list[dict]:
+        nodes = dict(self.FILE_NODES, **({"url": {}} if with_url else {}))
+        return self._org_list(org_id, "files", nodes, 20)
+
+    def download(self, url: str, max_bytes: int) -> bytes:
+        """GET one JobTread file (signed CDN url). Refuses non-JobTread hosts and anything larger than max_bytes."""
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or "").lower()
+        if urlparse(url).scheme != "https" or not (host == "jobtread.com" or host.endswith(".jobtread.com")):
+            raise JobTreadError("Refusing to download a file that is not hosted by JobTread")
+        req = urllib.request.Request(url, headers={"User-Agent": "contractor-ops"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = resp.read(max_bytes + 1)
+        except urllib.error.HTTPError as exc:
+            raise JobTreadError(f"JobTread file download failed ({exc.code})") from None
+        except (urllib.error.URLError, TimeoutError):
+            raise JobTreadError("Could not download the JobTread file") from None
+        if len(data) > max_bytes:
+            raise JobTreadError(f"File is larger than {max_bytes // (1024 * 1024)} MB")
+        return data
 
     def list_jobs(self, org_id: str) -> list[dict]:
         return self._org_list(org_id, "jobs", self.JOB_NODES)
@@ -243,6 +292,8 @@ class JobTreadClient:
         return {"organization": org, "jobs": jobs, "accounts": self.list_accounts(oid),
                 "cost_codes": self.list_cost_codes(oid), "documents": self.list_documents(oid),
                 "memberships": self.list_memberships(oid),
+                "payments": self.list_payments(oid), "time_entries": self.list_time_entries(oid),
+                "daily_logs": self.list_daily_logs(oid), "tasks": self.list_tasks(oid), "files": self.list_files(oid),
                 "job_cost_items": items, "requests": self.requests_made}
 
     # ------------------------------------------------------------------ (future) write side - intentionally disabled

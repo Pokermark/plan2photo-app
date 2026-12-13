@@ -187,18 +187,13 @@ def build_plan(snap: dict, skip_test_records: bool = True) -> dict:
             "budget_total": sum((ln["amount"] for ln in lines), ZERO), "budget_items": len(budget_items),
             "budget_lines": lines})
 
-    bills, bills_skipped = [], 0
-    approved = [d for d in docs if d.get("type") == "vendorBill" and d.get("status") == "approved"]
     lines_by_doc: dict[str, list[dict]] = defaultdict(list)
     for jid, items in items_by_job.items():
         for i in items:
             if (i.get("document") or {}).get("id"):
                 lines_by_doc[i["document"]["id"]].append(i)
-    for d in approved:
-        jid = (d.get("job") or {}).get("id")
-        if jid not in keep_ids:
-            bills_skipped += 1
-            continue
+
+    def bill_entry(d: dict) -> dict:
         per_div: dict[str, dict] = {}
         for i in lines_by_doc.get(d["id"], []):
             num = (i.get("costCode") or {}).get("number")
@@ -212,11 +207,29 @@ def build_plan(snap: dict, skip_test_records: bool = True) -> dict:
         if not per_div and _dec(d.get("cost")) != 0:      # header-only bill: whole amount to 01
             per_div["01"] = {"csi_code": "01", "amount": _dec(d.get("cost")), "by_type": {"other": _dec(d.get("cost"))}}
         bdate = d.get("issueDate") or (d.get("createdAt") or "")[:10] or None
-        bills.append({"jobtread_document_id": d["id"], "jobtread_job_id": jid, "number": d.get("number"),
-                      "vendor": ((d.get("account") or {}).get("name") or "Unknown vendor")[:200],
-                      "date": bdate, "total": sum((g["amount"] for g in per_div.values()), ZERO),
-                      "lines": [{"csi_code": div, "amount": g["amount"], "by_type": dict(g["by_type"]),
-                                 "external_ref": f"jobtread:bill:{d['id']}:{div}"} for div, g in sorted(per_div.items())]})
+        return {"jobtread_document_id": d["id"], "jobtread_job_id": (d.get("job") or {}).get("id"), "number": d.get("number"),
+                "status": d.get("status"),
+                "vendor": ((d.get("account") or {}).get("name") or "Unknown vendor")[:200],
+                "date": bdate, "total": sum((g["amount"] for g in per_div.values()), ZERO),
+                "lines": [{"csi_code": div, "amount": g["amount"], "by_type": dict(g["by_type"]),
+                           "external_ref": f"jobtread:bill:{d['id']}:{div}"} for div, g in sorted(per_div.items())]}
+
+    bills, bills_skipped = [], 0
+    unapproved, unapproved_skipped = [], 0
+    for d in docs:
+        if d.get("type") != "vendorBill":
+            continue
+        jid = (d.get("job") or {}).get("id")
+        if d.get("status") == "approved":
+            if jid not in keep_ids:
+                bills_skipped += 1
+                continue
+            bills.append(bill_entry(d))
+        elif d.get("status") in ("pending", "draft"):      # Phase 23: unapproved bills come in as PENDING receipts
+            if jid not in keep_ids:
+                unapproved_skipped += 1
+                continue
+            unapproved.append(bill_entry(d))
 
     accounts, accounts_skipped = [], 0
     for a in snap.get("accounts") or []:
@@ -227,7 +240,7 @@ def build_plan(snap: dict, skip_test_records: bool = True) -> dict:
 
     ccs = snap.get("cost_codes") or []
     divisions_used = sorted({ln["csi_code"] for j in plan_jobs for ln in j["budget_lines"]}
-                            | {ln["csi_code"] for b in bills for ln in b["lines"]})
+                            | {ln["csi_code"] for b in bills + unapproved for ln in b["lines"]})
     employees, employees_skipped = _employees_from_memberships(snap.get("memberships") or [], skip_test_records)
     return {
         "organization": snap.get("organization") or {}, "skip_test_records": skip_test_records,
@@ -235,6 +248,10 @@ def build_plan(snap: dict, skip_test_records: bool = True) -> dict:
         "jobs": plan_jobs, "skipped_jobs": [{"jobtread_job_id": j["id"], "number": j.get("number"),
                                              "name": job_display_name(j)} for j in skipped_jobs],
         "accounts": accounts, "accounts_skipped": accounts_skipped, "bills": bills, "bills_skipped": bills_skipped,
+        "unapproved_bills": unapproved, "unapproved_bills_skipped": unapproved_skipped,
+        "extras": {"documents": docs, "payments": snap.get("payments") or [], "time_entries": snap.get("time_entries") or [],
+                   "daily_logs": snap.get("daily_logs") or [], "tasks": snap.get("tasks") or [],
+                   "files": snap.get("files") or []},
         "cost_codes": {"total": len(ccs), "divisions": sum(1 for c in ccs if not c.get("parentCostCode")),
                        "detail_codes": sum(1 for c in ccs if c.get("parentCostCode"))},
         "divisions_used": divisions_used, "unmapped_cost_codes": sorted(unmapped_codes),
@@ -307,6 +324,65 @@ def _apply_employees(session: Session, company_id: int, plan: dict, actor: str, 
         out.append({**row, "action": "updated" if changed else "unchanged", "role": u.role})
     session.flush()
     return out
+
+
+def _apply_unapproved_bills(session: Session, company_id: int, plan: dict, job_map: dict, now, c) -> set:
+    """Pending / draft JobTread vendor bills -> PENDING receipts (one per bill x CSI division), keyed like approved
+    bills (jobtread:bill:<doc>:<div>) so the same rows simply turn approved when JobTread approves the bill.
+    A row the office already approved in Contractor Ops is left alone. Draft bills are labelled [JobTread DRAFT].
+    Returns the JobTread document ids handled here (so the 'no longer approved' flagging skips them)."""
+    handled: set = set()
+    for bill in plan.get("unapproved_bills") or []:
+        job = job_map.get(bill["jobtread_job_id"])
+        if job is None:
+            continue
+        doc = bill["jobtread_document_id"]
+        have = {r.external_ref: r for r in session.scalars(select(m.Receipt).where(
+            m.Receipt.company_id == company_id, m.Receipt.jobtread_document_id == doc))}
+        if any(r.status == "approved" and (r.approved_by or "") == "JobTread" for r in have.values()):
+            continue                                   # was approved in JobTread before -> flag it (old behaviour)
+        handled.add(doc)
+        if any(r.status == "approved" for r in have.values()):
+            c["ubills_office_approved"] += 1           # approved in Contractor Ops - keep the office's decision
+            continue
+        draft = bill["status"] == "draft"
+        c["ubills_draft" if draft else "ubills_pending"] += 1
+        tag = "[JobTread DRAFT] " if draft else "[JobTread PENDING] "
+        bdate = date.fromisoformat(bill["date"]) if bill["date"] else now.date()
+        state = "created" if not have else "unchanged"
+        want = set()
+        for ln in bill["lines"]:
+            want.add(ln["external_ref"])
+            split = ", ".join(f"{COST_TYPE_LABEL[k]} " + _usd(v) for k, v in sorted(ln["by_type"].items()) if v)
+            desc = tag + f"JobTread vendor bill #{bill['number']} - {ln['csi_code']} {ALL_CSI_TITLES.get(ln['csi_code'], '')}"                 + (f" ({split})" if split else "")
+            note = f"JobTread status: {bill['status']} - approve it in JobTread (JobTread posts approved bills to QuickBooks)"
+            r = have.get(ln["external_ref"])
+            if r is None:
+                session.add(m.Receipt(company_id=company_id, job_id=job.id, csi_code=ln["csi_code"],
+                                      submitted_by="JobTread sync", vendor=bill["vendor"], receipt_date=bdate,
+                                      amount=ln["amount"], payment_method="vendor_account", description=desc,
+                                      status="pending", review_note=note,
+                                      jobtread_document_id=doc, external_ref=ln["external_ref"]))
+                c["ubill_lines_created"] += 1
+                if have:
+                    state = "updated"
+            else:
+                ch = False
+                for f, v in (("job_id", job.id), ("csi_code", ln["csi_code"]), ("vendor", bill["vendor"]),
+                             ("receipt_date", bdate), ("description", desc), ("status", "pending"), ("review_note", note)):
+                    ch |= _set(r, f, v)
+                if _dec(r.amount) != ln["amount"]:
+                    r.amount = ln["amount"]
+                    ch = True
+                if ch:
+                    state = "updated"
+        for ref, r in have.items():
+            if ref not in want:
+                session.delete(r)
+                state = "updated"
+        c[f"ubills_{state}"] += 1
+    session.flush()
+    return handled
 
 
 def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobTread sync", channel: str = "api") -> dict:
@@ -433,7 +509,9 @@ def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobT
             else:
                 ch = False
                 for f, v in (("job_id", job.id), ("csi_code", ln["csi_code"]), ("vendor", bill["vendor"]),
-                             ("receipt_date", bdate), ("description", desc), ("status", "approved")):
+                             ("receipt_date", bdate), ("description", desc),
+                             ("approved_by", r.approved_by if r.status == "approved" else "JobTread"),
+                             ("status", "approved")):
                     ch |= _set(r, f, v)
                 if _dec(r.amount) != ln["amount"]:
                     r.amount = ln["amount"]
@@ -450,14 +528,28 @@ def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobT
                 state = "updated"
         c[f"bills_{state}"] += 1
         c["actuals_imported"] += bill["total"]
+    session.flush()
+
+    # ---- Phase 23: pending / draft JobTread bills -> PENDING receipts (never approved here automatically)
+    handled = _apply_unapproved_bills(session, company_id, plan, job_map, now, c)
     # bills imported earlier that are no longer approved in JobTread: flag them (flagged = excluded from actuals)
     synced_job_ids = {j.id for j in job_map.values()}
     for r in session.scalars(select(m.Receipt).where(m.Receipt.company_id == company_id,
                                                      m.Receipt.jobtread_document_id.is_not(None))):
-        if r.jobtread_document_id not in approved_ids and r.job_id in synced_job_ids and r.status != "flagged":
+        if r.jobtread_document_id in approved_ids or r.jobtread_document_id in handled:
+            continue
+        if r.job_id in synced_job_ids and r.status != "flagged":
             r.status = "flagged"
             r.review_note = "No longer an approved vendor bill in JobTread"
             c["bill_lines_flagged"] += 1
+    session.flush()
+    # QuickBooks duplicate guard: every receipt that came from a JobTread bill is registered as block_qbo
+    from .jobtread_extras import register, apply_extras
+    for rid, ref in session.execute(select(m.Receipt.id, m.Receipt.external_ref).where(
+            m.Receipt.company_id == company_id, m.Receipt.jobtread_document_id.is_not(None))):
+        register(session, company_id, "receipt", rid, "vendorBillLine", ref or f"receipt:{rid}")
+    session.flush()
+    extras = apply_extras(session, company_id, plan, job_map, actor, channel)
     session.flush()
 
     org = plan["organization"]
@@ -486,6 +578,13 @@ def apply_plan(session: Session, company_id: int, plan: dict, actor: str = "JobT
         "budget_total": float(sum((j["budget_total"] for j in plan["jobs"]), ZERO)),
         "actuals_imported": float(c["actuals_imported"] or 0),
         "divisions_created": c["divisions_created"], "unmapped_cost_codes": plan["unmapped_cost_codes"],
+        "unapproved_bills_synced": c["ubills_created"] + c["ubills_updated"] + c["ubills_unchanged"],
+        "unapproved_bills_created": c["ubills_created"], "unapproved_bills_updated": c["ubills_updated"],
+        "unapproved_bills_pending": c["ubills_pending"], "unapproved_bills_draft": c["ubills_draft"],
+        "unapproved_bills_kept_office_approval": c["ubills_office_approved"],
+        "unapproved_bill_lines_created": c["ubill_lines_created"],
+        "unapproved_bills_total": float(sum((b["total"] for b in plan.get("unapproved_bills") or []), ZERO)),
+        **{k: v for k, v in extras.items()},
     }
     company = session.get(m.Company, company_id)
     settings = dict(company.settings or {})
@@ -527,6 +626,15 @@ def plan_summary(plan: dict) -> dict:
         "approved_bills": len(plan["bills"]), "approved_bill_lines": sum(len(b["lines"]) for b in plan["bills"]),
         "approved_bills_total": f(sum((b["total"] for b in plan["bills"]), ZERO)),
         "bills_skipped": plan["bills_skipped"], "cost_codes": plan["cost_codes"],
+        "unapproved_bills": len(plan.get("unapproved_bills") or []),
+        "unapproved_bills_total": f(sum((b["total"] for b in plan.get("unapproved_bills") or []), ZERO)),
+        "customer_invoices": sum(1 for d in (plan.get("extras") or {}).get("documents") or []
+                                 if d.get("type") == "customerInvoice" and d.get("status") == "approved"),
+        "payments": len((plan.get("extras") or {}).get("payments") or []),
+        "time_entries": len((plan.get("extras") or {}).get("time_entries") or []),
+        "daily_logs": len((plan.get("extras") or {}).get("daily_logs") or []),
+        "tasks": len((plan.get("extras") or {}).get("tasks") or []),
+        "files": len((plan.get("extras") or {}).get("files") or []),
         "divisions_used": plan["divisions_used"], "unmapped_cost_codes": plan["unmapped_cost_codes"],
     }
 

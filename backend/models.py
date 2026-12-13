@@ -1030,3 +1030,75 @@ class PlanSheet(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     job: Mapped[Job] = relationship()
+
+
+# ============================================================================= Phase 23 (v8.8.0): full JobTread import
+class ExternalRecord(Base):
+    """Which local row came from which outside record (JobTread time entry, invoice, task, ...).
+
+    * idempotency: re-running the JobTread import finds the row it made last time instead of creating a duplicate;
+    * QuickBooks duplicate guard: a row registered here with block_qbo=True is NEVER pushed to QuickBooks Online by
+      services/qbo_sync.py, no matter how the 'Skip JobTread bills' setting is set (JobTread already posts its own
+      records to QBO)."""
+    __tablename__ = "external_records"
+    __table_args__ = (Index("uq_external_records_local", "company_id", "source", "local_type", "local_id", unique=True),
+                      Index("ix_external_records_ext", "company_id", "source", "external_type", "external_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(20), default="jobtread")
+    external_type: Mapped[str] = mapped_column(String(30))
+    external_id: Mapped[str] = mapped_column(String(160))
+    local_type: Mapped[str] = mapped_column(String(30))
+    local_id: Mapped[int] = mapped_column(Integer)
+    block_qbo: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ExternalPayment(Base):
+    """A payment recorded in JobTread (debit = paid to a vendor, credit = received from a customer) and the bills /
+    invoices it was applied to. Reference only - payments are never pushed to QuickBooks from here."""
+    __tablename__ = "external_payments"
+    __table_args__ = (Index("uq_external_payments_ext", "company_id", "source", "external_id", unique=True),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(20), default="jobtread")
+    external_id: Mapped[str] = mapped_column(String(80))
+    payment_type: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    paid_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    account_name: Mapped[str] = mapped_column(String(200), default="")
+    account_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    applications: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+STORED_FILE_STATUSES = ("pending", "stored", "photo", "too_large", "error")
+
+
+class StoredFile(Base):
+    """A document imported from JobTread (bill / invoice PDFs, spreadsheets). Bytes live in the database so they
+    survive Railway redeploys; JobTread photos become job_photos (photo_id) instead of being stored twice."""
+    __tablename__ = "stored_files"
+    __table_args__ = (Index("uq_stored_files_ext", "company_id", "source", "external_id", unique=True),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(20), default="jobtread")
+    external_id: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(300), default="")
+    mime: Mapped[str] = mapped_column(String(160), default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    folder: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    linked_type: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)       # vendor_bill / customer_invoice
+    linked_external_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True, index=True)
+    invoice_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    photo_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    file_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    external_created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

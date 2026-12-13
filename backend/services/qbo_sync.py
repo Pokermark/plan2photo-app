@@ -77,6 +77,19 @@ def _iso(d: Optional[datetime]) -> Optional[str]:
     return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat()
 
 
+HISTORICAL_DETAIL = ("Imported from JobTread - permanent duplicate guard: JobTread already posts this record to "
+                     "QuickBooks, so Contractor Ops never pushes it (independent of the Skip JobTread bills setting)")
+
+
+def is_jobtread_historical(session: Session, company_id: int, local_type: str, local_id: int) -> bool:
+    """True for any record the JobTread import registered with block_qbo (bills, invoices, time, the unassigned job).
+    These are NEVER pushed to QuickBooks - not by a manual sync, not by auto-sync on approval, not with the
+    'Skip JobTread bills' setting turned off."""
+    return session.scalar(select(m.ExternalRecord.id).where(
+        m.ExternalRecord.company_id == company_id, m.ExternalRecord.local_type == local_type,
+        m.ExternalRecord.local_id == int(local_id), m.ExternalRecord.block_qbo.is_(True)).limit(1)) is not None
+
+
 def is_jobtread_receipt(r: m.Receipt) -> bool:
     return (r.external_ref or "").startswith("jobtread:") or r.jobtread_document_id is not None
 
@@ -571,7 +584,9 @@ def plan_action(session: Session, company_id: int, conn: Optional[m.QboConnectio
                                             if local_type == "receipt" else None)
     item = {"local_type": local_type, "local_id": obj.id, "label": label, "amount": amount, "qbo_entity_type": entity,
             "action": "create", "detail": None}
-    if local_type == "receipt" and skip and is_jobtread_receipt(obj):
+    if is_jobtread_historical(session, company_id, local_type, obj.id):
+        item.update(action="skipped_jobtread", detail=HISTORICAL_DETAIL)
+    elif local_type == "receipt" and skip and is_jobtread_receipt(obj):
         item.update(action="skipped_jobtread", detail="Imported from JobTread - JobTread already posts it to QuickBooks")
     elif ln is not None and ln.status == "synced":
         item.update(action="already_synced", detail=f"QBO {ln.qbo_entity_type} {ln.qbo_id}")
@@ -598,6 +613,11 @@ def preview(session: Session, company_id: int) -> dict:
 def push_one(session: Session, company_id: int, conn: m.QboConnection, ctx: Ctx, local_type: str, obj: Any) -> m.QboEntityLink:
     """Push ONE record. Never raises for QBO/API problems (except a dead connection): the outcome is stored on its
     qbo_entity_links row."""
+    if is_jobtread_historical(session, company_id, local_type, obj.id):
+        ln = get_link(session, company_id, local_type, obj.id)
+        if ln is not None and ln.status == "synced":
+            return ln                                             # already in QBO before the import - leave it
+        return _set_link(session, company_id, local_type, obj.id, "skipped_jobtread", None, None, HISTORICAL_DETAIL)
     if local_type == "receipt" and conn.skip_jobtread_bills and is_jobtread_receipt(obj):
         return _set_link(session, company_id, "receipt", obj.id, "skipped_jobtread", None, None,
                          "Imported from JobTread - JobTread already posts it to QuickBooks (double-entry guard)")
@@ -765,4 +785,4 @@ def run_auto_sync(items, session_factory=None) -> list[dict]:
 
 
 __all__ = ["status", "save_connection", "disconnect", "update_settings", "pull", "pull_paid_statuses", "preview", "sync",
-           "push_one", "queue_auto_sync", "run_auto_sync", "logs", "is_jobtread_receipt", "MAPPING_KEYS", "api_for"]
+           "push_one", "is_jobtread_historical", "queue_auto_sync", "run_auto_sync", "logs", "is_jobtread_receipt", "MAPPING_KEYS", "api_for"]

@@ -303,7 +303,8 @@ def test_sync_twice_is_idempotent_and_costing_shows_actuals(seeded, pave):
         assert d08["actual_materials"]["approved"] == 950.0 and d08["budget"] == 0.0
         d00 = next(d for d in c["divisions"] if d["csi_code"] == "00")
         assert d00["budget"] == 50.0 and d00["csi_title"] == "Procurement and Contracting Requirements"
-        assert c["summary"]["budget"] == 8450.0 and c["summary"]["total_actual"] == 1450.0
+        assert c["summary"]["budget"] == 8450.0 and c["summary"]["approved_actual"] == 1450.0
+        assert c["summary"]["total_actual"] == 1450.0 + 999.0       # Phase 23: the pending JobTread bill shows as pending
         rc = s.scalars(select(m.Receipt).where(m.Receipt.jobtread_document_id == "bill1")).all()
         assert {r.status for r in rc} == {"approved"} and {r.payment_method for r in rc} == {"vendor_account"}
         settings = s.get(m.Company, cid).settings["jobtread"]

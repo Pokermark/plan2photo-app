@@ -47,7 +47,7 @@ from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
 from ..services import photos as photo_svc
-from ..services import jobtread_sync, qbo_sync, sample_cleanup
+from ..services import jobtread_sync, qbo_sync, sample_cleanup, jobtread_extras
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
@@ -655,6 +655,11 @@ def get_receipt(receipt_id: int, db: DB, cid: CID, p: P):
 def get_receipt_file(receipt_id: int, db: DB, cid: CID, p: P):
     r = ops.get_receipt(db, cid, receipt_id)
     _own_receipt(p, r)
+    if (r.file_path or "").startswith("stored:"):          # Phase 23: JobTread bill PDF kept in the database
+        sf = db.get(m.StoredFile, int(r.file_path.split(":", 1)[1] or 0))
+        if sf is None or sf.company_id != cid or sf.file_bytes is None:
+            raise HTTPException(404, "No file attached to this receipt")
+        return _stored_file_response(sf)
     path = ops.receipt_file_path(r)
     if path is None:
         raise HTTPException(404, "No file attached to this receipt")
@@ -983,6 +988,62 @@ def jobtread_sync_now(db: DB, cid: CID, actor: ACTOR, body: Optional[JobTreadSyn
     body = body or JobTreadSyncRequest()
     return _jobtread_call(lambda: jobtread_sync.sync(db, cid, body.skip_test_records, actor[0], actor[1]))
 
+
+
+@v1.post("/integrations/jobtread/files/download", tags=["integrations"], dependencies=[need("integrations.manage")],
+         summary="Download the next batch of JobTread files into the database (photos -> job photos, PDFs -> bills / invoices)")
+def jobtread_files_download(db: DB, cid: CID, limit: int = Query(15, ge=1, le=50), retry_errors: bool = False):
+    from ..integrations.jobtread import JobTreadClient
+    return _jobtread_call(lambda: jobtread_extras.download_files(db, cid, JobTreadClient(), limit, retry_errors))
+
+
+@v1.get("/jobtread-files", tags=["integrations"], dependencies=[need("accounting.manage")],
+        summary="Documents imported from JobTread (bill / invoice PDFs, spreadsheets, photos) - metadata only")
+def list_jobtread_files(db: DB, cid: CID, job_id: Optional[int] = None, receipt_id: Optional[int] = None,
+                        invoice_id: Optional[int] = None):
+    from sqlalchemy.orm import defer as _defer
+    q = select(m.StoredFile).options(_defer(m.StoredFile.file_bytes)).where(m.StoredFile.company_id == cid)
+    if job_id is not None:
+        q = q.where(m.StoredFile.job_id == job_id)
+    if invoice_id is not None:
+        q = q.where(m.StoredFile.invoice_id == invoice_id)
+    if receipt_id is not None:
+        r = db.get(m.Receipt, receipt_id)
+        if r is None or r.company_id != cid:
+            raise HTTPException(404, "Receipt not found")
+        q = q.where(m.StoredFile.linked_external_id == (r.jobtread_document_id or "-"))
+    return [jobtread_extras.stored_file_json(sf) for sf in db.scalars(q.order_by(m.StoredFile.id))]
+
+
+def _stored_file_response(sf):
+    safe = "".join(ch for ch in (sf.name or "file") if ch.isalnum() or ch in " ._-")[:120] or "file"
+    if "." not in safe and sf.mime == "application/pdf":
+        safe += ".pdf"
+    return Response(content=sf.file_bytes, media_type=sf.mime or "application/octet-stream",
+                    headers={"Content-Disposition": f'inline; filename="{safe}"', "X-Content-Type-Options": "nosniff"})
+
+
+@v1.get("/jobtread-files/{file_id}/download", tags=["integrations"], dependencies=[need("accounting.manage")])
+def download_jobtread_file(file_id: int, db: DB, cid: CID):
+    sf = db.get(m.StoredFile, file_id)
+    if sf is None or sf.company_id != cid:
+        raise HTTPException(404, "File not found")
+    if sf.file_bytes is None:
+        raise HTTPException(404, "This file has not been downloaded from JobTread yet" if sf.status in ("pending", "error")
+                            else "Open this file from the job photos")
+    return _stored_file_response(sf)
+
+
+@v1.get("/jobtread-payments", tags=["integrations"], dependencies=[need("accounting.manage")],
+        summary="Payments recorded in JobTread and the bills / invoices they paid (reference only, never sent to QBO)")
+def list_jobtread_payments(db: DB, cid: CID, job_id: Optional[int] = None):
+    q = select(m.ExternalPayment).where(m.ExternalPayment.company_id == cid)
+    if job_id is not None:
+        q = q.where(m.ExternalPayment.job_id == job_id)
+    return [{"id": p.id, "job_id": p.job_id, "type": p.payment_type, "amount": float(p.amount or 0),
+             "paid_date": p.paid_date.isoformat() if p.paid_date else None, "account_name": p.account_name,
+             "account_type": p.account_type, "description": p.description, "applications": p.applications or []}
+            for p in db.scalars(q.order_by(m.ExternalPayment.paid_date, m.ExternalPayment.id))]
 
 
 @v1.post("/admin/purge-sample-data", tags=["integrations"], dependencies=[need("integrations.manage")],
