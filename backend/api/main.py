@@ -47,7 +47,7 @@ from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
 from ..services import photos as photo_svc
-from ..services import jobtread_sync, qbo_sync
+from ..services import jobtread_sync, qbo_sync, sample_cleanup
 from ..services.csi import classify_text
 from ..services.tax import calculate_ms_contractors_tax
 
@@ -983,6 +983,16 @@ def jobtread_sync_now(db: DB, cid: CID, actor: ACTOR, body: Optional[JobTreadSyn
     body = body or JobTreadSyncRequest()
     return _jobtread_call(lambda: jobtread_sync.sync(db, cid, body.skip_test_records, actor[0], actor[1]))
 
+
+
+@v1.post("/admin/purge-sample-data", tags=["integrations"], dependencies=[need("integrations.manage")],
+         summary="Remove the starter SAMPLE-... jobs and every row that hangs off them (dry run unless dry_run=false)")
+def purge_sample_data(db: DB, cid: CID, actor: ACTOR, dry_run: bool = True):
+    res = sample_cleanup.purge(db, cid, dry_run=dry_run)
+    if not dry_run and res["jobs"]:
+        ops.audit(db, cid, "sample.purge", "company", cid, actor[0], actor[1],
+                  {"jobs": [j["job_number"] for j in res["jobs"]], "deleted": res["deleted"]})
+    return res
 
 
 # ----------------------------------------------------------------------------- Phase 13: two-way QuickBooks Online sync
