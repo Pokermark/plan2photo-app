@@ -87,8 +87,6 @@ async def lifespan(_app: FastAPI):
     with SessionLocal() as s:
         ops.ensure_default_company(s)
         s.commit()
-    from ..oneoff_bethany_password import run as _oneoff_pw  # TEMPORARY one-off, remove after run
-    _oneoff_pw()
     from mcp_server.server import mcp as mcp_instance
     _mcp_mount.starlette_app = _build_mcp_http_app()
     try:
