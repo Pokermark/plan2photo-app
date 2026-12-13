@@ -44,6 +44,7 @@
   <button data-tab="fieldops" data-perm="dailylogs.view|schedule.view"><span>&#128197;</span>Schedule &amp; Logs</button>
   <button data-tab="closeout" data-perm="rfis.view|submittals.view|punch.view"><span>&#128203;</span>RFIs &amp; Punch</button>
   <button data-tab="plans" data-perm="plans.view"><span>&#128208;</span>Plan Room</button>
+  <button data-tab="estimating" data-perm="estimates.manage"><span>&#128209;</span>Estimating</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage"><span>&#128202;</span>Accounting</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
@@ -490,6 +491,86 @@
     </div>
     <div class="pl-list" id="plList" aria-live="polite"></div>
   </section>
+  <section id="tab-estimating" class="tab">
+    <div class="acct-subtabs" role="tablist" aria-label="Estimating views">
+      <button type="button" class="active" role="tab" aria-selected="true" data-est-sub="estimates">&#128209; Estimates &amp; Proposals</button>
+      <button type="button" role="tab" aria-selected="false" data-est-sub="import" data-perm="estimates.import">&#128229; Import Estimate</button>
+    </div>
+    <div class="est-pane" data-est-pane="estimates">
+      <div class="panel" id="estListPanel">
+        <div class="panel-h"><h2>Estimates &amp; Proposals</h2>
+          <span class="acct-toolbar"><select id="estStatusFilter" aria-label="Filter by status"><option value="">All statuses</option>
+            <option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option>
+            <option value="declined">Declined</option><option value="converted">Converted</option></select>
+          <button type="button" class="primary sm" id="estNew">+ New Estimate</button></span></div>
+        <p class="fine">Price bids by CSI division with overhead, profit and contingency. Mississippi contractor's tax (3.62694%) is added automatically on commercial bids over $10,000. Download a branded Calhoun &amp; Co proposal, then convert the signed bid into a live job budget.</p>
+        <div class="est-cards" id="estList" aria-live="polite"></div>
+      </div>
+
+      <div class="panel" id="estWork" hidden>
+        <div class="panel-h est-workh"><h2><button type="button" class="ghost sm" id="estBack">&lsaquo; All Estimates</button>
+            <span id="estWorkTitle">New Estimate</span> <span id="estWorkTags"></span></h2>
+          <span class="acct-toolbar est-actions">
+            <button type="button" class="ghost sm" id="estPdf">&#8681; Download Proposal PDF</button>
+            <button type="button" class="ghost sm" id="estSent">Mark Sent</button>
+            <button type="button" class="ghost sm" id="estApproved">Mark Approved</button>
+            <button type="button" class="primary sm" id="estConvert">Convert to Live Job Budget</button>
+            <button type="button" class="flag sm" id="estDelete">Delete</button></span></div>
+        <div class="acct-kpis est-kpis" id="estKpis" role="status"></div>
+        <form id="estHdrForm" class="form acct-form est-form" autocomplete="off" novalidate>
+          <div class="grid2">
+            <label class="span2">Estimate Title<input name="title" required maxlength="200" placeholder="e.g. Gulfport Retail Shell Building"></label>
+            <label>Estimate #<input name="estimate_number" maxlength="40" placeholder="Auto (EST-1001)"></label>
+            <label>Status<select name="status"><option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option>
+              <option value="declined">Declined</option><option value="converted" disabled>Converted</option></select></label>
+            <label>Client<input name="client_name" maxlength="200" placeholder="Owner / customer name"></label>
+            <label>Client Email<input name="client_email" type="email" maxlength="200"></label>
+            <label>Client Phone<input name="client_phone" maxlength="60" inputmode="tel"></label>
+            <label>Linked Job<select name="job_id" id="estJobSel"></select></label>
+            <label class="span2">Project Address<input name="project_address" maxlength="300" placeholder="Street, City, MS ZIP"></label>
+            <div class="span2 est-ctype" role="group" aria-label="Contract type">
+              <button type="button" data-ctype="commercial" class="active" aria-pressed="true">Commercial</button>
+              <button type="button" data-ctype="residential" aria-pressed="false">Residential</button>
+            </div>
+            <label>Overhead %<input name="overhead_pct" inputmode="decimal" value="10"></label>
+            <label>Profit %<input name="profit_pct" inputmode="decimal" value="10"></label>
+            <label>Contingency %<input name="contingency_pct" inputmode="decimal" value="0"></label>
+            <label>Valid Until<input name="valid_until" type="date"></label>
+            <label class="span2 inline est-tax"><input type="checkbox" name="ms_tax_enabled" checked> Apply Mississippi contractor's tax (3.62694%, commercial over $10,000 only)</label>
+            <label class="span2">Scope of Work<textarea name="scope_summary" rows="3" placeholder="What Calhoun &amp; Co will furnish and install"></textarea></label>
+            <label class="span2">Exclusions<textarea name="exclusions" rows="2" placeholder="e.g. Permits and impact fees, utility tap fees"></textarea></label>
+            <label class="span2">Payment Terms<textarea name="payment_terms" rows="2" placeholder="e.g. Monthly progress draws, net 15, 10% retainage"></textarea></label>
+            <label class="span2">Internal Notes<textarea name="notes" rows="2" placeholder="Optional (prints on the proposal)"></textarea></label>
+          </div>
+          <div class="btnrow"><button type="submit" class="primary" id="estSave">Save Estimate</button></div>
+        </form>
+        <div id="estLinesWrap">
+          <div class="acct-sec-h"><h4>CSI Division Takeoff Lines</h4>
+            <span class="acct-toolbar"><button type="button" class="ghost sm" id="estImport">Import from Current Job</button>
+            <button type="button" class="primary sm" id="estAddLine">+ Add Line</button></span></div>
+          <div class="tablewrap"><table class="costing list acct-items est-lines" id="estLines"></table></div>
+        </div>
+      </div>
+    </div>
+    <div class="est-pane" data-est-pane="import" hidden>
+      <div class="panel est-imp" id="estImpPanel">
+        <div class="panel-h"><h2>Import Estimate (CSV / JSON / DXF)</h2>
+          <span class="acct-toolbar"><button type="button" class="ghost sm" id="estImpTplCsv">&#8681; CSV Template</button>
+          <button type="button" class="ghost sm" id="estImpTplJson">&#8681; JSON Template</button></span></div>
+        <p class="fine">Drop in an estimate from Claude (JSON or CSV), a PlanSwift CSV export, or a DXF CAD file. Divisions are matched to Calhoun &amp; Co's CSI cost codes (rows without one are auto-classified). DXF takeoffs come in at $0 per unit, ready to price.</p>
+        <form id="estImpForm" class="form acct-form est-imp-form" autocomplete="off">
+          <label class="span2 est-imp-file">File<input type="file" name="file" id="estImpFile" accept=".csv,.json,.dxf,.tsv,.txt" required></label>
+          <label>Import Into<select name="mode" id="estImpMode"><option value="create">Create New Estimate</option>
+            <option value="append">Append to Selected Estimate</option><option value="replace">Replace Lines on Selected Estimate</option></select></label>
+          <label>Selected Estimate<select name="estimate_id" id="estImpTarget" disabled></select></label>
+          <label class="span2">New Estimate Name (optional)<input name="name" id="estImpName" maxlength="200" placeholder="Uses the name in the file, or the file name"></label>
+          <label>Job Type<select name="job_type" id="estImpType"><option value="">From file (default commercial)</option><option value="commercial">Commercial</option><option value="residential">Residential</option></select></label>
+          <div class="btnrow"><button type="submit" class="primary" id="estImpGo">Import Estimate</button></div>
+        </form>
+        <div class="est-imp-result" id="estImpResult" aria-live="polite" hidden></div>
+      </div>
+    </div>
+  </section>
 
   <section id="tab-cos" class="tab">
     <div class="panel" data-perm="change_orders.view">
@@ -745,7 +826,6 @@
       <button type="button" role="tab" data-acct-sub="commitments">&#128221; Commitments (POs &amp; Subs)</button>
       <button type="button" role="tab" data-acct-sub="billing">&#128200; Progress Billing &amp; WIP</button>
       <button type="button" role="tab" data-acct-sub="subcodes">&#127991; CSI Sub-Codes</button>
-      <button type="button" role="tab" data-acct-sub="estimates">&#128209; Estimates &amp; Proposals</button>
       <button type="button" role="tab" data-acct-sub="compliance">&#128737; Compliance &amp; Waivers</button>
       <button type="button" role="tab" data-acct-sub="aia">&#128181; AIA Pay Apps &amp; Aging</button>
     </div>
@@ -844,78 +924,6 @@
           <div class="btnrow"><button class="primary" type="submit">+ Add Sub-Code</button></div>
         </form>
         <div class="tablewrap"><table class="costing list acct-table" id="acctScTable"></table></div>
-      </div>
-    </div>
-    <div class="acct-pane" data-acct-pane="estimates" hidden>
-      <div class="panel" id="estListPanel">
-        <div class="panel-h"><h2>Estimates &amp; Proposals</h2>
-          <span class="acct-toolbar"><select id="estStatusFilter" aria-label="Filter by status"><option value="">All statuses</option>
-            <option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option>
-            <option value="declined">Declined</option><option value="converted">Converted</option></select>
-          <button type="button" class="primary sm" id="estNew">+ New Estimate</button></span></div>
-        <p class="fine">Price bids by CSI division with overhead, profit and contingency. Mississippi contractor's tax (3.62694%) is added automatically on commercial bids over $10,000. Download a branded Calhoun &amp; Co proposal, then convert the signed bid into a live job budget.</p>
-        <div class="est-cards" id="estList" aria-live="polite"></div>
-      </div>
-
-      <div class="panel" id="estWork" hidden>
-        <div class="panel-h est-workh"><h2><button type="button" class="ghost sm" id="estBack">&lsaquo; All Estimates</button>
-            <span id="estWorkTitle">New Estimate</span> <span id="estWorkTags"></span></h2>
-          <span class="acct-toolbar est-actions">
-            <button type="button" class="ghost sm" id="estPdf">&#8681; Download Proposal PDF</button>
-            <button type="button" class="ghost sm" id="estSent">Mark Sent</button>
-            <button type="button" class="ghost sm" id="estApproved">Mark Approved</button>
-            <button type="button" class="primary sm" id="estConvert">Convert to Live Job Budget</button>
-            <button type="button" class="flag sm" id="estDelete">Delete</button></span></div>
-        <div class="acct-kpis est-kpis" id="estKpis" role="status"></div>
-        <form id="estHdrForm" class="form acct-form est-form" autocomplete="off" novalidate>
-          <div class="grid2">
-            <label class="span2">Estimate Title<input name="title" required maxlength="200" placeholder="e.g. Gulfport Retail Shell Building"></label>
-            <label>Estimate #<input name="estimate_number" maxlength="40" placeholder="Auto (EST-1001)"></label>
-            <label>Status<select name="status"><option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option>
-              <option value="declined">Declined</option><option value="converted" disabled>Converted</option></select></label>
-            <label>Client<input name="client_name" maxlength="200" placeholder="Owner / customer name"></label>
-            <label>Client Email<input name="client_email" type="email" maxlength="200"></label>
-            <label>Client Phone<input name="client_phone" maxlength="60" inputmode="tel"></label>
-            <label>Linked Job<select name="job_id" id="estJobSel"></select></label>
-            <label class="span2">Project Address<input name="project_address" maxlength="300" placeholder="Street, City, MS ZIP"></label>
-            <div class="span2 est-ctype" role="group" aria-label="Contract type">
-              <button type="button" data-ctype="commercial" class="active" aria-pressed="true">Commercial</button>
-              <button type="button" data-ctype="residential" aria-pressed="false">Residential</button>
-            </div>
-            <label>Overhead %<input name="overhead_pct" inputmode="decimal" value="10"></label>
-            <label>Profit %<input name="profit_pct" inputmode="decimal" value="10"></label>
-            <label>Contingency %<input name="contingency_pct" inputmode="decimal" value="0"></label>
-            <label>Valid Until<input name="valid_until" type="date"></label>
-            <label class="span2 inline est-tax"><input type="checkbox" name="ms_tax_enabled" checked> Apply Mississippi contractor's tax (3.62694%, commercial over $10,000 only)</label>
-            <label class="span2">Scope of Work<textarea name="scope_summary" rows="3" placeholder="What Calhoun &amp; Co will furnish and install"></textarea></label>
-            <label class="span2">Exclusions<textarea name="exclusions" rows="2" placeholder="e.g. Permits and impact fees, utility tap fees"></textarea></label>
-            <label class="span2">Payment Terms<textarea name="payment_terms" rows="2" placeholder="e.g. Monthly progress draws, net 15, 10% retainage"></textarea></label>
-            <label class="span2">Internal Notes<textarea name="notes" rows="2" placeholder="Optional (prints on the proposal)"></textarea></label>
-          </div>
-          <div class="btnrow"><button type="submit" class="primary" id="estSave">Save Estimate</button></div>
-        </form>
-        <div id="estLinesWrap">
-          <div class="acct-sec-h"><h4>CSI Division Takeoff Lines</h4>
-            <span class="acct-toolbar"><button type="button" class="ghost sm" id="estImport">Import from Current Job</button>
-            <button type="button" class="primary sm" id="estAddLine">+ Add Line</button></span></div>
-          <div class="tablewrap"><table class="costing list acct-items est-lines" id="estLines"></table></div>
-        </div>
-      </div>
-      <div class="panel est-imp" id="estImpPanel">
-        <div class="panel-h"><h2>Import Estimate (CSV / JSON / DXF)</h2>
-          <span class="acct-toolbar"><button type="button" class="ghost sm" id="estImpTplCsv">&#8681; CSV Template</button>
-          <button type="button" class="ghost sm" id="estImpTplJson">&#8681; JSON Template</button></span></div>
-        <p class="fine">Drop in an estimate from Claude (JSON or CSV), a PlanSwift CSV export, or a DXF CAD file. Divisions are matched to Calhoun &amp; Co's CSI cost codes (rows without one are auto-classified). DXF takeoffs come in at $0 per unit, ready to price.</p>
-        <form id="estImpForm" class="form acct-form est-imp-form" autocomplete="off">
-          <label class="span2 est-imp-file">File<input type="file" name="file" id="estImpFile" accept=".csv,.json,.dxf,.tsv,.txt" required></label>
-          <label>Import Into<select name="mode" id="estImpMode"><option value="create">Create New Estimate</option>
-            <option value="append">Append to Selected Estimate</option><option value="replace">Replace Lines on Selected Estimate</option></select></label>
-          <label>Selected Estimate<select name="estimate_id" id="estImpTarget" disabled></select></label>
-          <label class="span2">New Estimate Name (optional)<input name="name" id="estImpName" maxlength="200" placeholder="Uses the name in the file, or the file name"></label>
-          <label>Job Type<select name="job_type" id="estImpType"><option value="">From file (default commercial)</option><option value="commercial">Commercial</option><option value="residential">Residential</option></select></label>
-          <div class="btnrow"><button type="submit" class="primary" id="estImpGo">Import Estimate</button></div>
-        </form>
-        <div class="est-imp-result" id="estImpResult" aria-live="polite" hidden></div>
       </div>
     </div>
     <div class="acct-pane" data-acct-pane="compliance" hidden>

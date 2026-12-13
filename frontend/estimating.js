@@ -1,13 +1,15 @@
-/* Phase 17 (v8.2.0): Estimating & branded Calhoun & Co proposals - Accounting > Estimates & Proposals.
+/* Phase 17 (v8.2.0): Estimating & branded Calhoun & Co proposals. v8.8.0: now the top-level Estimating tab (next to Plan Room),
+   with Estimates & Proposals and Import Estimate sub-views (it used to live under Accounting).
    Estimate list, estimate workspace (header, markups, MS contractor's tax, scope / exclusions / terms), CSI division
    takeoff lines, branded PDF proposal, Mark Sent / Approved and Convert to Live Job Budget.
    Uses globals from app.js ($, $$, esc, api, S, can, toast, fail, usd, download, loadRefs). Everything lives inside this
    IIFE so it declares nothing at the top level (no const / let / class collisions with the other scripts).
-   Visible to owner / PM / bookkeeper (accounting.manage); every endpoint is also role-checked on the server. */
+   Visible to owner / PM / superintendent / bookkeeper (estimates.manage); converting an estimate into a live job needs
+   estimates.convert (owner / PM / bookkeeper). Every endpoint is also role-checked on the server. */
 "use strict";
 (function () {
   var JSONH = { "Content-Type": "application/json" };
-  var PERM = "accounting.manage";
+  var PERM = "estimates.manage";
   var CT = { material: "Material", labor: "Labor", subcontract: "Subcontract", equipment: "Equipment", allowance: "Allowance", other: "Other" };
   var ST_TAG = { draft: "draft", sent: "submitted", approved: "approved", declined: "rejected", converted: "paid" };
   var ST_LABEL = { draft: "Draft", sent: "Sent", approved: "Approved", declined: "Declined", converted: "Converted" };
@@ -19,7 +21,13 @@
   function num(v) { var s = String(v == null ? "" : v).replace(/[$,%\s]/g, ""); return s === "" ? null : Number(s); }
   function r2(v) { var c = Math.round(Math.abs(v) * 100 + 1e-7) / 100; return v < 0 ? -c : c; }
   function allowed() { return S.me && can(PERM); }
-  function paneOn() { var b = $("[data-acct-sub='estimates']"); return document.body.dataset.tab === "accounting" && b && b.classList.contains("active"); }
+  function tabOn() { return document.body.dataset.tab === "estimating"; }
+  function canConvert() { return S.me && can("estimates.convert"); }
+  function showSub(name) {
+    $$("[data-est-sub]").forEach(function (b) { var on = b.dataset.estSub === name; b.classList.toggle("active", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+    $$("[data-est-pane]").forEach(function (p) { p.hidden = p.dataset.estPane !== name; });
+    if (name === "import") impTargets();
+  }
   function kpi(label, value, cls) { return "<div class='acct-kpi " + (cls || "") + "'><small>" + esc(label) + "</small><b>" + value + "</b></div>"; }
   function ctypeTag(t) { return tag(t === "commercial" ? "pending" : "draft", t === "commercial" ? "Commercial" : "Residential"); }
   function divLabel(code) { var c = (S.codes || []).find(function (x) { return x.code === code; }); return c ? c.label : code; }
@@ -195,7 +203,9 @@
     S.jobId = String(jobId); localStorage.setItem("co.job", S.jobId);
     var sel = $("#jobSelect");
     if (sel) { sel.value = S.jobId; sel.dispatchEvent(new Event("change")); }
-    if (window.CoAccounting && window.CoAccounting.showSub) window.CoAccounting.showSub("ledger");
+    var tab = can("accounting.manage") ? "accounting" : "dashboard";   // superintendents never get the Accounting tab
+    if (typeof showTab === "function") { showTab(tab); history.replaceState(null, "", "#" + tab); window.scrollTo(0, 0); }
+    if (tab === "accounting" && window.CoAccounting && window.CoAccounting.showSub) window.CoAccounting.showSub("ledger");
   }
 
   async function convert() {
@@ -327,7 +337,9 @@
       box.hidden = false;
       box.innerHTML = "<p><b>" + esc(r.format_detected.toUpperCase()) + "</b> import: <b>" + r.imported_count + "</b> line" + (r.imported_count === 1 ? "" : "s") +
         " imported" + (r.skipped_count ? ", " + r.skipped_count + " skipped" : "") + " into <b>" + esc(r.estimate.estimate_number + " - " + r.estimate.title) + "</b>.</p>" +
-        (r.warnings.length ? "<ul>" + r.warnings.slice(0, 40).map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul>" : "");
+        (r.warnings.length ? "<ul>" + r.warnings.slice(0, 40).map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul>" : "") +
+        "<p><button type='button' class='primary sm' id='estImpView'>Open Estimate &rsaquo;</button></p>";
+      $("#estImpView").addEventListener("click", function () { showSub("estimates"); window.scrollTo(0, 0); });
       toast(r.imported_count + " lines imported into " + r.estimate.estimate_number);
       f.reset(); impMode();
       await openEstimate(r.estimate.id);
@@ -346,15 +358,17 @@
 
   /* ---------------- wiring ---------------- */
   function render() {
-    if (!allowed() || !paneOn()) return;
+    if (!allowed() || !tabOn()) return;
     $("#estImpPanel").hidden = !impAllowed();
+    $("#estConvert").hidden = !canConvert();
+    if (!impAllowed() && $("[data-est-pane='import']") && !$("[data-est-pane='import']").hidden) showSub("estimates");
     if (X.cur) reload().then(impTargets).catch(fail); else { $("#estWork").hidden = true; $("#estListPanel").hidden = false; renderList().then(impTargets).catch(fail); }
   }
 
   function wire() {
     if (!$("#estList")) return;
-    $$("[data-acct-sub]").forEach(function (b) { b.addEventListener("click", function () { if (b.dataset.acctSub === "estimates") setTimeout(render, 0); }); });
-    window.addEventListener("co:tab", function (ev) { if (ev.detail === "accounting") setTimeout(render, 0); });
+    $$("[data-est-sub]").forEach(function (b) { b.addEventListener("click", function () { showSub(b.dataset.estSub); }); });
+    window.addEventListener("co:tab", function (ev) { if (ev.detail === "estimating") setTimeout(render, 0); });
     window.addEventListener("co:signed-out", function () { X.cur = null; X.list = []; });
     $("#estNew").addEventListener("click", function () { openEstimate(null).catch(fail); });
     $("#estStatusFilter").addEventListener("change", function (ev) { X.filter = ev.target.value; renderList().catch(fail); });
@@ -394,5 +408,5 @@
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { wire(); wireImport(); }); else { wire(); wireImport(); }
-  window.CoEstimating = { render: render, open: openEstimate, pricing: pricing };
+  window.CoEstimating = { render: render, open: openEstimate, pricing: pricing, showSub: showSub };
 })();

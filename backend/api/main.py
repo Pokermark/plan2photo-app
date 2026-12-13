@@ -1519,70 +1519,71 @@ def get_company_wip_csv(db: DB, cid: CID, include_completed: bool = False):
     return _download(acct.wip_csv(db, cid, include_completed), f"wip-{_date.today().isoformat()}.csv", "text/csv")
 
 
-# Phase 17 (v8.2.0): Estimating & branded Calhoun & Co proposals (accounting.manage: owner, PM, bookkeeper)
+# Phase 17 (v8.2.0): Estimating & branded Calhoun & Co proposals (estimates.manage: owner, PM, superintendent, bookkeeper; v8.8.0 - top-level Estimating tab, no Accounting access needed)
 from ..schemas import EstimateConvert, EstimateCreate, EstimateLineCreate, EstimateLineUpdate, EstimateUpdate  # noqa: E402
 from ..services import estimating as est  # noqa: E402
 
+EST = need("estimates.manage")
 EstimateStatusQ = Optional[Literal["draft", "sent", "approved", "declined", "converted"]]
 
 
-@v1.get("/estimates", tags=["estimating"], dependencies=[ACCT], summary="Estimates / bids with computed totals")
+@v1.get("/estimates", tags=["estimating"], dependencies=[EST], summary="Estimates / bids with computed totals")
 def get_estimates(db: DB, cid: CID, status: EstimateStatusQ = None, job_id: Optional[int] = None):
     return est.list_estimates(db, cid, status, job_id)
 
 
-@v1.post("/estimates", status_code=201, tags=["estimating"], dependencies=[ACCT],
+@v1.post("/estimates", status_code=201, tags=["estimating"], dependencies=[EST],
          summary="Create an estimate (optionally seed_from_job_id to import that job's budget / takeoff lines)")
 def post_estimate(body: EstimateCreate, db: DB, cid: CID, actor: ACTOR):
     return est.estimate_json(db, est.create_estimate(db, cid, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.get("/estimates/{estimate_id}", tags=["estimating"], dependencies=[ACCT],
+@v1.get("/estimates/{estimate_id}", tags=["estimating"], dependencies=[EST],
         summary="Estimate detail: lines, CSI division summary and pricing breakdown")
 def get_estimate(estimate_id: int, db: DB, cid: CID):
     return est.estimate_json(db, est.get_estimate(db, cid, estimate_id))
 
 
-@v1.patch("/estimates/{estimate_id}", tags=["estimating"], dependencies=[ACCT])
+@v1.patch("/estimates/{estimate_id}", tags=["estimating"], dependencies=[EST])
 def patch_estimate(estimate_id: int, body: EstimateUpdate, db: DB, cid: CID, actor: ACTOR):
     return est.estimate_json(db, est.update_estimate(db, cid, estimate_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.delete("/estimates/{estimate_id}", tags=["estimating"], dependencies=[ACCT])
+@v1.delete("/estimates/{estimate_id}", tags=["estimating"], dependencies=[EST])
 def delete_estimate(estimate_id: int, db: DB, cid: CID, actor: ACTOR):
     return est.delete_estimate(db, cid, estimate_id, *actor)
 
 
-@v1.post("/estimates/{estimate_id}/lines", status_code=201, tags=["estimating"], dependencies=[ACCT],
+@v1.post("/estimates/{estimate_id}/lines", status_code=201, tags=["estimating"], dependencies=[EST],
          summary="Add a takeoff line (qty x unit cost, or lump sum line_cost)")
 def post_estimate_line(estimate_id: int, body: EstimateLineCreate, db: DB, cid: CID, actor: ACTOR):
     return est.serialize_line(est.add_line(db, cid, estimate_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.patch("/estimates/lines/{line_id}", tags=["estimating"], dependencies=[ACCT])
+@v1.patch("/estimates/lines/{line_id}", tags=["estimating"], dependencies=[EST])
 def patch_estimate_line(line_id: int, body: EstimateLineUpdate, db: DB, cid: CID, actor: ACTOR):
     return est.serialize_line(est.update_line(db, cid, line_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.delete("/estimates/lines/{line_id}", tags=["estimating"], dependencies=[ACCT])
+@v1.delete("/estimates/lines/{line_id}", tags=["estimating"], dependencies=[EST])
 def delete_estimate_line(line_id: int, db: DB, cid: CID, actor: ACTOR):
     return est.delete_line(db, cid, line_id, *actor)
 
 
-@v1.post("/estimates/{estimate_id}/import-job/{job_id}", tags=["estimating"], dependencies=[ACCT],
+@v1.post("/estimates/{estimate_id}/import-job/{job_id}", tags=["estimating"], dependencies=[EST],
          summary="Import a job's budget lines and takeoff entries into this estimate")
 def post_estimate_import(estimate_id: int, job_id: int, db: DB, cid: CID, actor: ACTOR):
     res = est.import_job_lines(db, cid, estimate_id, job_id, *actor)
     return {**res, "estimate": est.estimate_json(db, est.get_estimate(db, cid, estimate_id))}
 
 
-@v1.post("/estimates/{estimate_id}/convert-to-job", tags=["estimating"], dependencies=[ACCT],
+@v1.post("/estimates/{estimate_id}/convert-to-job", tags=["estimating"], dependencies=[need("estimates.convert")],
          summary="Convert the estimate into a live job budget (new job, or the linked job)")
 def post_estimate_convert(estimate_id: int, db: DB, cid: CID, actor: ACTOR, body: Optional[EstimateConvert] = None):
     return est.convert_to_job(db, cid, estimate_id, body.model_dump(exclude_unset=True) if body else {}, *actor)
 
 
-@v1.get("/estimates/{estimate_id}/proposal.pdf", tags=["estimating"], dependencies=[ACCT],
+@v1.get("/estimates/{estimate_id}/proposal.pdf", tags=["estimating"], dependencies=[EST],
         summary="Branded Calhoun & Co PDF proposal")
 def get_estimate_proposal_pdf(estimate_id: int, db: DB, cid: CID):
     pdf, name = est.proposal_pdf(db, cid, estimate_id)

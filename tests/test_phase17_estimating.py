@@ -254,7 +254,7 @@ def test_proposal_pdf(client):
 
 # ----------------------------------------------------------------------------- RBAC
 def test_estimating_rbac(login, seeded):
-    for role in ("owner", "pm", "bookkeeper"):
+    for role in ("owner", "pm", "bookkeeper", "superintendent"):   # v8.8.0: the Estimating tab is open to the superintendent too
         c = login(role)
         assert c.get("/v1/estimates").status_code == 200, role
         r = c.post("/v1/estimates", json={"title": f"{role} bid"})
@@ -263,7 +263,8 @@ def test_estimating_rbac(login, seeded):
         assert c.post(f"/v1/estimates/{eid}/lines", json={"csi_division": "03", "description": "x", "unit_cost": 5}).status_code == 201
         assert c.get(f"/v1/estimates/{eid}/proposal.pdf").status_code == 200
     owner_est = login("owner").get("/v1/estimates").json()[0]["id"]
-    for role in ("superintendent", "field"):
+    assert login("superintendent").post(f"/v1/estimates/{owner_est}/convert-to-job").status_code == 403   # creates a job contract: owner / PM / bookkeeper
+    for role in ("field",):
         c = login(role)
         assert c.get("/v1/estimates").status_code == 403, role
         assert c.post("/v1/estimates", json={"title": "nope"}).status_code == 403, role
@@ -290,16 +291,16 @@ def test_frontend_estimating_ui_wired():
     js = (FRONTEND / "estimating.js").read_text()
     assert '<script src="/estimating.js"></script>' in html
     assert html.index("/accounting.js") < html.index("/estimating.js")
-    assert 'data-acct-sub="estimates"' in html and 'data-acct-pane="estimates"' in html
+    assert 'id="tab-estimating"' in html and 'data-est-sub="estimates"' in html and 'data-est-pane="estimates"' in html
     for frag in ("Estimates &amp; Proposals", "+ New Estimate", "Download Proposal PDF", "Convert to Live Job Budget",
                  "Import from Current Job", "+ Add Line"):
         assert frag in html or frag.replace("&amp;", "&") in js, frag
     body = re.sub(r"/\*.*?\*/", "", js, flags=re.S).strip()
     assert body.startswith('"use strict";\n(function') or body.startswith("(function"), "estimating.js must be an IIFE"
-    for frag in ("/v1/estimates", "/lines", "/convert-to-job", "/proposal.pdf", "/import-job/", "accounting.manage"):
+    for frag in ("/v1/estimates", "/lines", "/convert-to-job", "/proposal.pdf", "/import-job/", "estimates.manage"):
         assert frag in js, frag
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.7.0"' in sw and '"/estimating.js"' in sw
+    assert 'const VERSION = "co-shell-v8.8.0"' in sw and '"/estimating.js"' in sw
 
 
 def test_phase17_styles_use_theme_variables():
@@ -317,6 +318,6 @@ def test_phase17_styles_use_theme_variables():
 
 def test_version_820(client):
     from backend import __version__
-    assert __version__ == "8.7.0" and client.get("/health").json()["version"] == "8.7.0"
-    assert 'version = "8.7.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.8.0" and client.get("/health").json()["version"] == "8.8.0"
+    assert 'version = "8.8.0"' in (ROOT / "pyproject.toml").read_text()
     assert "reportlab" in (ROOT / "requirements.txt").read_text() and "reportlab" in (ROOT / "pyproject.toml").read_text()

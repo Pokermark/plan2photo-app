@@ -340,7 +340,7 @@ Owner, PM and Bookkeeper (accounting.manage); Superintendent, Field and Subcontr
 
 
 ## Phase 17 (v8.2.0): Estimating & branded Calhoun & Co proposals
-Accounting > Estimates & Proposals. Owner, PM and Bookkeeper (accounting.manage); Superintendent, Field and Subcontractor get 403.
+Top-level Estimating tab (next to Plan Room; moved out of Accounting in v8.8.0, see Phase 24 below). Originally Accounting > Estimates & Proposals.
 - Tables estimates and estimate_lines (created on startup, SQLite + PostgreSQL). Estimates can be standalone prospect bids
   or linked to an existing job; numbers auto-generate as EST-1001, EST-1002, ...
 - Lines: CSI division 01-33, optional sub-code, cost type (material, labor, subcontract, equipment, allowance, other),
@@ -355,3 +355,14 @@ Accounting > Estimates & Proposals. Owner, PM and Bookkeeper (accounting.manage)
   line as a budget cost-code entry (plus a Div 01 contingency line), so the Job Cost Ledger and WIP show the full bid.
 - Branded PDF proposal (reportlab): Calhoun & Co plaque, estimate #, dates, commercial / residential badge, client and
   address, scope, CSI division breakdown with allowance badges, pricing summary, exclusions, payment terms, signatures.
+
+
+## Phase 24 (v8.8.0): Estimating is now its own top-level tab
+Estimates & Proposals and the Estimate Import panel moved out of Accounting into a first-class **Estimating** tab, right next to **Plan Room**
+(sub-views: Estimates & Proposals, Import Estimate). One source of truth: nothing is left behind in Accounting.
+- New permissions: estimates.manage (tab + every /v1/estimates endpoint except convert) and estimates.convert (POST /v1/estimates/{id}/convert-to-job).
+- Estimating tab: owner, PM, superintendent, bookkeeper. Convert to Live Job Budget: owner, PM, bookkeeper (it creates / updates a job contract).
+  Estimate Import (estimates.import): owner, PM, superintendent, bookkeeper. Field and Subcontractor: 403 everywhere.
+- Accounting tab (accounting.manage) and QuickBooks stay owner / PM / bookkeeper only; superintendents never see or reach them.
+- API paths are unchanged (/v1/estimates/..., /v1/accounting/estimates/import and /import-template), so existing clients keep working.
+- Pricing, CSI lines, MS contractor's tax (x1.0362694, commercial over $10,000 only), proposal PDFs and CSV / JSON / DXF import are untouched.
