@@ -267,7 +267,7 @@ def manifest():
 
 @app.get("/launch", include_in_schema=False)
 def pwa_launch():
-    """v8.9.1: installed-app start page. A path no older service worker ever cached, so launching the installed app
+    """v8.9.2: installed-app start page. A path no older service worker ever cached, so launching the installed app
     fetches the current index.html from the network even if an old worker still controls the app."""
     return FileResponse(FRONTEND_DIR / "index.html", media_type="text/html",
                         headers={"Cache-Control": "no-store"})
@@ -2175,7 +2175,7 @@ app.include_router(legal.router)
 
 @app.middleware("http")
 async def _static_no_cache(request, call_next):
-    """v8.9.1: browsers must revalidate the app shell (HTML/JS/CSS) every time, so installed apps never keep an old build."""
+    """v8.9.2: browsers must revalidate the app shell (HTML/JS/CSS) every time, so installed apps never keep an old build."""
     response = await call_next(request)
     path = request.url.path
     if path in ("/", "/index.html") or path.endswith((".html", ".js", ".css", ".webmanifest")):

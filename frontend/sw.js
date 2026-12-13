@@ -2,7 +2,7 @@
    Receipt / timesheet POSTs made while offline are queued in IndexedDB by the page (offline.js) and
    replayed when the connection comes back; this worker never replays writes itself. */
 "use strict";
-const VERSION = "co-shell-v8.9.1";
+const VERSION = "co-shell-v8.9.2";
 const API_CACHE = "co-api-v1";
 const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js",
   "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
@@ -18,7 +18,7 @@ self.addEventListener("activate", ev => {
   let hadOldShell = false;
   ev.waitUntil(caches.keys().then(keys => { hadOldShell = keys.some(k => k.startsWith("co-shell-") && k !== VERSION); return Promise.all(keys.filter(k => k !== VERSION && k !== API_CACHE)
     .map(k => caches.delete(k))); }).then(() => self.clients.claim()).then(() => {
-    // v8.9.1: if an older release was cached, reload open windows / installed apps once so they run the new build
+    // v8.9.2: if an older release was cached, reload open windows / installed apps once so they run the new build
     // even when that older page has no update listener of its own.
     if (!hadOldShell) return;
     return self.clients.matchAll({ type: "window" }).then(cs => Promise.all(cs.map(c => c.navigate(c.url).catch(() => null))));
@@ -43,7 +43,7 @@ async function networkFirst(req) {
   }
 }
 
-// v8.9.1: network-first for the page and its JS/CSS so an installed app always opens the newest release when online;
+// v8.9.2: network-first for the page and its JS/CSS so an installed app always opens the newest release when online;
 // the cached copy is only used when the network fails (offline).
 async function networkFirstShell(req) {
   const cache = await caches.open(VERSION);

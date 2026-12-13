@@ -3,7 +3,7 @@ superseded, full history), PE-stamp workflow (stamped_date auto-fill), delete pr
 filters, authenticated file view / download; Sub Portal sees ONLY current stamped IFC / as-built sheets on assigned jobs
 (no notes); estimate import from Claude JSON, CSV, PlanSwift CSV (auto-classified) and ASCII DXF takeoffs (layer -> CSI,
 lengths, shoelace areas, block counts) into new / existing estimates, templates, 422 on corrupt files; RBAC; frontend
-wiring (IIFE, unique ids, theme variables); version 8.9.1."""
+wiring (IIFE, unique ids, theme variables); version 8.9.2."""
 import collections
 import json
 import re
@@ -410,7 +410,7 @@ def test_frontend_plan_room_wiring():
     sp = (FRONTEND / "subportal.js").read_text()
     assert "/v1/subportal/plans" in sp
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.9.1"' in sw and '"/plans.js"' in sw
+    assert 'const VERSION = "co-shell-v8.9.2"' in sw and '"/plans.js"' in sw
 
 
 def test_plan_room_styles_use_theme_variables_defined_in_every_theme():
@@ -444,5 +444,5 @@ def test_new_table_exists(env):
 
 def test_version_870(client):
     from backend import __version__
-    assert __version__ == "8.9.1" and client.get("/health").json()["version"] == "8.9.1"
-    assert 'version = "8.9.1"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.9.2" and client.get("/health").json()["version"] == "8.9.2"
+    assert 'version = "8.9.2"' in (ROOT / "pyproject.toml").read_text()

@@ -1,4 +1,4 @@
-/* v8.9.1 - English | Español language toggle spelled out (was EN | ES in v8.9.0): top bar on every page, sign-in and invite screens, mobile. */
+/* v8.9.2 - English | Español language toggle spelled out (was EN | ES in v8.9.0): top bar on every page, sign-in and invite screens, mobile. */
 .langtog{display:inline-flex;align-items:stretch;border:2px solid var(--accent,#2f6fde);border-radius:999px;overflow:hidden;flex:none;background:rgba(255,255,255,.12)}
 .langtog button,.topbar .langtog button:not(.primary):not(.askai){margin:0;border:0;border-radius:0;background:transparent;color:inherit;font-weight:800;font-size:13px;letter-spacing:.01em;padding:6px 11px;min-height:40px;min-width:40px;cursor:pointer;line-height:1;white-space:nowrap}
 .langsep{align-self:center;padding:0 1px;font-weight:700;font-size:13px;opacity:.7;line-height:1;pointer-events:none;user-select:none}
@@ -16,19 +16,19 @@
   .topctl .langtog button,.topbar .topctl .langtog button:not(.primary):not(.askai){width:100%;padding:4px 10px;min-height:40px}
 }
 
-/* v8.9.1: the spelled-out English | Español toggle is wider than EN | ES. Between phone and desktop widths the
+/* v8.9.2: the spelled-out English | Español toggle is wider than EN | ES. Between phone and desktop widths the
    top-bar controls could run past the right edge and get cut off, so let them wrap onto a second line when needed.
    Where everything already fits, nothing changes. The tab row is untouched. */
 .topbar{flex-wrap:wrap}
 .topctl{flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%}
 
-/* v8.9.1: install-app link on the sign-in page */
+/* v8.9.2: install-app link on the sign-in page */
 .installrow{text-align:center;margin:10px 0 0}
 .installrow[hidden],.installhelp[hidden]{display:none}
 .installrow a{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 14px;border:1.5px solid var(--accent);border-radius:99px;font-weight:700;font-size:14px;text-decoration:none;color:var(--accent)}
 .installhelp{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--panel2);color:var(--text);text-align:center}
 
-/* v8.9.1: sign-in / invite screens. The spelled-out English | Español toggle is wider, and on phones it sat on top of
+/* v8.9.2: sign-in / invite screens. The spelled-out English | Español toggle is wider, and on phones it sat on top of
    the logo; when the card is taller than the screen (demo logins, install link) the fixed view also cut off the bottom.
    Phones: keep the card below the toggle and let the sign-in view scroll. */
 .loginview{overflow-y:auto}

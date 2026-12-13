@@ -696,3 +696,10 @@ button.fo-photos.has{background:var(--acc-bg);color:var(--acc-fg);border-color:v
    always sit on their own line in muted text instead of jamming against the text before them. */
 table td small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:2px;text-transform:none;letter-spacing:0}
 #usersTable td.div small{font-size:12.5px}
+
+/* v8.9.2: the desktop / tablet tab row wraps onto extra rows when the window is not wide enough,
+   instead of squeezing tabs until their labels overlap. Phone bottom tab bar (<760px) unchanged. */
+@media (min-width:760px){
+  .tabs{flex-wrap:wrap;overflow-x:visible;row-gap:2px}
+  .tabs button{flex:0 0 auto;min-width:auto}
+}

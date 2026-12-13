@@ -124,7 +124,7 @@ if ("serviceWorker" in navigator) {
     const hadController = !!navigator.serviceWorker.controller;   // false on the very first install: no reload then
     navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).then(reg => {
       navigator.serviceWorker.ready.then(setNet);
-      // v8.9.1: look for a new release on launch, whenever the app comes back to the foreground, and every 30 minutes
+      // v8.9.2: look for a new release on launch, whenever the app comes back to the foreground, and every 30 minutes
       const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
       check();
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
@@ -143,7 +143,7 @@ if ("serviceWorker" in navigator) {
 }
 window.addEventListener("DOMContentLoaded", () => { setNet(); updateSyncBar(); if (navigator.onLine) setTimeout(syncQueue, 1500); });
 
-/* v8.9.1: show the running app version (from /health, network-first) in Settings and on the sign-in screen. */
+/* v8.9.2: show the running app version (from /health, network-first) in Settings and on the sign-in screen. */
 (function () {
   function showVersion() {
     fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => {
@@ -157,7 +157,7 @@ window.addEventListener("DOMContentLoaded", () => { setNet(); updateSyncBar(); i
   window.addEventListener("DOMContentLoaded", showVersion);
 })();
 
-/* v8.9.1: "Install Contractor Ops app" link on the sign-in page, on desktop and phones.
+/* v8.9.2: "Install Contractor Ops app" link on the sign-in page, on desktop and phones.
    Android / desktop Chrome: uses the browser install prompt when it is available; otherwise shows short steps.
    iPhone / iPad: shows Share > Add to Home Screen. Hidden only when the app is already running installed (standalone). */
 (function () {

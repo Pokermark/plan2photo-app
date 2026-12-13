@@ -1,4 +1,4 @@
-"""Phase 25 (v8.9.1): English / Spanish language mode.
+"""Phase 25 (v8.9.2): English / Spanish language mode.
 
 The UI layer lives in frontend/i18n.js (+ i18n_dict.js, i18n.css). These tests pin the dictionary contract
 (every English key has a Spanish value and vice versa, placeholders match, patterns compile), the English | Español toggle
@@ -109,7 +109,7 @@ def test_toggle_is_in_the_top_bar_and_on_the_sign_in_and_invite_screens():
     invite = HTML[HTML.index('<div id="inviteView"'):HTML.index('<div id="aiBackdrop"')]
     for part in (top, login, invite):
         assert 'data-lang="en"' in part and 'data-lang="es"' in part
-        assert ">English<" in part and ">Espa&ntilde;ol<" in part, "v8.9.1: full words, not EN / ES"
+        assert ">English<" in part and ">Espa&ntilde;ol<" in part, "v8.9.2: full words, not EN / ES"
         assert ">EN<" not in part and ">ES<" not in part
         assert 'aria-label="Switch to English"' in part and 'aria-label="Cambiar a espa&ntilde;ol"' in part
     assert top.index('class="langtog"') < top.index('id="netPill"'), "toggle comes first so it never wraps off a phone"
@@ -187,7 +187,7 @@ def test_engine_stays_english_by_default():
 
 
 def test_toggle_spells_out_english_and_espanol_and_stacks_on_phones():
-    """v8.9.1: the toggle reads English | Español; side by side on desktop and the sign-in corner,
+    """v8.9.2: the toggle reads English | Español; side by side on desktop and the sign-in corner,
     stacked (English over Español) in the phone top bar; tap targets at least 40px tall."""
     assert HTML.count(">English</button>") == 3 and HTML.count(">Espa&ntilde;ol</button>") == 3
     css = (FRONTEND / "i18n.css").read_text(encoding="utf-8")
