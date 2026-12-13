@@ -621,3 +621,34 @@ class CustomerInvoice(Base):
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
+
+
+# ============================================================================= Phase 16 (v8.1.0: interactive cost code entries)
+ENTRY_KINDS = ("actual", "budget")
+ENTRY_UNITS = ("EA", "SF", "LF", "CY", "TON", "HR", "DAY", "LS", "BF", "GAL", "BOX", "LOAD")
+
+
+class CostCodeEntry(Base):
+    """A line item Hobbs adds by hand under a CSI division / sub-code: his own materials, quantities, unit costs,
+    vendors and invoices. entry_kind 'budget' = takeoff / estimate line (adds to the division budget); 'actual' = real
+    purchased material or cost (rolls into actual cost, variance, WIP and the ledger CSV)."""
+    __tablename__ = "cost_code_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    division_code: Mapped[str] = mapped_column(String(2), index=True)
+    sub_code_id: Mapped[Optional[int]] = mapped_column(ForeignKey("cost_subcodes.id", ondelete="SET NULL"), nullable=True, index=True)
+    entry_kind: Mapped[str] = mapped_column(String(10), default="actual", index=True)
+    cost_type: Mapped[str] = mapped_column(String(20), default="material")
+    description: Mapped[str] = mapped_column(String(300))
+    quantity: Mapped[float] = mapped_column(Float, default=1.0)
+    unit: Mapped[str] = mapped_column(String(12), default="EA")
+    unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    total_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    vendor_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    invoice_number: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    entry_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

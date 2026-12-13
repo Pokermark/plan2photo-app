@@ -409,3 +409,28 @@ html .topbar .thmenu button[data-theme-id].on{border-color:var(--accent);backgro
 .acct-form{border:1px dashed var(--line);border-radius:10px;padding:10px 12px 2px;margin-bottom:12px;background:var(--panel2)}
 @media (min-width:760px){.acct-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.tabs{overflow-x:auto}}
 
+
+/* Phase 16 (v8.1.0): interactive cost-code entries (colors from themes.css variables only) */
+.acct-toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.acct-rowacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.acct-rowacts button.sm{margin-left:0;min-height:30px;padding:3px 9px;font-size:12px}
+.acct-sec-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin:10px 0 6px}
+.acct-sec-h h4{margin:0;color:var(--accent);font-size:14px;text-transform:uppercase;letter-spacing:.04em}
+.acct-sec-h button.sm{margin-left:4px}
+.acct-scs{display:grid;grid-template-columns:1fr;gap:8px;margin:0 0 8px}
+.acct-sccard{background:var(--acc-bg);color:var(--acc-fg);border:1px solid var(--acc-bd);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.acct-schd small{display:block;opacity:.8;font-size:11px}
+.acct-scnums{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px}.acct-scnums span{display:flex;flex-direction:column}.acct-scnums b{font-size:14px}
+.acct-sccard button.sm{align-self:flex-start;margin-left:0}
+.acct-items td.acts{white-space:nowrap;text-align:right}.acct-items td.div small{display:block;color:var(--muted)}
+.acct-items td.acts button.sm{min-height:30px;padding:3px 9px;font-size:12px}
+.acct-budget tr.total td{font-weight:800;border-top:2px solid var(--accent)}
+dialog.acct-dlg{width:min(640px,96vw);max-height:92vh;overflow:auto;padding:14px 16px}
+.acct-dlg h2{margin:0 0 8px}
+.acct-kind{display:flex;gap:6px;margin:4px 0 6px}
+.acct-kind button{flex:1;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:10px 8px;font-weight:700;min-height:44px}
+.acct-kind button.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.acct-newsc{display:flex;gap:6px;align-items:center;margin-bottom:10px}.acct-newsc input{flex:1}
+.acct-total{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:10px;padding:6px 10px;margin-bottom:10px;display:flex;flex-direction:column;justify-content:center}
+.acct-total small{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em}.acct-total b{font-size:20px;color:var(--text)}
+.acct-dlg .btnrow{justify-content:flex-end;position:sticky;bottom:0;background:var(--panel);padding-top:6px}
+@media (min-width:760px){.acct-scs{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}}

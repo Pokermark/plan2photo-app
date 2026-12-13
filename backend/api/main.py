@@ -1282,8 +1282,8 @@ async def post_subportal_doc(job_id: int, db: DB, p: P, doc_type: Annotated[str,
 
 
 # ----------------------------------------------------------------------------- Phase 15 (v8.0.0): Accounting
-from ..schemas import (CommitmentCreate, CommitmentUpdate, InvoiceCreate, InvoiceUpdate,  # noqa: E402
-                       SubcodeCreate, SubcodeUpdate)
+from ..schemas import (CommitmentCreate, CommitmentUpdate, CostEntryCreate, CostEntryUpdate,  # noqa: E402
+                       InvoiceCreate, InvoiceUpdate, SubcodeCreate, SubcodeUpdate)
 from ..services import accounting as acct  # noqa: E402
 
 ACCT = need("accounting.manage")
@@ -1358,6 +1358,30 @@ def patch_invoice(invoice_id: int, body: InvoiceUpdate, db: DB, cid: CID, actor:
 @v1.delete("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT])
 def delete_invoice(invoice_id: int, db: DB, cid: CID, actor: ACTOR):
     return acct.delete_invoice(db, cid, invoice_id, *actor)
+
+
+# Phase 16 (v8.1.0): Hobbs's own budget-takeoff / actual material lines under any CSI division or sub-code
+@v1.get("/accounting/jobs/{job_id}/cost-entries", tags=["accounting"], dependencies=[ACCT],
+        summary="Manual cost-code entries (budget takeoff + actual materials) for a job")
+def get_cost_entries(job_id: int, db: DB, cid: CID, division_code: Optional[str] = None, sub_code_id: Optional[int] = None,
+                     entry_kind: Optional[Literal["actual", "budget"]] = None, cost_type: CostTypeQ = None):
+    return acct.list_cost_entries(db, cid, job_id, division_code, sub_code_id, entry_kind, cost_type)
+
+
+@v1.post("/accounting/jobs/{job_id}/cost-entries", status_code=201, tags=["accounting"], dependencies=[ACCT],
+         summary="Add a material / cost line (qty x unit cost) to a CSI division or sub-code")
+def post_cost_entry(job_id: int, body: CostEntryCreate, db: DB, cid: CID, actor: ACTOR):
+    return acct.entry_json(db, acct.create_cost_entry(db, cid, job_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.patch("/accounting/cost-entries/{entry_id}", tags=["accounting"], dependencies=[ACCT])
+def patch_cost_entry(entry_id: int, body: CostEntryUpdate, db: DB, cid: CID, actor: ACTOR):
+    return acct.entry_json(db, acct.update_cost_entry(db, cid, entry_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.delete("/accounting/cost-entries/{entry_id}", tags=["accounting"], dependencies=[ACCT])
+def delete_cost_entry(entry_id: int, db: DB, cid: CID, actor: ACTOR):
+    return acct.delete_cost_entry(db, cid, entry_id, *actor)
 
 
 @v1.get("/jobs/{job_id}/accounting/ledger", tags=["accounting"], dependencies=[ACCT],

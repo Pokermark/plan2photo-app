@@ -1,4 +1,6 @@
 """Phase 15 (v8.0.0): deep job costing + construction accounting ledger.
+Phase 16 (v8.1.0): interactive cost-code entries (Hobbs adds / edits / deletes his own budget-takeoff and actual material
+lines under any CSI division or sub-code; they roll into the ledger, WIP and the CSV).
 
 - CSI sub-codes (line items under a division, e.g. 03-100 Footings) with a cost type and line-item budget.
 - Commitments: purchase orders and subcontracts (original + approved COs = revised; billed / paid / retainage held).
@@ -25,7 +27,7 @@ import csv
 import io
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import func, select
@@ -40,9 +42,12 @@ from .tax import MS_CONTRACTORS_TAX_MULTIPLIER, calculate_ms_contractors_tax, mo
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 COST_TYPES = m.COST_TYPES
-SOURCES = ("receipt", "vendor_bill", "sub_pay_app", "labor", "commitment", "subcontract", "change_order")
+SOURCES = ("receipt", "vendor_bill", "sub_pay_app", "labor", "commitment", "subcontract", "change_order", "manual_entry")
 SOURCE_LABELS = {"receipt": "Receipt", "vendor_bill": "Vendor Bill", "sub_pay_app": "Sub Pay App", "labor": "Field Labor",
-                 "commitment": "Commitment", "subcontract": "Subcontract", "change_order": "Change Order"}
+                 "commitment": "Commitment", "subcontract": "Subcontract", "change_order": "Change Order",
+                 "manual_entry": "Manual Entry"}
+ENTRY_KINDS = m.ENTRY_KINDS
+ENTRY_UNITS = m.ENTRY_UNITS
 MS_TAX_NOTE = ("Mississippi contractor's tax: commercial contracts over $10,000 only - pre-tax total x 1.0362694 "
                "(3.5% including tax on the tax = +3.62694%). Residential contracts are not taxed.")
 
@@ -232,6 +237,9 @@ def delete_subcode(session: Session, company_id: int, subcode_id: int, actor: st
     for model in (m.Receipt, m.Commitment):
         for row in session.scalars(select(model).where(model.company_id == company_id, model.subcode_id == s.id)):
             row.subcode_id = None
+    for row in session.scalars(select(m.CostCodeEntry).where(m.CostCodeEntry.company_id == company_id,
+                                                              m.CostCodeEntry.sub_code_id == s.id)):
+        row.sub_code_id = None
     info = serialize_subcode(s)
     session.delete(s)
     session.flush()
@@ -549,6 +557,168 @@ def delete_invoice(session: Session, company_id: int, invoice_id: int, actor: st
     return {"deleted": True, "id": info["id"]}
 
 
+# ============================================================================= Phase 16: cost-code entries (Hobbs's own lines)
+def _calc_total(qty: Any, unit_cost: Any) -> Decimal:
+    """total_cost = round(quantity * unit_cost, 2), half-up, done in Decimal so 2.675-style floats stay exact."""
+    return (Decimal(str(qty)) * Decimal(str(unit_cost))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _nonneg(v: Any, field: str) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{field} must be a number")
+    if f != f or f in (float("inf"), float("-inf")):
+        raise ValidationError(f"{field} must be a number")
+    if f < 0:
+        raise ValidationError(f"{field} cannot be negative")
+    return f
+
+
+def _unit(v: Any) -> str:
+    u = str(v or "EA").strip().upper()[:12]
+    return u or "EA"
+
+
+def serialize_entry(e: m.CostCodeEntry, sc: Optional[m.CostSubcode] = None) -> dict:
+    return {"id": e.id, "company_id": e.company_id, "job_id": e.job_id, "division_code": e.division_code,
+            "csi_label": div_label(e.division_code), "sub_code_id": e.sub_code_id,
+            "sub_code": f"{sc.code} {sc.name}" if sc else None, "entry_kind": e.entry_kind, "cost_type": e.cost_type,
+            "description": e.description, "quantity": float(e.quantity if e.quantity is not None else 0),
+            "unit": e.unit, "unit_cost": float(e.unit_cost if e.unit_cost is not None else 0), "total_cost": _f(e.total_cost),
+            "vendor_name": e.vendor_name, "invoice_number": e.invoice_number, "entry_date": _iso(e.entry_date),
+            "notes": e.notes, "created_by": e.created_by,
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+            "updated_at": e.updated_at.isoformat() if e.updated_at else None}
+
+
+def get_cost_entry(session: Session, company_id: int, entry_id: int) -> m.CostCodeEntry:
+    e = session.get(m.CostCodeEntry, int(entry_id))
+    if e is None or e.company_id != company_id:
+        raise NotFoundError(f"Cost entry {entry_id} not found")
+    return e
+
+
+def entry_json(session: Session, e: m.CostCodeEntry) -> dict:
+    return serialize_entry(e, session.get(m.CostSubcode, e.sub_code_id) if e.sub_code_id else None)
+
+
+def list_cost_entries(session: Session, company_id: int, job_id: int, division_code: Optional[str] = None,
+                      sub_code_id: Optional[int] = None, entry_kind: Optional[str] = None,
+                      cost_type: Optional[str] = None) -> list[dict]:
+    get_job(session, company_id, job_id)
+    q = select(m.CostCodeEntry).where(m.CostCodeEntry.company_id == company_id, m.CostCodeEntry.job_id == job_id)
+    if division_code:
+        q = q.where(m.CostCodeEntry.division_code == _division(division_code))
+    if sub_code_id:
+        q = q.where(m.CostCodeEntry.sub_code_id == int(sub_code_id))
+    if entry_kind:
+        q = q.where(m.CostCodeEntry.entry_kind == _choice(entry_kind, ENTRY_KINDS, "entry_kind"))
+    if cost_type:
+        q = q.where(m.CostCodeEntry.cost_type == _cost_type(cost_type))
+    rows = list(session.scalars(q.order_by(m.CostCodeEntry.division_code, m.CostCodeEntry.entry_date, m.CostCodeEntry.id)))
+    subs = _subcode_map(session, company_id, (r.sub_code_id for r in rows))
+    return [serialize_entry(r, subs.get(r.sub_code_id)) for r in rows]
+
+
+def _apply_entry_amounts(e: m.CostCodeEntry, data: dict, creating: bool) -> None:
+    """quantity x unit_cost drives total_cost. A lump sum (total_cost given without a unit_cost) is kept exactly and the
+    unit cost is back-figured from it. Editing neither leaves the stored total alone."""
+    has_q, has_u, has_t = (data.get(k) is not None for k in ("quantity", "unit_cost", "total_cost"))
+    if creating:
+        e.quantity = _nonneg(data["quantity"], "quantity") if has_q else 1.0
+        e.unit_cost = _nonneg(data["unit_cost"], "unit_cost") if has_u else 0.0
+    else:
+        if has_q:
+            e.quantity = _nonneg(data["quantity"], "quantity")
+        if has_u:
+            e.unit_cost = _nonneg(data["unit_cost"], "unit_cost")
+    if has_t and not has_u:
+        total = _money_in(data["total_cost"], "total_cost")
+        e.total_cost = total
+        e.unit_cost = round(float(total) / e.quantity, 6) if e.quantity and e.quantity > 0 else 0.0
+    elif creating or has_q or has_u:
+        e.total_cost = _calc_total(e.quantity, e.unit_cost)
+
+
+def _entry_target(session: Session, company_id: int, job_id: int, data: dict, cur_div: Optional[str],
+                  cur_sc: Optional[int]) -> tuple[str, Optional[int]]:
+    sc_id = _check_subcode_for_job(session, company_id, job_id, data["sub_code_id"]) if "sub_code_id" in data else cur_sc
+    sc = session.get(m.CostSubcode, sc_id) if sc_id else None
+    div_in = data.get("division_code")
+    div = _division(div_in) if div_in not in (None, "") else (cur_div or (sc.csi_division if sc else None))
+    if not div:
+        raise ValidationError("division_code is required (CSI division 01-33, e.g. '06')")
+    if sc is not None and sc.csi_division != div:
+        raise ValidationError(f"Sub-code {sc.code} belongs to division {sc.csi_division}, not {div}")
+    return div, sc_id
+
+
+def create_cost_entry(session: Session, company_id: int, job_id: int, data: dict, actor: str = "unknown",
+                      channel: str = "api") -> m.CostCodeEntry:
+    job = get_job(session, company_id, job_id)
+    desc = str(data.get("description") or "").strip()
+    if not desc:
+        raise ValidationError("description is required (e.g. '3/4 Advantech subfloor sheets')")
+    div, sc_id = _entry_target(session, company_id, job.id, data, None, None)
+    e = m.CostCodeEntry(company_id=company_id, job_id=job.id, division_code=div, sub_code_id=sc_id,
+                        entry_kind=_choice(data.get("entry_kind") or "actual", ENTRY_KINDS, "entry_kind"),
+                        cost_type=_cost_type(data.get("cost_type") or "material"), description=desc[:300],
+                        unit=_unit(data.get("unit")),
+                        vendor_name=(str(data["vendor_name"]).strip()[:200] or None) if data.get("vendor_name") else None,
+                        invoice_number=(str(data["invoice_number"]).strip()[:80] or None) if data.get("invoice_number") else None,
+                        entry_date=_opt_date(data.get("entry_date"), "entry_date") or date.today(),
+                        notes=data.get("notes") or None, created_by=(actor or "unknown")[:120])
+    _apply_entry_amounts(e, data, creating=True)
+    session.add(e)
+    session.flush()
+    audit(session, company_id, "cost_entry.create", "cost_code_entry", e.id, actor, channel,
+          {"job_id": job.id, "division_code": div, "entry_kind": e.entry_kind, "description": e.description,
+           "total_cost": str(e.total_cost)})
+    return e
+
+
+def update_cost_entry(session: Session, company_id: int, entry_id: int, changes: dict, actor: str = "unknown",
+                      channel: str = "api") -> m.CostCodeEntry:
+    e = get_cost_entry(session, company_id, entry_id)
+    if "description" in changes:
+        desc = str(changes["description"] or "").strip()
+        if not desc:
+            raise ValidationError("description cannot be blank")
+        e.description = desc[:300]
+    if "sub_code_id" in changes or changes.get("division_code") not in (None, ""):
+        e.division_code, e.sub_code_id = _entry_target(session, company_id, e.job_id, changes, e.division_code, e.sub_code_id)
+    if changes.get("entry_kind") is not None:
+        e.entry_kind = _choice(changes["entry_kind"], ENTRY_KINDS, "entry_kind")
+    if changes.get("cost_type") is not None:
+        e.cost_type = _cost_type(changes["cost_type"])
+    if changes.get("unit") is not None:
+        e.unit = _unit(changes["unit"])
+    for f, mx in (("vendor_name", 200), ("invoice_number", 80)):
+        if f in changes:
+            v = str(changes[f] or "").strip()
+            setattr(e, f, v[:mx] or None)
+    if "entry_date" in changes:
+        e.entry_date = _opt_date(changes["entry_date"], "entry_date") or e.entry_date or date.today()
+    if "notes" in changes:
+        e.notes = changes["notes"] or None
+    _apply_entry_amounts(e, changes, creating=False)
+    session.flush()
+    audit(session, company_id, "cost_entry.update", "cost_code_entry", e.id, actor, channel,
+          {**changes, "total_cost_now": str(e.total_cost)})
+    return e
+
+
+def delete_cost_entry(session: Session, company_id: int, entry_id: int, actor: str = "unknown", channel: str = "api") -> dict:
+    e = get_cost_entry(session, company_id, entry_id)
+    info = {"id": e.id, "job_id": e.job_id, "division_code": e.division_code, "entry_kind": e.entry_kind,
+            "description": e.description, "total_cost": str(e.total_cost)}
+    session.delete(e)
+    session.flush()
+    audit(session, company_id, "cost_entry.delete", "cost_code_entry", info["id"], actor, channel, info)
+    return {"deleted": True, "id": info["id"]}
+
+
 # ============================================================================= unified ledger
 def _receipt_cost_type(r: m.Receipt, subs: dict[int, m.CostSubcode]) -> str:
     if r.cost_type in COST_TYPES:
@@ -662,6 +832,32 @@ def _collect(session: Session, company_id: int, job: m.Job) -> dict:
                            job.client_name or "Owner", f"{co.co_number} {co.title} - contract {_f(co.pre_tax_amount):,.2f} pre-tax",
                            "other", None, co.status, _d(co.budget_adjustment), ZERO, co.id, div,
                            "budget_co" if co.status == "approved" else "info"))
+
+    for e in session.scalars(select(m.CostCodeEntry).where(m.CostCodeEntry.company_id == company_id,
+                                                           m.CostCodeEntry.job_id == job.id)
+                             .order_by(m.CostCodeEntry.entry_date, m.CostCodeEntry.id)):
+        amt, ct, div = _d(e.total_cost), (e.cost_type if e.cost_type in COST_TYPES else "other"), e.division_code
+        if e.entry_kind == "budget":
+            bucket = "budget"
+            B[div]["budget_orig"] += amt                     # additive on top of the JobTread / base budget lines
+            B[div]["budget_manual"] += amt
+            by_type["budget"][ct] += amt
+            if e.sub_code_id:
+                B[div][f"sc_budget_manual:{e.sub_code_id}"] += amt
+                B[div][f"sc_entries:{e.sub_code_id}"] += 1
+        else:
+            bucket = "actual"
+            B[div]["actual"] += amt
+            by_type["actual"][ct] += amt
+            if e.sub_code_id:
+                B[div][f"sc_actual:{e.sub_code_id}"] += amt
+                B[div][f"sc_entries:{e.sub_code_id}"] += 1
+        it = _item("manual_entry", e.entry_date, e.vendor_name or "", e.description, ct, subs_all.get(e.sub_code_id or -1),
+                   "approved", amt, ZERO, e.id, div, bucket)
+        it.update({"entry_id": e.id, "entry_kind": e.entry_kind, "quantity": float(e.quantity or 0), "unit": e.unit,
+                   "unit_cost": float(e.unit_cost or 0), "vendor_name": e.vendor_name, "invoice_number": e.invoice_number,
+                   "notes": e.notes, "editable": True})
+        items.append(it)
     return {"items": items, "B": B, "by_type": by_type, "subcodes": subs_all}
 
 
@@ -700,19 +896,22 @@ def job_ledger(session: Session, company_id: int, job_id: int, csi_division: Opt
     for code in codes:
         b = B[code]
         orig, co = b["budget_orig"], b["budget_co"]
-        sc_budget = sum((_d(s.budget_amount) for s in sc_by_div.get(code, [])), ZERO)
+        sc_budget = sum((_d(s.budget_amount) + b[f"sc_budget_manual:{s.id}"] for s in sc_by_div.get(code, [])), ZERO)
         revised = orig + co
         actual, pending, committed = b["actual"], b["pending"], b["committed"]
         open_committed = b["open_committed"]
         projected = max(revised, actual + open_committed)
-        div_items = [i for i in items if i["csi_division"] == code]
+        all_div = [i for i in items if i["csi_division"] == code]
+        div_items = [i for i in all_div if i["bucket"] != "budget"]
+        budget_lines = [i for i in all_div if i["bucket"] == "budget"]
         shown = [i for i in div_items if _match(i, csi_division, cost_type, source, q)]
-        if filtering and not shown:
+        shown_budget = [i for i in budget_lines if _match(i, csi_division, cost_type, source, q)]
+        if filtering and not shown and not shown_budget:
             for k, v in (("orig", orig), ("co", co), ("revised", revised), ("actual", actual), ("pending", pending),
                          ("committed", committed), ("projected", projected), ("retainage", b["retainage"]), ("open", open_committed)):
                 T[k] += v
             continue
-        if not div_items and revised == 0 and sc_budget == 0:
+        if not div_items and not budget_lines and revised == 0 and sc_budget == 0:
             continue
         by_ct = defaultdict(lambda: ZERO)
         for i in div_items:
@@ -721,10 +920,12 @@ def job_ledger(session: Session, company_id: int, job_id: int, csi_division: Opt
         sc_rows = []
         for s in sorted(sc_by_div.get(code, []), key=lambda x: x.code):
             a = b[f"sc_actual:{s.id}"]
+            sb = _d(s.budget_amount) + b[f"sc_budget_manual:{s.id}"]
             sc_rows.append({"id": s.id, "code": s.code, "name": s.name, "cost_type": s.cost_type, "job_id": s.job_id,
-                            "budget": _f(s.budget_amount), "actual": _f(a), "pending": _f(b[f"sc_pending:{s.id}"]),
-                            "committed": _f(b[f"sc_committed:{s.id}"]), "remaining": _f(_d(s.budget_amount) - a),
-                            "percent_spent": _pct(a, _d(s.budget_amount))})
+                            "budget": _f(sb), "manual_budget": _f(b[f"sc_budget_manual:{s.id}"]), "actual": _f(a),
+                            "pending": _f(b[f"sc_pending:{s.id}"]), "committed": _f(b[f"sc_committed:{s.id}"]),
+                            "remaining": _f(sb - a), "variance": _f(sb - a), "percent_spent": _pct(a, sb),
+                            "entry_count": int(b[f"sc_entries:{s.id}"])})
         pct = _pct(actual, revised)
         alert = "over_budget" if (revised <= 0 and actual > 0) or (pct is not None and pct > 100) else \
             ("warning" if pct is not None and pct >= 85 else "ok")
@@ -736,8 +937,10 @@ def job_ledger(session: Session, company_id: int, job_id: int, csi_division: Opt
             "projected_final_cost": _f(projected), "variance": _f(revised - projected), "percent_spent": pct,
             "alert": alert, "retainage_held": _f(b["retainage"]),
             "cost_types": {ct: _f(by_ct[ct]) for ct in COST_TYPES},
-            "subcodes": sc_rows, "item_count": len(shown), "items_total": _f(sum((_d(i["amount"]) for i in shown), ZERO)),
-            "items": shown,
+            "subcodes": sc_rows, "sub_codes": sc_rows, "item_count": len(shown),
+            "items_total": _f(sum((_d(i["amount"]) for i in shown), ZERO)), "items": shown,
+            "manual_budget": _f(b["budget_manual"]), "budget_item_count": len(shown_budget),
+            "budget_items_total": _f(sum((_d(i["amount"]) for i in shown_budget), ZERO)), "budget_items": shown_budget,
         })
         for k, v in (("orig", orig), ("co", co), ("revised", revised), ("actual", actual), ("pending", pending),
                      ("committed", committed), ("projected", projected), ("retainage", b["retainage"]), ("open", open_committed)):
@@ -768,7 +971,7 @@ def job_ledger(session: Session, company_id: int, job_id: int, csi_division: Opt
 
 
 LEDGER_CSV_HEADER = ["Job", "CSI Division", "Division Title", "Source", "Date", "Vendor / Worker", "Description", "Cost Type",
-                     "Sub-Code", "Status", "Bucket", "Amount", "Retainage", "Ref ID"]
+                     "Sub-Code", "Status", "Bucket", "Amount", "Retainage", "Ref ID", "Quantity", "Unit", "Unit Cost", "Invoice #"]
 
 
 def ledger_csv(session: Session, company_id: int, job_id: int, **filters) -> str:
@@ -778,17 +981,20 @@ def ledger_csv(session: Session, company_id: int, job_id: int, **filters) -> str
     w.writerow(LEDGER_CSV_HEADER)
     jl = f"{led['job']['job_number']} {led['job']['name']}"
     for d in led["divisions"]:
-        for i in d["items"]:
+        for i in [*d["items"], *d["budget_items"]]:
+            manual = i["source"] == "manual_entry"
             w.writerow([jl, d["csi_code"], d["csi_title"], i["source_label"], i["date"] or "", i["vendor_or_worker"],
                         i["description"], i["cost_type"], i["subcode"] or "", i["status"], i["bucket"],
-                        f"{i['amount']:.2f}", f"{i['retainage']:.2f}", i["ref_id"]])
+                        f"{i['amount']:.2f}", f"{i['retainage']:.2f}", i["ref_id"],
+                        f"{i['quantity']:g}" if manual else "", i["unit"] if manual else "",
+                        f"{i['unit_cost']:.4f}".rstrip("0").rstrip(".") if manual else "", (i.get("invoice_number") or "") if manual else ""])
     s = led["summary"]
     w.writerow([])
     w.writerow(["TOTALS", "", "", "", "", "", "Revised budget / committed / actual / projected", "", "", "", "",
-                f"{s['revised_budget']:.2f}", "", ""])
-    w.writerow(["", "", "", "", "", "", "Committed", "", "", "", "", f"{s['committed']:.2f}", "", ""])
-    w.writerow(["", "", "", "", "", "", "Actual (approved)", "", "", "", "", f"{s['actual']:.2f}", f"{s['retainage_held']:.2f}", ""])
-    w.writerow(["", "", "", "", "", "", "Projected final cost", "", "", "", "", f"{s['projected_final_cost']:.2f}", "", ""])
+                f"{s['revised_budget']:.2f}", "", "", "", "", "", ""])
+    w.writerow(["", "", "", "", "", "", "Committed", "", "", "", "", f"{s['committed']:.2f}", "", "", "", "", "", ""])
+    w.writerow(["", "", "", "", "", "", "Actual (approved)", "", "", "", "", f"{s['actual']:.2f}", f"{s['retainage_held']:.2f}", "", "", "", "", ""])
+    w.writerow(["", "", "", "", "", "", "Projected final cost", "", "", "", "", f"{s['projected_final_cost']:.2f}", "", "", "", "", "", ""])
     return buf.getvalue()
 
 

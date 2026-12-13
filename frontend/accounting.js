@@ -1,4 +1,5 @@
-/* Phase 15 (v8.0.0): Accounting tab - Job Cost Ledger, Commitments (POs & Subs), Progress Billing & WIP, CSI Sub-Codes.
+/* Phase 16 (v8.1.0): interactive cost-code entries (add / edit / delete your own materials under any division or sub-code).
+   Phase 15 (v8.0.0): Accounting tab - Job Cost Ledger, Commitments (POs & Subs), Progress Billing & WIP, CSI Sub-Codes.
    Uses globals from app.js ($, $$, esc, api, S, can, toast, fail, usd, download). Visible to owner / PM / bookkeeper
    (permission accounting.manage); every endpoint is also role-checked on the server. Colors come from themes.css. */
 "use strict";
@@ -7,10 +8,12 @@
   const PERM = "accounting.manage";
   const CT_LABEL = { material: "Material", labor: "Labor", subcontract: "Subcontract", equipment: "Equipment", other: "Other" };
   const SRC_TAG = { receipt: "approved", vendor_bill: "approved", sub_pay_app: "submitted", labor: "pending", commitment: "draft",
-    subcontract: "draft", change_order: "autocsi" };
+    subcontract: "draft", change_order: "autocsi", manual_entry: "approved" };
+  const UNITS = ["EA", "SF", "LF", "CY", "TON", "HR", "DAY", "LS", "BF", "GAL", "BOX", "LOAD"];
   const ST_TAG = { approved: "approved", paid: "paid", pending: "pending", sent: "submitted", draft: "draft", open: "pending",
     closed: "closed", void: "rejected", active: "active", completed: "completed", submitted: "submitted", rejected: "rejected", flagged: "flagged" };
-  const A = { sub: "ledger", ct: "", source: "", q: "", open: new Set(), subcodes: [], wip: null, editSc: null };
+  const A = { sub: "ledger", ct: "", source: "", q: "", open: new Set(), subcodes: [], wip: null, editSc: null, ledger: null };
+  const E = { id: null, kind: "actual", saving: false };
   const money = v => (typeof usd === "function" ? usd(v) : "$" + Number(v || 0).toFixed(2));
   const pct = v => (v == null ? "&ndash;" : Number(v).toFixed(1) + "%");
   const tag = (cls, txt) => "<span class='tag " + esc(cls || "") + "'>" + esc(txt) + "</span>";
@@ -53,27 +56,60 @@
     return s ? "?" + s : "";
   }
 
+  const fmtQty = q => Number(q || 0).toLocaleString("en-US", { maximumFractionDigits: 4 });
+  const qtyLine = i => fmtQty(i.quantity) + " " + esc(i.unit) + " &times; " + money(i.unit_cost) + " = <b>" + money(i.amount) + "</b>";
+  const entryActs = i => "<td class='acts'><button type='button' class='ghost sm' data-edit-entry='" + i.entry_id + "'>Edit</button>" +
+    "<button type='button' class='flag sm' data-del-entry='" + i.entry_id + "'>Delete</button></td>";
+
+  function subcodeCards(d) {
+    if (!d.sub_codes.length) return "";
+    return "<div class='acct-scs'>" + d.sub_codes.map(x =>
+      "<div class='acct-sccard'><div class='acct-schd'><b>" + esc(x.code) + "</b> " + esc(x.name) + "<small>" + esc(CT_LABEL[x.cost_type] || x.cost_type) +
+      (x.entry_count ? " &middot; " + x.entry_count + " item" + (x.entry_count === 1 ? "" : "s") : "") + "</small></div>" +
+      "<div class='acct-scnums'><span>Budget<b>" + money(x.budget) + "</b></span><span>Actual<b>" + money(x.actual) + "</b></span>" +
+      "<span class='" + (x.variance < 0 ? "acct-neg" : "") + "'>Variance<b>" + money(x.variance) + "</b></span>" +
+      (x.committed ? "<span>Committed<b>" + money(x.committed) + "</b></span>" : "") + "</div>" +
+      "<button type='button' class='ghost sm' data-add-item='" + esc(d.csi_code) + "' data-sc='" + x.id + "'>+ Add Item</button></div>").join("") + "</div>";
+  }
+
+  function budgetTable(d) {
+    const head = "<div class='acct-sec-h'><h4>Budget / Takeoff Items</h4><button type='button' class='ghost sm' data-add-item='" + esc(d.csi_code) + "' data-kind='budget'>+ Add Budget Item</button></div>";
+    if (!d.budget_items.length) return head + "<p class='fine'>No takeoff lines yet. Add the materials you estimated for this division (qty &times; unit cost) and they add to its budget.</p>";
+    return head + "<table class='costing list acct-items acct-budget'><tr><th>Item</th><th>Sub-code</th><th>Type</th><th>Qty &times; Unit @ Cost</th><th>Vendor</th><th class='num'>Total</th><th></th></tr>" +
+      d.budget_items.map(i => "<tr><td class='div'>" + esc(i.description) + (i.notes ? "<small>" + esc(i.notes) + "</small>" : "") + "</td><td>" + esc(i.subcode || "") + "</td><td>" +
+        esc(CT_LABEL[i.cost_type] || i.cost_type) + "</td><td>" + fmtQty(i.quantity) + " " + esc(i.unit) + " @ " + money(i.unit_cost) + "</td><td>" + esc(i.vendor_name || "") +
+        "</td><td class='num'>" + money(i.amount) + "</td>" + entryActs(i) + "</tr>").join("") +
+      "<tr class='total'><td colspan='5'>Takeoff total (added to division budget)</td><td class='num'>" + money(d.budget_items_total) + "</td><td></td></tr></table>";
+  }
+
   function itemsTable(d) {
-    const sc = d.subcodes.length ? "<div class='acct-sc'>" + d.subcodes.map(x =>
-      "<span class='acct-sc-chip'><b>" + esc(x.code) + "</b> " + esc(x.name) + " &middot; budget " + money(x.budget) + " &middot; actual " + money(x.actual) +
-      (x.committed ? " &middot; committed " + money(x.committed) : "") + " &middot; " + pct(x.percent_spent) + "</span>").join("") + "</div>" : "";
-    if (!d.items.length) return sc + "<p class='fine'>No transactions match.</p>";
-    return sc + "<table class='costing list acct-items'><tr><th>Date</th><th>Source</th><th>Vendor / Worker</th><th>Description</th><th>Sub-code</th><th>Type</th><th>Status</th><th class='num'>Amount</th><th class='num'>Retainage</th></tr>" +
-      d.items.map(i => "<tr class='acct-b-" + esc(i.bucket) + "'><td>" + esc(i.date || "") + "</td><td>" + tag(SRC_TAG[i.source], i.source_label) + "</td><td>" + esc(i.vendor_or_worker) +
-        "</td><td class='div'>" + esc(i.description) + "</td><td>" + esc(i.subcode || "") + "</td><td>" + esc(CT_LABEL[i.cost_type] || i.cost_type) + "</td><td>" + tag(ST_TAG[i.status], i.status) +
-        "</td><td class='num'>" + money(i.amount) + "</td><td class='num'>" + (i.retainage ? money(i.retainage) : "") + "</td></tr>").join("") + "</table>";
+    const scHead = "<div class='acct-sec-h'><h4>Sub-Codes</h4><button type='button' class='ghost sm' data-add-sc='" + esc(d.csi_code) + "'>+ Sub-Code</button></div>";
+    const actHead = "<div class='acct-sec-h'><h4>Actual Cost Entries</h4><button type='button' class='primary sm' data-add-item='" + esc(d.csi_code) + "'>+ Add Item</button></div>";
+    const body = !d.items.length ? "<p class='fine'>No actual costs match. Use + Add Item to record materials you bought.</p>" :
+      "<table class='costing list acct-items'><tr><th>Date</th><th>Source</th><th>Vendor / Worker</th><th>Description</th><th>Sub-code</th><th>Type</th><th>Status</th><th class='num'>Amount</th><th class='num'>Retainage</th><th></th></tr>" +
+      d.items.map(i => {
+        const man = i.source === "manual_entry";
+        return "<tr class='acct-b-" + esc(i.bucket) + "'><td>" + esc(i.date || "") + "</td><td>" + tag(SRC_TAG[i.source], i.source_label) + "</td><td>" + esc(i.vendor_or_worker) +
+          "</td><td class='div'>" + esc(i.description) + (man ? "<small>" + qtyLine(i) + (i.invoice_number ? " &middot; Inv/Rcpt # " + esc(i.invoice_number) : "") + (i.notes ? " &middot; " + esc(i.notes) : "") + "</small>" : "") +
+          "</td><td>" + esc(i.subcode || "") + "</td><td>" + esc(CT_LABEL[i.cost_type] || i.cost_type) + "</td><td>" + tag(ST_TAG[i.status], i.status) +
+          "</td><td class='num'>" + money(i.amount) + "</td><td class='num'>" + (i.retainage ? money(i.retainage) : "") + "</td>" + (man ? entryActs(i) : "<td></td>") + "</tr>";
+      }).join("") + "</table>";
+    return scHead + (subcodeCards(d) || "<p class='fine'>No sub-codes yet. Break this division into your own line items (e.g. Subfloor, Framing, Trim) with + Sub-Code.</p>") + budgetTable(d) + actHead + body;
   }
 
   async function renderLedger() {
     const t = $("#acctLedgerTable");
     if (!S.jobId) { t.innerHTML = "<tr><td class='empty'>Pick a job first.</td></tr>"; $("#acctKpis").innerHTML = ""; return; }
-    const L = await api("/v1/jobs/" + S.jobId + "/accounting/ledger" + ledgerQuery());
+    const [L, wip] = await Promise.all([api("/v1/jobs/" + S.jobId + "/accounting/ledger" + ledgerQuery()),
+      api("/v1/jobs/" + S.jobId + "/accounting/wip").catch(() => null)]);
+    A.ledger = L;
     const s = L.summary;
     const src = $("#acctSource");
     if (src.options.length <= 1) src.innerHTML = "<option value=''>All sources</option>" + L.sources.map(x => "<option value='" + esc(x.key) + "'>" + esc(x.label) + "</option>").join("");
     $("#acctKpis").innerHTML = kpi("Revised Budget", money(s.revised_budget)) + kpi("Committed", money(s.committed)) + kpi("Actual Cost", money(s.actual)) +
       kpi("Remaining", money(s.remaining_budget), s.remaining_budget < 0 ? "bad" : "") + kpi("Projected Final", money(s.projected_final_cost), s.projected_variance < 0 ? "bad" : "ok") +
-      kpi("Retainage Held", money(s.retainage_held)) + kpi("Pending (not in actual)", money(s.pending));
+      kpi("Retainage Held", money(s.retainage_held)) + kpi("Pending (not in actual)", money(s.pending)) +
+      (wip ? kpi("Earned Revenue (WIP)", money(wip.earned_revenue)) + kpi("Est. Gross Profit", money(wip.estimated_gross_profit) + " <small>" + pct(wip.gross_margin_pct) + "</small>", wip.estimated_gross_profit < 0 ? "bad" : "ok") : "");
     const ct = s.cost_types, tot = Object.values(ct).reduce((a, b) => a + (b.actual || 0), 0) || 1;
     $("#acctCtBar").innerHTML = "<div class='acct-bar'>" + Object.keys(CT_LABEL).map(k => ct[k].actual > 0 ?
       "<i class='acct-ct-" + k + "' style='width:" + (ct[k].actual / tot * 100).toFixed(2) + "%' title='" + CT_LABEL[k] + "'></i>" : "").join("") + "</div>" +
@@ -83,13 +119,16 @@
     const rows = L.divisions.map(d => {
       const open = A.open.has(d.csi_code) || !!(A.q || A.source);
       return "<tr class='acct-div" + (open ? " open" : "") + "' data-div='" + esc(d.csi_code) + "' tabindex='0' role='button' aria-expanded='" + open + "'>" +
-        "<td class='div'><span class='acct-caret'>&#9656;</span> " + esc(d.label) + (d.approved_changes ? "<small>incl. " + money(d.approved_changes) + " approved COs</small>" : "") + "</td>" +
+        "<td class='div'><span class='acct-caret'>&#9656;</span> " + esc(d.label) + (d.approved_changes ? "<small>incl. " + money(d.approved_changes) + " approved COs</small>" : "") +
+        (d.manual_budget ? "<small>incl. " + money(d.manual_budget) + " takeoff items</small>" : "") +
+        "<span class='acct-rowacts'><button type='button' class='primary sm' data-add-item='" + esc(d.csi_code) + "'>+ Add Item</button>" +
+        "<button type='button' class='ghost sm' data-add-sc='" + esc(d.csi_code) + "'>+ Sub-Code</button></span></td>" +
         "<td>" + money(d.revised_budget) + "</td><td>" + money(d.committed) + "</td><td>" + money(d.actual) + "</td>" +
         "<td class='" + (d.remaining < 0 ? "acct-neg" : "") + "'>" + money(d.remaining) + "</td><td class='" + (d.variance < 0 ? "acct-neg" : "") + "'>" + money(d.projected_final_cost) + "</td>" +
-        "<td>" + tag(d.alert, pct(d.percent_spent)) + "</td><td>" + d.item_count + "</td></tr>" +
+        "<td>" + tag(d.alert, pct(d.percent_spent)) + "</td><td>" + (d.item_count + d.budget_item_count) + "</td></tr>" +
         (open ? "<tr class='acct-detail'><td colspan='8'>" + itemsTable(d) + "</td></tr>" : "");
     }).join("");
-    t.innerHTML = head + (rows || "<tr><td colspan='8' class='empty'>No costs on this job yet" + (A.ct || A.q || A.source ? " for this filter" : "") + ".</td></tr>") +
+    t.innerHTML = head + (rows || "<tr><td colspan='8' class='empty'>No costs on this job yet" + (A.ct || A.q || A.source ? " for this filter" : "") + ". Tap <b>+ Add Material / Cost</b> to start your own line items.</td></tr>") +
       "<tr class='total'><td>Total</td><td>" + money(s.revised_budget) + "</td><td>" + money(s.committed) + "</td><td>" + money(s.actual) + "</td><td>" + money(s.remaining_budget) +
       "</td><td>" + money(s.projected_final_cost) + "</td><td>" + pct(s.percent_spent) + "</td><td>" + L.filtered.count + "</td></tr>";
     $("#acctLedgerNotes").textContent = (L.notes || []).join(" ");
@@ -206,6 +245,144 @@
     }).join("") || "<tr><td colspan='6' class='empty'>No sub-codes yet. Break a division into line items, e.g. 03-100 Footings, 03-200 Slab, 03-300 Sidewalks, 03-400 Pump Truck.</td></tr>");
   }
 
+  /* ---------------- 5. Add / edit cost-code items (Phase 16) ---------------- */
+  const numIn = (v, dflt) => { const t = String(v ?? "").replace(/[$,\s]/g, ""); if (t === "") return dflt; const x = Number(t); return Number.isFinite(x) && x >= 0 ? x : null; };
+  const calcTotal = (q, u) => Math.round((q * u + Number.EPSILON) * 100) / 100;
+  const ef = () => $("#acctEntryForm").elements;
+
+  function setKind(k) {
+    E.kind = k;
+    $$("#acctEntryDlg [data-kind]").forEach(b => { const on = b.dataset.kind === k; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); });
+    $("#acctEntryHint").textContent = k === "budget" ? "Budget / takeoff: adds to this division's budget. It is an estimate, not money spent." : "Actual cost: money spent. Rolls into actual cost, variance, WIP and the ledger CSV.";
+  }
+
+  function fillSubs(div, sel) {
+    const subs = A.subcodes.filter(x => x.csi_division === div);
+    ef().sub_code_id.innerHTML = "<option value=''>&mdash; none (division level) &mdash;</option>" +
+      subs.map(x => "<option value='" + x.id + "'>" + esc(x.code + " " + x.name) + "</option>").join("") + "<option value='__new'>+ New Sub-Code&hellip;</option>";
+    ef().sub_code_id.value = sel && subs.some(x => x.id === Number(sel)) ? String(sel) : "";
+    $("#aeNewScRow").hidden = true;
+  }
+
+  function updateTotal() {
+    const f = ef(), q = numIn(f.quantity.value, 1), u = numIn(f.unit_cost.value, 0);
+    $("#aeTotal").textContent = q == null || u == null ? "--" : money(calcTotal(q, u));
+  }
+
+  async function openEntry(o = {}) {
+    if (!S.jobId) return toast("Pick a job first", true);
+    try { await loadSubcodes(); } catch (e) { return fail(e); }
+    const en = o.entry || null, f = ef();
+    E.id = en ? en.entry_id : null;
+    $("#acctEntryTitle").textContent = en ? "Edit Item" : "Add Material / Cost";
+    $("#aeAgain").hidden = !!en;
+    setKind(en ? en.entry_kind : (o.kind || "actual"));
+    const div = en ? en.csi_division : (o.div || (S.codes[0] || {}).code || "01");
+    f.division_code.innerHTML = csiOptions(div);
+    f.division_code.value = div;
+    fillSubs(div, en ? en.subcode_id : o.sc);
+    f.cost_type.value = en ? en.cost_type : "material";
+    f.description.value = en ? en.description : "";
+    f.quantity.value = en ? en.quantity : "1";
+    f.unit.innerHTML = UNITS.concat(en && !UNITS.includes(en.unit) ? [en.unit] : []).map(u => "<option>" + esc(u) + "</option>").join("");
+    f.unit.value = en ? en.unit : "EA";
+    f.unit_cost.value = en ? en.unit_cost : "";
+    f.vendor_name.value = en ? (en.vendor_name || "") : "";
+    f.entry_date.value = en ? (en.date || today()) : today();
+    f.invoice_number.value = en ? (en.invoice_number || "") : "";
+    f.notes.value = en ? (en.notes || "") : "";
+    updateTotal();
+    const dlg = $("#acctEntryDlg");
+    if (!dlg.open) dlg.showModal();
+    setTimeout(() => f.description.focus(), 30);
+  }
+
+  async function afterChange() {
+    A.wip = null;
+    await Promise.all([renderLedger(), A.sub === "billing" ? renderWip() : null]);
+  }
+
+  async function saveEntry(again) {
+    if (E.saving) return;
+    const f = ef(), desc = f.description.value.trim(), q = numIn(f.quantity.value, 1), u = numIn(f.unit_cost.value, 0);
+    if (!desc) { toast("Description is required", true); f.description.focus(); return; }
+    if (q == null) { toast("Quantity must be a number (0 or more)", true); f.quantity.focus(); return; }
+    if (u == null) { toast("Unit cost must be a dollar amount (0 or more)", true); f.unit_cost.focus(); return; }
+    if (f.sub_code_id.value === "__new") { toast("Create the new sub-code first, or pick one", true); return; }
+    const body = { entry_kind: E.kind, division_code: f.division_code.value, sub_code_id: f.sub_code_id.value ? Number(f.sub_code_id.value) : null,
+      cost_type: f.cost_type.value, description: desc, quantity: q, unit: f.unit.value, unit_cost: u, vendor_name: f.vendor_name.value.trim(),
+      invoice_number: f.invoice_number.value.trim(), notes: f.notes.value.trim() };
+    if (f.entry_date.value) body.entry_date = f.entry_date.value;
+    E.saving = true;
+    $$("#acctEntryForm button").forEach(b => (b.disabled = true));
+    try {
+      const r = E.id ? await patch("/v1/accounting/cost-entries/" + E.id, body)
+        : await api("/v1/accounting/jobs/" + S.jobId + "/cost-entries", { method: "POST", headers: JSONH, body: JSON.stringify(body) });
+      A.open.add(r.division_code);
+      toast((E.id ? "Updated " : "Added ") + r.description + " - " + money(r.total_cost) + (r.entry_kind === "budget" ? " (budget)" : ""));
+      if (again && !E.id) {
+        f.description.value = ""; f.quantity.value = "1"; f.unit_cost.value = ""; f.invoice_number.value = ""; f.notes.value = ""; updateTotal(); f.description.focus();
+      } else $("#acctEntryDlg").close();
+      await afterChange();
+    } catch (err) { fail(err); }
+    finally { E.saving = false; $$("#acctEntryForm button").forEach(b => (b.disabled = false)); }
+  }
+
+  async function createInlineSubcode() {
+    const f = ef(), name = $("#aeNewScName").value.trim();
+    if (!name) { toast("Name the new sub-code (e.g. Subfloor)", true); return; }
+    try {
+      const sc = await api("/v1/jobs/" + S.jobId + "/subcodes", { method: "POST", headers: JSONH,
+        body: JSON.stringify({ csi_division: f.division_code.value, name, cost_type: f.cost_type.value }) });
+      await loadSubcodes();
+      fillSubs(f.division_code.value, sc.id);
+      $("#aeNewScName").value = "";
+      toast("Sub-code " + sc.code + " " + sc.name + " added");
+    } catch (err) { fail(err); }
+  }
+
+  function openSubcode(div) {
+    if (!S.jobId) return toast("Pick a job first", true);
+    const f = $("#acctScDlgForm").elements;
+    f.csi_division.innerHTML = csiOptions(div); f.csi_division.value = div;
+    f.name.value = ""; f.code.value = ""; f.budget_amount.value = ""; f.cost_type.value = "material";
+    $("#acctScDlg").showModal();
+    setTimeout(() => f.name.focus(), 30);
+  }
+
+  async function saveSubcode() {
+    const f = $("#acctScDlgForm").elements, name = f.name.value.trim();
+    if (!name) { toast("Name is required (e.g. Subfloor)", true); f.name.focus(); return; }
+    const body = { csi_division: f.csi_division.value, name, cost_type: f.cost_type.value, budget_amount: n(f.budget_amount.value) || "0" };
+    if (f.code.value.trim()) body.code = f.code.value.trim();
+    try {
+      const sc = await api("/v1/jobs/" + S.jobId + "/subcodes", { method: "POST", headers: JSONH, body: JSON.stringify(body) });
+      $("#acctScDlg").close();
+      A.open.add(sc.csi_division);
+      toast("Sub-code " + sc.code + " " + sc.name + " added");
+      await loadSubcodes();
+      await afterChange();
+    } catch (err) { fail(err); }
+  }
+
+  function findEntry(id) {
+    const L = A.ledger; if (!L) return null;
+    for (const d of L.divisions) for (const i of [...d.items, ...d.budget_items]) if (i.source === "manual_entry" && i.entry_id === id) return i;
+    return null;
+  }
+
+  async function ledgerAction(b) {
+    const d = b.dataset;
+    if (d.addItem !== undefined) return openEntry({ div: d.addItem, sc: d.sc ? Number(d.sc) : null, kind: d.kind });
+    if (d.addSc !== undefined) return openSubcode(d.addSc);
+    if (d.editEntry) { const it = findEntry(Number(d.editEntry)); if (it) return openEntry({ entry: it }); return toast("Refresh the ledger and try again", true); }
+    if (d.delEntry) {
+      const it = findEntry(Number(d.delEntry));
+      if (!confirm("Delete " + (it ? "'" + it.description + "' (" + money(it.amount) + ")" : "this item") + "? This updates the budget / actuals and WIP.")) return;
+      try { await api("/v1/accounting/cost-entries/" + d.delEntry, { method: "DELETE" }); toast("Item deleted"); await afterChange(); } catch (e) { fail(e); }
+    }
+  }
+
   /* ---------------- wiring ---------------- */
   function wire() {
     $$("[data-acct-sub]").forEach(b => b.addEventListener("click", () => showSub(b.dataset.acctSub)));
@@ -216,8 +393,27 @@
     $("#acctSource").addEventListener("change", e => { A.source = e.target.value; renderLedger().catch(fail); });
     let qt;
     $("#acctSearch").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { A.q = e.target.value.trim(); renderLedger().catch(fail); }, 300); });
-    $("#acctLedgerTable").addEventListener("click", e => { const r = e.target.closest("tr.acct-div"); if (r) toggleDiv(r.dataset.div); });
-    $("#acctLedgerTable").addEventListener("keydown", e => { const r = e.target.closest("tr.acct-div"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleDiv(r.dataset.div); } });
+    $("#acctLedgerTable").addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (b) { e.stopPropagation(); ledgerAction(b).catch(fail); return; }          // buttons never toggle the division row
+      const r = e.target.closest("tr.acct-div"); if (r) toggleDiv(r.dataset.div);
+    });
+    $("#acctLedgerTable").addEventListener("keydown", e => {
+      if (e.target.closest("button")) return;
+      const r = e.target.closest("tr.acct-div"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleDiv(r.dataset.div); }
+    });
+    $("#acctAddEntry").addEventListener("click", () => openEntry({ div: [...A.open][0] }).catch(fail));
+    $$("#acctEntryDlg [data-kind]").forEach(b => b.addEventListener("click", () => setKind(b.dataset.kind)));
+    $("#acctEntryForm").addEventListener("input", updateTotal);
+    $("#acctEntryForm").addEventListener("submit", e => { e.preventDefault(); saveEntry(false); });
+    $("#aeAgain").addEventListener("click", () => saveEntry(true));
+    $("#aeCancel").addEventListener("click", () => $("#acctEntryDlg").close());
+    ef().division_code.addEventListener("change", e => fillSubs(e.target.value, ""));
+    ef().sub_code_id.addEventListener("change", e => { const nw = e.target.value === "__new"; $("#aeNewScRow").hidden = !nw; if (nw) $("#aeNewScName").focus(); });
+    $("#aeNewScBtn").addEventListener("click", () => createInlineSubcode());
+    $("#aeNewScName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); createInlineSubcode(); } });
+    $("#acctScDlgForm").addEventListener("submit", e => { e.preventDefault(); saveSubcode(); });
+    $("#aScCancel").addEventListener("click", () => $("#acctScDlg").close());
     $("#acctLedgerCsv").addEventListener("click", async () => {
       if (!S.jobId) return toast("Pick a job first", true);
       try { await download("/v1/jobs/" + S.jobId + "/accounting/ledger.csv" + ledgerQuery(), "ledger.csv"); toast("Ledger CSV downloaded"); } catch (e) { fail(e); }
@@ -321,5 +517,5 @@
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
-  window.CoAccounting = { render, showSub };
+  window.CoAccounting = { render, showSub, openEntry, openSubcode };
 })();

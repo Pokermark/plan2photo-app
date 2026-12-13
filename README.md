@@ -322,3 +322,18 @@ Owner, PM and Bookkeeper (permission accounting.manage; Superintendent, Field an
 - New tables cost_subcodes, commitments, customer_invoices are created on startup; new receipt columns are added with
   ADD COLUMN IF NOT EXISTS (PostgreSQL) / PRAGMA-checked ADD COLUMN (SQLite). Nothing is dropped or rewritten.
 
+
+
+## Phase 16 (v8.1.0): interactive cost-code entries - add your own materials under any CSI division or sub-code
+Owner, PM and Bookkeeper (accounting.manage); Superintendent, Field and Subcontractor get 403.
+- Table cost_code_entries (created on startup, SQLite + PostgreSQL): job, 2-digit CSI division, optional sub-code, entry_kind
+  (actual | budget), cost_type, description, quantity, unit, unit_cost, total_cost, vendor, invoice #, date, notes.
+- API: GET/POST /v1/accounting/jobs/{job_id}/cost-entries (filters division_code, sub_code_id, entry_kind, cost_type),
+  PATCH/DELETE /v1/accounting/cost-entries/{entry_id}. total_cost = round(quantity x unit_cost, 2) (half-up); send only
+  total_cost (no unit_cost) for a lump sum.
+- Budget / takeoff entries add to the division (and sub-code) budget on top of the JobTread / base budget lines and are listed
+  as budget_items. Actual entries roll into actual, remaining, projected, % spent, the cost-type split, job + company WIP and
+  the ledger CSV (source "manual_entry" with entry_id, quantity, unit, unit_cost, vendor_name, invoice_number, notes). Each
+  division also returns sub_codes with Budget / Actual / Variance subtotals.
+- UI (Accounting > Job Cost Ledger): + Add Material / Cost, + Add Item and + Sub-Code on every division row, sub-code cards,
+  Budget / Takeoff Items and Actual Cost Entries with Edit / Delete, live Qty x Unit Cost total, Save & Add Another.

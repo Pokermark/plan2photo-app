@@ -489,7 +489,8 @@
     <div class="acct-pane active" data-acct-pane="ledger">
       <div class="panel">
         <div class="panel-h"><h2>Job Cost Ledger <small class="acct-job" data-acct-jobname></small></h2>
-          <button type="button" class="ghost sm" id="acctLedgerCsv">&#8681; Export CSV</button></div>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="acctAddEntry">+ Add Material / Cost</button>
+          <button type="button" class="ghost sm" id="acctLedgerCsv">&#8681; Export CSV</button></span></div>
         <div class="acct-filters">
           <div class="acct-pills" id="acctTypePills" role="group" aria-label="Cost type">
             <button type="button" class="active" data-ct="">All</button><button type="button" data-ct="material">Material</button>
@@ -501,7 +502,7 @@
         </div>
         <div class="acct-kpis" id="acctKpis" role="status"></div>
         <div class="acct-ctbar" id="acctCtBar"></div>
-        <p class="fine">Tap any CSI division to see every receipt, vendor bill, sub pay app, labor entry, commitment and change order that went into it.</p>
+        <p class="fine">Tap any CSI division to see every receipt, vendor bill, sub pay app, labor entry, commitment and change order that went into it. Use <b>+ Add Item</b> on any division (or inside a sub-code) to add your own materials, quantities, unit costs, vendors and invoices; <b>Edit</b> or <b>Delete</b> them right on the row.</p>
         <div class="tablewrap"><table class="costing acct-ledger" id="acctLedgerTable"></table></div>
         <p class="fine" id="acctLedgerNotes"></p>
       </div>
@@ -610,6 +611,53 @@
 
 </main>
 
+<dialog id="acctEntryDlg" class="acct-dlg" aria-labelledby="acctEntryTitle">
+  <form id="acctEntryForm" class="form" autocomplete="off" novalidate>
+    <h2 id="acctEntryTitle">Add Material / Cost</h2>
+    <div class="acct-kind" role="group" aria-label="Entry kind">
+      <button type="button" class="active" data-kind="actual" aria-pressed="true">Actual Cost</button>
+      <button type="button" data-kind="budget" aria-pressed="false">Budget / Takeoff Item</button>
+    </div>
+    <p class="fine" id="acctEntryHint"></p>
+    <div class="grid2">
+      <label>CSI Division<select name="division_code" required></select></label>
+      <label>Sub-Code (optional)<select name="sub_code_id"></select></label>
+      <div class="span2 acct-newsc" id="aeNewScRow" hidden>
+        <input id="aeNewScName" placeholder="New sub-code name, e.g. Subfloor" maxlength="200" aria-label="New sub-code name">
+        <button type="button" class="primary sm" id="aeNewScBtn">Create Sub-Code</button>
+      </div>
+      <label>Cost Type<select name="cost_type"><option value="material">Material</option><option value="labor">Labor</option>
+        <option value="subcontract">Subcontract</option><option value="equipment">Equipment</option><option value="other">Other</option></select></label>
+      <label>Date<input name="entry_date" type="date"></label>
+      <label class="span2">Description<input name="description" required maxlength="300" placeholder="e.g. 3/4 Advantech subfloor sheets"></label>
+      <label>Quantity<input name="quantity" inputmode="decimal" value="1"></label>
+      <label>Unit<select name="unit"></select></label>
+      <label>Unit Cost ($)<input name="unit_cost" inputmode="decimal" placeholder="0.00"></label>
+      <div class="acct-total" aria-live="polite"><small>Total ($)</small><b id="aeTotal">$0.00</b></div>
+      <label>Vendor / Supplier<input name="vendor_name" maxlength="200" placeholder="e.g. Gulf Lumber"></label>
+      <label>Invoice / Receipt #<input name="invoice_number" maxlength="80"></label>
+      <label class="span2">Notes<textarea name="notes" rows="2" placeholder="Optional"></textarea></label>
+    </div>
+    <div class="btnrow"><button type="button" class="ghost" id="aeCancel">Cancel</button>
+      <button type="button" class="ghost" id="aeAgain">Save &amp; Add Another</button>
+      <button type="submit" class="primary" id="aeSave">Save</button></div>
+  </form>
+</dialog>
+<dialog id="acctScDlg" class="acct-dlg" aria-labelledby="acctScDlgTitle">
+  <form id="acctScDlgForm" class="form" autocomplete="off">
+    <h2 id="acctScDlgTitle">New Sub-Code</h2>
+    <p class="fine">A sub-code breaks a division into your own line items (e.g. 06-100 Subfloor). Costs and takeoff items can then be added to it.</p>
+    <div class="grid2">
+      <label>CSI Division<select name="csi_division" required></select></label>
+      <label>Cost Type<select name="cost_type"><option value="material">Material</option><option value="labor">Labor</option>
+        <option value="subcontract">Subcontract</option><option value="equipment">Equipment</option><option value="other">Other</option></select></label>
+      <label class="span2">Name<input name="name" required maxlength="200" placeholder="e.g. Subfloor"></label>
+      <label>Code (auto if blank)<input name="code" maxlength="20" placeholder="06-100"></label>
+      <label>Line-item budget ($)<input name="budget_amount" inputmode="decimal" placeholder="0.00"></label>
+    </div>
+    <div class="btnrow"><button type="button" class="ghost" id="aScCancel">Cancel</button><button type="submit" class="primary">Add Sub-Code</button></div>
+  </form>
+</dialog>
 <dialog id="settingsDlg">
   <form method="dialog" class="form">
     <h2>Settings</h2>

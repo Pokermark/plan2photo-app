@@ -378,3 +378,36 @@ class InvoiceUpdate(_Base):
     due_date: Optional[date] = None
     paid_date: Optional[date] = None
     notes: Optional[str] = None
+
+
+# ============================================================================= Phase 16 (v8.1.0) cost-code entries
+class CostEntryCreate(_Base):
+    division_code: Optional[str] = Field(default=None, max_length=20, description="CSI division 01-33 (optional when sub_code_id is given)")
+    sub_code_id: Optional[int] = None
+    entry_kind: Literal["actual", "budget"] = "actual"
+    cost_type: CostTypeLit = "material"
+    description: str = Field(min_length=1, max_length=300)
+    quantity: Optional[float] = Field(default=None, ge=0)
+    unit: Optional[str] = Field(default=None, max_length=12)
+    unit_cost: Optional[float] = Field(default=None, ge=0)
+    total_cost: Optional[float] = Field(default=None, ge=0, description="lump sum: used only when unit_cost is not given")
+    vendor_name: Optional[str] = Field(default=None, max_length=200)
+    invoice_number: Optional[str] = Field(default=None, max_length=80)
+    entry_date: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class CostEntryUpdate(_Base):
+    division_code: Optional[str] = Field(default=None, max_length=20)
+    sub_code_id: Optional[int] = None
+    entry_kind: Optional[Literal["actual", "budget"]] = None
+    cost_type: Optional[CostTypeLit] = None
+    description: Optional[str] = Field(default=None, max_length=300)
+    quantity: Optional[float] = Field(default=None, ge=0)
+    unit: Optional[str] = Field(default=None, max_length=12)
+    unit_cost: Optional[float] = Field(default=None, ge=0)
+    total_cost: Optional[float] = Field(default=None, ge=0)
+    vendor_name: Optional[str] = Field(default=None, max_length=200)
+    invoice_number: Optional[str] = Field(default=None, max_length=80)
+    entry_date: Optional[date] = None
+    notes: Optional[str] = None
