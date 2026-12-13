@@ -145,6 +145,32 @@ def serialize_company(c: m.Company) -> dict:
     return {"id": c.id, "name": c.name, "state": c.state, "settings": c.settings, "created_at": _iso(c.created_at)}
 
 
+def update_company(session: Session, company_id: int, name: Optional[str] = None, state: Optional[str] = None,
+                   actor: str = "system", channel: str = "api") -> m.Company:
+    c = session.get(m.Company, company_id)
+    if c is None:
+        raise NotFoundError(f"Company {company_id} not found")
+    changes = {}
+    if name is not None:
+        n = " ".join(name.split())
+        if not n:
+            raise ValidationError("Company name is required")
+        if n != c.name:
+            changes["name"] = {"from": c.name, "to": n}
+            c.name = n[:200]
+    if state is not None:
+        st = state.strip().upper()[:2]
+        if len(st) != 2 or not st.isalpha():
+            raise ValidationError("state must be a 2-letter code")
+        if st != c.state:
+            changes["state"] = {"from": c.state, "to": st}
+            c.state = st
+    session.flush()
+    if changes:
+        audit(session, c.id, "company.update", "company", c.id, actor, channel, changes)
+    return c
+
+
 def list_companies(session: Session) -> list[dict]:
     return [serialize_company(c) for c in session.scalars(select(m.Company).order_by(m.Company.id))]
 

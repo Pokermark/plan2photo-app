@@ -406,7 +406,7 @@
           <label>Name<input name="display_name" placeholder="Shown on approvals"></label>
           <label>Role<select name="role"></select></label>
           <label>Crew link<select name="employee_id"></select></label>
-          <label>Temp password<input name="password" type="text" minlength="10" required autocomplete="new-password" placeholder="min 10 characters"></label>
+          <label>Temp password<input name="password" type="text" minlength="8" required autocomplete="new-password" placeholder="min 8 characters"></label>
           <button class="ok" type="submit">+ Add Login</button>
         </form>
         <p class="fine" id="roleHelp"></p>
@@ -485,6 +485,7 @@
       <button type="button" role="tab" data-acct-sub="billing">&#128200; Progress Billing &amp; WIP</button>
       <button type="button" role="tab" data-acct-sub="subcodes">&#127991; CSI Sub-Codes</button>
       <button type="button" role="tab" data-acct-sub="estimates">&#128209; Estimates &amp; Proposals</button>
+      <button type="button" role="tab" data-acct-sub="compliance">&#128737; Compliance &amp; Waivers</button>
     </div>
 
     <div class="acct-pane active" data-acct-pane="ledger">
@@ -639,6 +640,37 @@
         </div>
       </div>
     </div>
+    <div class="acct-pane" data-acct-pane="compliance" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Compliance &amp; Waivers</h2>
+          <span class="acct-toolbar"><button type="button" class="ghost sm" id="cmpAddDocTop">+ Add Doc</button>
+          <button type="button" class="primary sm" id="cmpNewWaiver">+ New Lien Waiver</button></span></div>
+        <p class="fine">Track each sub's General Liability, Workers' Comp and Auto COIs, W-9 and Mississippi contractor license. An <b>expired</b> document always puts the sub's draws on payment hold. Turn on <b>Enforce Payment Holds</b> to also hold draws for missing required documents or a missing lien waiver. Only the Owner can override a hold, and every override is written to the audit log.</p>
+        <div class="acct-kpis cmp-kpis" id="cmpKpis" role="status"></div>
+        <form class="cmp-rules" id="cmpRules" autocomplete="off">
+          <b class="cmp-rules-t">Payment Hold Rules</b>
+          <label class="cmp-tog"><input type="checkbox" name="enforce_payment_holds"> Enforce Payment Holds</label>
+          <label class="cmp-tog"><input type="checkbox" name="require_coi_gl"> Require GL COI</label>
+          <label class="cmp-tog"><input type="checkbox" name="require_coi_wc"> Require WC COI</label>
+          <label class="cmp-tog"><input type="checkbox" name="require_w9"> Require W-9</label>
+          <label class="cmp-tog"><input type="checkbox" name="require_ms_license"> Require MS License</label>
+          <label class="cmp-tog"><input type="checkbox" name="require_lien_waiver"> Require Lien Waiver</label>
+          <label class="cmp-days">Warning Days<input name="expiring_warning_days" inputmode="numeric" maxlength="3" value="30"></label>
+          <button type="submit" class="primary sm">Save</button>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Subcontractor Compliance Matrix</h2></div>
+        <div class="tablewrap"><table class="costing cmp-matrix" id="cmpMatrix"></table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Lien Waivers</h2>
+          <span class="acct-toolbar"><select id="cmpWJob" aria-label="Filter by job"><option value="">All jobs</option></select>
+          <select id="cmpWStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="requested">Requested</option>
+            <option value="received">Received</option><option value="verified">Verified</option></select></span></div>
+        <div class="tablewrap"><table class="costing cmp-waivers" id="cmpWaivers"></table></div>
+      </div>
+    </div>
   </section>
   <section id="tab-chat" class="tab">
     <div class="chat" id="chatRoot" data-view="list">
@@ -739,6 +771,47 @@
     <div class="btnrow"><button type="button" class="ghost" id="aScCancel">Cancel</button><button type="submit" class="primary">Add Sub-Code</button></div>
   </form>
 </dialog>
+<dialog id="cmpDocDlg" class="acct-dlg" aria-labelledby="cmpDocTitle">
+  <form id="cmpDocForm" class="form" autocomplete="off" novalidate>
+    <h2 id="cmpDocTitle">Add Compliance Document</h2>
+    <div class="grid2">
+      <label class="span2">Subcontractor<input name="subcontractor_name" list="cmpSubNames" required maxlength="200" placeholder="e.g. Coastal Electric LLC"></label>
+      <label>Document<select name="doc_type"><option value="coi_gl">General Liability COI</option><option value="coi_wc">Workers' Comp COI</option>
+        <option value="coi_auto">Auto Liability COI</option><option value="w9">W-9</option><option value="ms_license">Mississippi Contractor License</option><option value="other">Other</option></select></label>
+      <label>Policy / License #<input name="policy_number" maxlength="120"></label>
+      <label>Carrier / Issuer<input name="carrier_name" maxlength="200"></label>
+      <label>Coverage ($)<input name="coverage_amount" inputmode="decimal" placeholder="e.g. 1000000"></label>
+      <label>Effective<input type="date" name="effective_date"></label>
+      <label>Expires<input type="date" name="expiration_date"></label>
+      <label class="span2 inline"><input type="checkbox" name="verified" checked> Verified (checked against the carrier / MS Board of Contractors)</label>
+      <label class="span2">File name<input name="file_name" maxlength="255" placeholder="Optional, e.g. Coastal-GL-2027.pdf"></label>
+      <label class="span2">Notes<textarea name="notes" rows="2"></textarea></label>
+    </div>
+    <datalist id="cmpSubNames"></datalist>
+    <div class="btnrow"><button type="button" class="ghost" id="cmpDocCancel">Cancel</button><button type="submit" class="primary">Save Document</button></div>
+  </form>
+</dialog>
+<dialog id="cmpWDlg" class="acct-dlg" aria-labelledby="cmpWTitle">
+  <form id="cmpWForm" class="form" autocomplete="off" novalidate>
+    <h2 id="cmpWTitle">New Lien Waiver</h2>
+    <div class="grid2">
+      <label>Job<select name="job_id" required></select></label>
+      <label>Sub Draw (optional)<select name="draw_id"><option value="">- none -</option></select></label>
+      <label class="span2">Subcontractor<input name="subcontractor_name" list="cmpSubNames" maxlength="200" placeholder="filled from the draw if blank"></label>
+      <label class="span2">Waiver Type<select name="waiver_type"><option value="conditional_progress">Conditional - Progress Payment</option>
+        <option value="unconditional_progress">Unconditional - Progress Payment</option><option value="conditional_final">Conditional - Final Payment</option>
+        <option value="unconditional_final">Unconditional - Final Payment</option></select></label>
+      <label>Through Date<input type="date" name="through_date"></label>
+      <label>Amount ($)<input name="amount" inputmode="decimal" placeholder="net payable if blank"></label>
+      <label>Status<select name="status"><option value="requested">Requested</option><option value="received">Received</option><option value="verified">Verified</option></select></label>
+      <label>Check / Ref #<input name="check_or_ref" maxlength="120"></label>
+      <label>Signed By<input name="signed_by" maxlength="200"></label>
+      <label>Signed Date<input type="date" name="signed_date"></label>
+      <label class="span2">Notes<textarea name="notes" rows="2"></textarea></label>
+    </div>
+    <div class="btnrow"><button type="button" class="ghost" id="cmpWCancel">Cancel</button><button type="submit" class="primary">Save Waiver</button></div>
+  </form>
+</dialog>
 <dialog id="settingsDlg">
   <form method="dialog" class="form">
     <h2>Settings</h2>
@@ -765,8 +838,8 @@
     <h2 id="inviteTitle">Checking your link&hellip;</h2>
     <div id="inviteWho" class="invitewho"></div>
     <form id="inviteForm" class="form" hidden autocomplete="on">
-      <label>New password <small class="fine">(at least 10 characters)</small><input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
-      <label>Confirm password<input name="confirm" type="password" minlength="10" autocomplete="new-password" required></label>
+      <label>New password <small class="fine">(at least 8 characters)</small><input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+      <label>Confirm password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required></label>
       <button class="primary big" type="submit">Set Password &amp; Sign In</button>
     </form>
     <div id="inviteMsg" class="loginmsg" role="alert"></div>
@@ -808,5 +881,6 @@
 <script src="/quickbooks.js"></script>
 <script src="/accounting.js"></script>
 <script src="/estimating.js"></script>
+<script src="/compliance.js"></script>
 </body>
 </html>

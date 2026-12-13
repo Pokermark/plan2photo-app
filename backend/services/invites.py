@@ -162,7 +162,7 @@ def invite_info(db: Session, token: str) -> dict:
 
 def accept(db: Session, token: str, password: str, user_agent: str = "") -> tuple[str, m.UserAccount]:
     inv = find_valid(db, token)
-    auth._check_password(password)                     # same policy as everywhere (min 10 chars)
+    auth._check_password(password)                     # same policy as everywhere (min 8 chars)
     now = datetime.now(timezone.utc)
     # single use, even if two phones tap the link at the same moment
     won = db.execute(update(m.UserInvite).where(m.UserInvite.id == inv.id, m.UserInvite.used_at.is_(None))

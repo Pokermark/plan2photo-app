@@ -264,7 +264,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     ap.add_argument("--if-empty", action="store_true",
                     help="Container start-up: load sample data ONLY into a brand-new empty database; never wipes anything")
     ap.add_argument("--owner-email", default=None, help="With --reset-empty: create the first owner login")
-    ap.add_argument("--owner-password", default=None, help="Min 10 chars; generated and printed if omitted")
+    ap.add_argument("--owner-password", default=None, help="Min 8 chars; generated and printed if omitted")
     a = ap.parse_args(argv)
     if a.database_url:
         init_engine(a.database_url)

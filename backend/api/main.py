@@ -33,7 +33,7 @@ from ..database import SessionLocal, get_engine, init_engine
 from ..integrations import jobtread, quickbooks, qbo_client
 from ..integrations.estimate_import import EstimateParseError, parse_csv_text, parse_json_payload, parse_json_text
 from ..schemas import (BudgetLineCreate, BudgetLineUpdate, ChangeOrderCreate, ChangeOrderStatus, ChangeOrderUpdate,
-                       CompanyCreate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
+                       CompanyCreate, CompanyUpdate, DrawCreate, DrawStatus, EmployeeCreate, EmployeeUpdate, JobCreate, JobUpdate,
                        LoginRequest, StatusUpdate, SubcontractCreate, SubcontractUpdate, TaxRequest, TimesheetCreate,
                        UserCreate, UserUpdate, AiChatRequest, AiConfirmRequest, CsiClassifyRequest, ClockInRequest,
                        ClockOutRequest, ChatDmRequest, ChatMessageCreate, ChatTranslateRequest,
@@ -426,6 +426,26 @@ def post_user_clock_pin_alias(user_id: int, body: _ClockPinBody, db: DB, cid: CI
 @v1.post("/companies", status_code=201, tags=["companies"], dependencies=[need("companies.manage")])
 def post_company(body: CompanyCreate, db: DB, actor: ACTOR):
     return ops.serialize_company(ops.create_company(db, body.name, body.state, actor=actor[0], channel=actor[1]))
+
+
+def _rename_company(company_id: int, body, db, p, actor):
+    if p.role != "owner":
+        raise HTTPException(403, f"Only the Owner can rename the company (your role: {p.role})")
+    if p.kind == "user" and company_id != p.company_id:
+        raise HTTPException(403, "Your login belongs to a different company")
+    data = body.model_dump(exclude_unset=True)
+    return ops.serialize_company(ops.update_company(db, company_id, data.get("name"), data.get("state"),
+                                                    actor=actor[0], channel=actor[1]))
+
+
+@v1.patch("/companies/{target_company_id}", tags=["companies"], summary="Owner: rename the company (name / state)")
+def patch_company(target_company_id: int, body: CompanyUpdate, db: DB, p: P, actor: ACTOR):
+    return _rename_company(target_company_id, body, db, p, actor)
+
+
+@v1.patch("/company", tags=["companies"], summary="Owner: rename your own company (name / state)")
+def patch_my_company(body: CompanyUpdate, db: DB, cid: CID, p: P, actor: ACTOR):
+    return _rename_company(cid, body, db, p, actor)
 
 
 @v1.get("/cost-codes", tags=["reference"])
@@ -900,7 +920,18 @@ def get_draws(db: DB, cid: CID, job_id: Optional[int] = None, subcontract_id: Op
           dependencies=[need("draws.approve")])
 def set_draw_status(draw_id: int, body: DrawStatus, db: DB, cid: CID, p: P, actor: ACTOR):
     who = actor[0] if p.kind == "user" else (body.reviewed_by or actor[0])
-    return contracts.serialize_draw(contracts.set_draw_status(db, cid, draw_id, body.status, who, body.note, actor[1]))
+    # Phase 18: compliance payment hold (expired docs always; missing docs / lien waiver when enforced). 409 unless an
+    # Owner passes override_hold=True (audited); non-owner override -> 403.
+    from ..services import compliance as _comp
+    try:
+        overridden = _comp.guard_draw_status(db, cid, draw_id, body.status, p.role, body.override_hold,
+                                             body.override_reason, who, actor[1])
+    except _comp.ComplianceHold as hold:
+        raise HTTPException(409, detail=hold.detail)
+    out = contracts.serialize_draw(contracts.set_draw_status(db, cid, draw_id, body.status, who, body.note, actor[1]))
+    if overridden:
+        out["compliance_override"] = {"hold_reasons": overridden["hold_reasons"], "override_reason": body.override_reason}
+    return out
 
 
 # ----------------------------------------------------------------------------- exports
@@ -1485,6 +1516,95 @@ def get_estimate_proposal_pdf(estimate_id: int, db: DB, cid: CID):
     pdf, name = est.proposal_pdf(db, cid, estimate_id)
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# Phase 18 (v8.3.0): Sub compliance holds & lien waivers (accounting.manage: owner, PM, bookkeeper)
+from ..schemas import (ComplianceDocCreate, ComplianceDocUpdate, ComplianceSettingsUpdate,  # noqa: E402
+                       LienWaiverCreate, LienWaiverUpdate)
+from ..services import compliance as comp  # noqa: E402
+
+DocTypeQ = Optional[Literal["coi_gl", "coi_wc", "coi_auto", "w9", "ms_license", "other"]]
+WaiverStatusQ = Optional[Literal["requested", "received", "verified"]]
+
+
+@v1.get("/compliance/summary", tags=["compliance"], dependencies=[ACCT],
+        summary="KPIs + subcontractor compliance matrix (subs from subcontracts, sub commitments, draws, docs, waivers)")
+def get_compliance_summary(db: DB, cid: CID):
+    out = comp.summary(db, cid)
+    db.commit()
+    return out
+
+
+@v1.get("/compliance/settings", tags=["compliance"], dependencies=[ACCT], summary="Payment hold rules")
+def get_compliance_settings(db: DB, cid: CID):
+    out = comp.settings_json(comp.get_settings(db, cid))
+    db.commit()
+    return out
+
+
+@v1.patch("/compliance/settings", tags=["compliance"], dependencies=[ACCT])
+def patch_compliance_settings(body: ComplianceSettingsUpdate, db: DB, cid: CID, actor: ACTOR):
+    return comp.settings_json(comp.update_settings(db, cid, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.get("/compliance/docs", tags=["compliance"], dependencies=[ACCT], summary="COIs, W-9s, MS licenses (with status)")
+def get_compliance_docs(db: DB, cid: CID, subcontractor_name: Optional[str] = None, doc_type: DocTypeQ = None):
+    return comp.list_docs(db, cid, subcontractor_name, doc_type)
+
+
+@v1.post("/compliance/docs", status_code=201, tags=["compliance"], dependencies=[ACCT])
+def post_compliance_doc(body: ComplianceDocCreate, db: DB, cid: CID, actor: ACTOR):
+    d = comp.create_doc(db, cid, body.model_dump(), *actor)
+    return comp.serialize_doc(d, comp.get_settings(db, cid).expiring_warning_days)
+
+
+@v1.patch("/compliance/docs/{doc_id}", tags=["compliance"], dependencies=[ACCT])
+def patch_compliance_doc(doc_id: int, body: ComplianceDocUpdate, db: DB, cid: CID, actor: ACTOR):
+    d = comp.update_doc(db, cid, doc_id, body.model_dump(exclude_unset=True), *actor)
+    return comp.serialize_doc(d, comp.get_settings(db, cid).expiring_warning_days)
+
+
+@v1.delete("/compliance/docs/{doc_id}", tags=["compliance"], dependencies=[ACCT])
+def delete_compliance_doc(doc_id: int, db: DB, cid: CID, actor: ACTOR):
+    return comp.delete_doc(db, cid, doc_id, *actor)
+
+
+@v1.get("/compliance/lien-waivers", tags=["compliance"], dependencies=[ACCT])
+def get_lien_waivers(db: DB, cid: CID, job_id: Optional[int] = None, status: WaiverStatusQ = None,
+                     subcontractor_name: Optional[str] = None, draw_id: Optional[int] = None):
+    return comp.list_waivers(db, cid, job_id, status, subcontractor_name, draw_id)
+
+
+@v1.post("/compliance/lien-waivers", status_code=201, tags=["compliance"], dependencies=[ACCT],
+         summary="Request / log a lien waiver (draw_id fills job, sub, amount and through date)")
+def post_lien_waiver(body: LienWaiverCreate, db: DB, cid: CID, actor: ACTOR):
+    return comp.serialize_waiver(comp.create_waiver(db, cid, body.model_dump(exclude_none=True), *actor))
+
+
+@v1.patch("/compliance/lien-waivers/{waiver_id}", tags=["compliance"], dependencies=[ACCT])
+def patch_lien_waiver(waiver_id: int, body: LienWaiverUpdate, db: DB, cid: CID, actor: ACTOR):
+    return comp.serialize_waiver(comp.update_waiver(db, cid, waiver_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.delete("/compliance/lien-waivers/{waiver_id}", tags=["compliance"], dependencies=[ACCT])
+def delete_lien_waiver(waiver_id: int, db: DB, cid: CID, actor: ACTOR):
+    return comp.delete_waiver(db, cid, waiver_id, *actor)
+
+
+@v1.get("/compliance/lien-waivers/{waiver_id}/pdf", tags=["compliance"], dependencies=[ACCT],
+        summary="Printable Mississippi lien waiver (Calhoun & Co letterhead, notary block)")
+def get_lien_waiver_pdf(waiver_id: int, db: DB, cid: CID):
+    pdf, name = comp.lien_waiver_pdf(db, cid, waiver_id)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@v1.get("/compliance/check-draw/{draw_id}", tags=["compliance"], dependencies=[ACCT],
+        summary="Live pre-payment check: {allowed, hold_reasons, warnings, waiver_status}")
+def get_check_draw(draw_id: int, db: DB, cid: CID):
+    out = comp.check_draw(db, cid, draw_id)
+    db.commit()
+    return out
 
 
 app.include_router(auth_router)

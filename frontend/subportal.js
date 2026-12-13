@@ -44,7 +44,7 @@ async function copyText(text, input) {
     e.preventDefault();
     const pw = form.elements.password.value, pw2 = form.elements.confirm.value, btn = $("button[type=submit]", form);
     msg.textContent = "";
-    if (pw.length < 10) return (msg.textContent = "Use at least 10 characters.");
+    if (pw.length < 8) return (msg.textContent = "Use at least 8 characters.");
     if (pw !== pw2) return (msg.textContent = "The two passwords don't match.");
     btn.disabled = true;
     try {

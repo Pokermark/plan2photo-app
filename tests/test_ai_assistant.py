@@ -464,7 +464,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.2.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.3.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "navigator.onLine"):
         assert needle in js

@@ -30,7 +30,7 @@ from . import models as m
 from .services.operations import ConflictError, NotFoundError, ValidationError, audit, get_employee
 
 SESSION_COOKIE = "co_session"
-MIN_PASSWORD_LEN = 10
+MIN_PASSWORD_LEN = 8
 
 PERMISSIONS = {
     "costing.full": "Live job costing incl. contract values, change orders and margins",
@@ -379,7 +379,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     c.add_argument("--password", default=None, help="omit to be prompted")
     a = ap.parse_args(argv)
     init_engine()
-    pw = a.password or getpass.getpass("Password (min 10 chars): ")
+    pw = a.password or getpass.getpass("Password (min 8 chars): ")
     with SessionLocal() as s:
         cid = resolve_company_id(s, a.company_id)
         u = create_user(s, cid, username=a.email, password=pw, role=a.role, display_name=a.name,

@@ -709,3 +709,71 @@ class EstimateLine(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+# ============================================================================= Phase 18 (v8.3.0: sub compliance holds & lien waivers)
+COMPLIANCE_DOC_TYPES = ("coi_gl", "coi_wc", "coi_auto", "w9", "ms_license", "other")
+WAIVER_TYPES = ("conditional_progress", "unconditional_progress", "conditional_final", "unconditional_final")
+WAIVER_STATUSES = ("requested", "received", "verified")
+
+
+class SubComplianceDoc(Base):
+    """A subcontractor's insurance certificate (GL / WC / Auto COI), W-9, Mississippi contractor license or other
+    compliance paper. Matched to subcontracts / commitments / draws by subcontractor name (case-insensitive)."""
+    __tablename__ = "sub_compliance_docs"
+    __table_args__ = (_check_in("sub_compliance_docs", "doc_type", COMPLIANCE_DOC_TYPES),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    subcontractor_name: Mapped[str] = mapped_column(String(200), index=True)
+    subcontractor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id", ondelete="SET NULL"), nullable=True)
+    doc_type: Mapped[str] = mapped_column(String(20), index=True)
+    policy_number: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    carrier_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    coverage_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    effective_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    expiration_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    file_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class LienWaiver(Base):
+    """Conditional / unconditional, progress / final lien waiver from a subcontractor for a job (optionally a draw)."""
+    __tablename__ = "lien_waivers"
+    __table_args__ = (_check_in("lien_waivers", "waiver_type", WAIVER_TYPES),
+                      _check_in("lien_waivers", "status", WAIVER_STATUSES))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    subcontract_id: Mapped[Optional[int]] = mapped_column(ForeignKey("subcontracts.id", ondelete="SET NULL"), nullable=True, index=True)
+    draw_id: Mapped[Optional[int]] = mapped_column(ForeignKey("subcontractor_draws.id", ondelete="SET NULL"), nullable=True, index=True)
+    subcontractor_name: Mapped[str] = mapped_column(String(200), index=True)
+    waiver_type: Mapped[str] = mapped_column(String(30), default="conditional_progress")
+    through_date: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(10), default="requested", index=True)
+    signed_by: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    signed_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    check_or_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class ComplianceSettings(Base):
+    """Per-company payment hold rules (one row per company, created on first read)."""
+    __tablename__ = "compliance_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), unique=True, index=True)
+    enforce_payment_holds: Mapped[bool] = mapped_column(Boolean, default=False)
+    require_coi_gl: Mapped[bool] = mapped_column(Boolean, default=True)
+    require_coi_wc: Mapped[bool] = mapped_column(Boolean, default=True)
+    require_w9: Mapped[bool] = mapped_column(Boolean, default=True)
+    require_ms_license: Mapped[bool] = mapped_column(Boolean, default=False)
+    require_lien_waiver: Mapped[bool] = mapped_column(Boolean, default=True)
+    expiring_warning_days: Mapped[int] = mapped_column(Integer, default=30)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

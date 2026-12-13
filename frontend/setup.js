@@ -189,7 +189,7 @@ document.addEventListener("click", async ev => {
     const tr = s.closest("tr"), v = rowVals(tr);
     body = { role: v.role, active: v.active, employee_id: v.employee_id ? +v.employee_id : null };
   } else {
-    const pw = prompt("New password for this login (min 10 characters). Their other sessions will be signed out.");
+    const pw = prompt("New password for this login (min 8 characters). Their other sessions will be signed out.");
     if (!pw) return; body = { password: pw };
   }
   try { await api(`/v1/auth/users/${id}`, { method: "PATCH", headers: JSONH, body: JSON.stringify(body) }); toast(s ? "Login saved" : "Password reset"); renderUsers(); }

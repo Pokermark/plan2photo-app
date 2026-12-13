@@ -23,6 +23,12 @@ class CompanyCreate(_Base):
     state: str = "MS"
 
 
+class CompanyUpdate(_Base):
+    """v8.3.0: Owner renames the company (e.g. the demo company -> "Calhoun & Co")."""
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    state: Optional[str] = Field(default=None, min_length=2, max_length=2)
+
+
 class EmployeeCreate(_Base):
     name: str = Field(min_length=1, max_length=120)
     role: Role = "field"
@@ -119,7 +125,7 @@ class LoginRequest(_Base):
 
 class UserCreate(_Base):
     username: str = Field(min_length=5, max_length=200)
-    password: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
     role: UserRole
     display_name: str = ""
     employee_id: Optional[int] = None
@@ -130,7 +136,7 @@ class UserUpdate(_Base):
     display_name: Optional[str] = None
     employee_id: Optional[int] = None
     active: Optional[bool] = None
-    password: Optional[str] = Field(default=None, min_length=10, max_length=200)
+    password: Optional[str] = Field(default=None, min_length=8, max_length=200)
 
 
 class ChangeOrderCreate(_Base):
@@ -189,6 +195,9 @@ class DrawStatus(_Base):
     status: Literal["pending", "approved", "paid", "flagged"]
     reviewed_by: Optional[str] = None
     note: Optional[str] = None
+    # Phase 18 (v8.3.0): Owner-only override of a compliance payment hold (written to the audit log)
+    override_hold: bool = False
+    override_reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class AiMessage(_Base):
@@ -493,3 +502,78 @@ class EstimateLineUpdate(_Base):
 class EstimateConvert(_Base):
     job_number: Optional[str] = Field(default=None, max_length=40)
     job_status: Literal["bidding", "active", "completed"] = "active"
+
+
+# ============================================================================= Phase 18 (v8.3.0): compliance & lien waivers
+ComplianceDocType = Literal["coi_gl", "coi_wc", "coi_auto", "w9", "ms_license", "other"]
+WaiverType = Literal["conditional_progress", "unconditional_progress", "conditional_final", "unconditional_final"]
+WaiverStatus = Literal["requested", "received", "verified"]
+_DATE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class ComplianceSettingsUpdate(_Base):
+    enforce_payment_holds: Optional[bool] = None
+    require_coi_gl: Optional[bool] = None
+    require_coi_wc: Optional[bool] = None
+    require_w9: Optional[bool] = None
+    require_ms_license: Optional[bool] = None
+    require_lien_waiver: Optional[bool] = None
+    expiring_warning_days: Optional[int] = Field(default=None, ge=0, le=365)
+
+
+class ComplianceDocCreate(_Base):
+    subcontractor_name: str = Field(min_length=1, max_length=200)
+    subcontractor_id: Optional[int] = None
+    doc_type: ComplianceDocType
+    policy_number: Optional[str] = Field(default=None, max_length=120)
+    carrier_name: Optional[str] = Field(default=None, max_length=200)
+    coverage_amount: Optional[float] = Field(default=None, ge=0)
+    effective_date: Optional[str] = Field(default=None, pattern=_DATE)
+    expiration_date: Optional[str] = Field(default=None, pattern=_DATE)
+    verified: bool = True
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    file_name: Optional[str] = Field(default=None, max_length=255)
+
+
+class ComplianceDocUpdate(_Base):
+    subcontractor_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    subcontractor_id: Optional[int] = None
+    doc_type: Optional[ComplianceDocType] = None
+    policy_number: Optional[str] = Field(default=None, max_length=120)
+    carrier_name: Optional[str] = Field(default=None, max_length=200)
+    coverage_amount: Optional[float] = Field(default=None, ge=0)
+    effective_date: Optional[str] = Field(default=None, pattern=_DATE)
+    expiration_date: Optional[str] = Field(default=None, pattern=_DATE)
+    verified: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    file_name: Optional[str] = Field(default=None, max_length=255)
+
+
+class LienWaiverCreate(_Base):
+    job_id: Optional[int] = Field(default=None, description="Required unless draw_id / subcontract_id is given")
+    subcontract_id: Optional[int] = None
+    draw_id: Optional[int] = None
+    subcontractor_name: Optional[str] = Field(default=None, max_length=200)
+    waiver_type: WaiverType = "conditional_progress"
+    through_date: Optional[str] = Field(default=None, pattern=_DATE)
+    amount: Optional[float] = Field(default=None, ge=0)
+    status: WaiverStatus = "requested"
+    signed_by: Optional[str] = Field(default=None, max_length=200)
+    signed_date: Optional[str] = Field(default=None, pattern=_DATE)
+    check_or_ref: Optional[str] = Field(default=None, max_length=120)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class LienWaiverUpdate(_Base):
+    job_id: Optional[int] = None
+    subcontract_id: Optional[int] = None
+    draw_id: Optional[int] = None
+    subcontractor_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    waiver_type: Optional[WaiverType] = None
+    through_date: Optional[str] = Field(default=None, pattern=_DATE)
+    amount: Optional[float] = Field(default=None, ge=0)
+    status: Optional[WaiverStatus] = None
+    signed_by: Optional[str] = Field(default=None, max_length=200)
+    signed_date: Optional[str] = Field(default=None, pattern=_DATE)
+    check_or_ref: Optional[str] = Field(default=None, max_length=120)
+    notes: Optional[str] = Field(default=None, max_length=4000)

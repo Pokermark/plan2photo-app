@@ -44,6 +44,8 @@ LINE_COST_TYPES = m.ESTIMATE_COST_TYPES
 CT_LABEL = {"material": "Material", "labor": "Labor", "subcontract": "Subcontract", "equipment": "Equipment",
             "allowance": "Allowance", "other": "Other"}
 NAVY, IVORY, TAUPE = "#002366", "#F6F2EA", "#A6977F"
+# Letterhead contact line on every branded Calhoun & Co PDF (proposals, lien waivers)
+LETTERHEAD_CONTACT = "Hobbs Mize  |  (601) 519-8189  |  hobbs@calhounco.net"
 
 
 def r2(v: Any) -> Decimal:
@@ -645,7 +647,9 @@ def proposal_pdf(session: Session, company_id: int, estimate_id: int) -> tuple[b
                                ParagraphStyle("t", alignment=TA_CENTER, leading=28)),],
                     [Paragraph("<font name='Helvetica' size='9' color='%s'>CONSTRUCTION PROPOSAL &nbsp;&#183;&nbsp; "
                                "MISSISSIPPI GULF COAST</font>" % IVORY, ParagraphStyle("t2", alignment=TA_CENTER,
-                                                                                         leading=12))]],
+                                                                                         leading=12))],
+                    [Paragraph("<font name='Helvetica' size='8.5' color='%s'>%s</font>" % (IVORY, _xml(LETTERHEAD_CONTACT)),
+                               ParagraphStyle("t3", alignment=TA_CENTER, leading=11))]],
                    colWidths=[W])
     plaque.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), navy), ("TOPPADDING", (0, 0), (-1, 0), 16),
                                 ("BOTTOMPADDING", (0, -1), (-1, -1), 14), ("LINEBELOW", (0, -1), (-1, -1), 3, taupe),

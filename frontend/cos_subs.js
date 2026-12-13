@@ -155,10 +155,33 @@ document.addEventListener("click", async ev => {
   if (st === "rejected" || st === "flagged") { note = prompt(st === "rejected" ? "Reason for rejecting (optional)" : "Why is this draw flagged? (e.g. missing lien waiver)"); if (note === null) return; }
   if (st === "approved" && isCo && !confirm("Approve this change order? It updates the revised contract, MS tax and budget and can't be undone.")) return;
   b.disabled = true;
+  const url = isCo ? `/v1/change-orders/${b.dataset.co}/status` : `/v1/draws/${b.dataset.draw}/status`;
+  const body = isCo ? { status: st, approved_by: S.name || "Office", note } : { status: st, reviewed_by: S.name || "Office", note };
   try {
-    const url = isCo ? `/v1/change-orders/${b.dataset.co}/status` : `/v1/draws/${b.dataset.draw}/status`;
-    const body = isCo ? { status: st, approved_by: S.name || "Office", note } : { status: st, reviewed_by: S.name || "Office", note };
     await api(url, { method: "POST", headers: JH, body: JSON.stringify(body) });
     toast(STL[st]); await Promise.all([renderCos(), renderCosting()]);
-  } catch (e) { fail(e); b.disabled = false; }
+  } catch (e) {
+    // Phase 18 (v8.3.0): compliance payment hold (409) - show the hold reasons; the Owner may override (audited)
+    let hold = null;
+    try { const j = JSON.parse(e.message); if (j && j.code === "compliance_hold") hold = j; } catch (_) {}
+    if (!isCo && hold) {
+      const list = (hold.hold_reasons || []).map(r => "\u2022 " + r).join("\n");
+      const isOwner = !!(S.me && S.me.role === "owner");
+      if (isOwner && hold.can_override !== false) {
+        if (confirm("PAYMENT HOLD - " + hold.subcontractor_name + "\n\n" + list + "\n\nAs Owner you can override this hold. The override is written to the audit log. Override and continue?")) {
+          const why = prompt("Reason for overriding the compliance hold (saved to the audit log)", "");
+          if (why !== null) {
+            try {
+              await api(url, { method: "POST", headers: JH, body: JSON.stringify({ ...body, override_hold: true, override_reason: why }) });
+              toast(STL[st] + " (compliance hold overridden)"); await Promise.all([renderCos(), renderCosting()]); return;
+            } catch (e2) { fail(e2); }
+          }
+        }
+      } else {
+        alert("PAYMENT HOLD - " + hold.subcontractor_name + "\n\n" + list + "\n\nFix it in Accounting > Compliance & Waivers, or ask the Owner to override.");
+      }
+      b.disabled = false; return;
+    }
+    fail(e); b.disabled = false;
+  }
 });

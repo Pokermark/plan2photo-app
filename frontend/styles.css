@@ -455,3 +455,23 @@ dialog.acct-dlg{width:min(640px,96vw);max-height:92vh;overflow:auto;padding:14px
 .est-lines td.acts{white-space:nowrap;text-align:right}.est-lines td.acts button.sm{min-height:30px;padding:3px 9px;font-size:12px}
 .est-lines td.div small{display:block;color:var(--muted)}
 @media (min-width:760px){.est-cards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}}
+
+/* Phase 18 (v8.3.0): Compliance & Waivers (colors from themes.css variables only) */
+.cmp-kpis .acct-kpi.warn{border-left-color:var(--warn);background:var(--warn-bg)}.cmp-kpis .acct-kpi.warn b{color:var(--warn-fg)}
+.cmp-kpis .acct-kpi.bad{border-left-color:var(--bad);background:var(--bad-bg)}.cmp-kpis .acct-kpi.bad b{color:var(--bad-fg)}
+.cmp-kpis .acct-kpi.ok b{color:var(--ok-fg)}
+.cmp-rules{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px}
+.cmp-rules-t{color:var(--accent);margin-right:4px}
+.cmp-tog{display:inline-flex;gap:6px;align-items:center;font-weight:600;color:var(--text);min-height:36px}
+.cmp-tog input{width:18px;height:18px;accent-color:var(--accent)}
+.cmp-days{display:inline-flex;gap:6px;align-items:center;font-weight:600;color:var(--text)}
+.cmp-days input{width:64px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+.cmp-rules button.sm{margin-left:auto}
+.cmp-matrix td.cmp-cell small,.cmp-waivers td small,.cmp-matrix td.div small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.cmp-matrix small.cmp-why{color:var(--bad-fg)}
+.cmp-matrix tr.cmp-doc td{background:var(--sunk);font-size:13px}
+.cmp-matrix .linkish{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--text);cursor:pointer;text-align:left}
+.cmp-matrix .linkish:hover{color:var(--accent)}
+.cmp-matrix td.acts,.cmp-waivers td.acts{white-space:nowrap;text-align:right}
+.cmp-matrix td.acts button.sm,.cmp-waivers td.acts button.sm{min-height:30px;padding:3px 9px;font-size:12px;margin:2px}
+.cmp-pill{white-space:nowrap}
