@@ -78,7 +78,7 @@
   function showList() {
     X.cur = null;
     $("#estWork").hidden = true; $("#estListPanel").hidden = false;
-    renderList().catch(fail);
+    renderList().then(impTargets).catch(fail);
   }
 
   /* ---------------- workspace ---------------- */
@@ -151,7 +151,7 @@
   async function openEstimate(id) {
     X.cur = id ? await api("/v1/estimates/" + id) : null;
     $("#estListPanel").hidden = true; $("#estWork").hidden = false;
-    fillForm(X.cur); renderHead(); renderLines(); renderKpis();
+    fillForm(X.cur); renderHead(); renderLines(); renderKpis(); impTargets();
     window.scrollTo(0, 0);
   }
 
@@ -288,10 +288,67 @@
     } catch (e) { fail(e); } finally { X.saving = false; }
   }
 
+
+  /* ---------------- Phase 22 (v8.7.0): Import Estimate (Claude JSON / CSV, PlanSwift CSV, DXF CAD takeoff) ---------------- */
+  function impAllowed() { return S.me && can("estimates.import"); }
+  function impTargets() {
+    var sel = $("#estImpTarget"); if (!sel) return;
+    var keep = sel.value || (X.cur ? String(X.cur.id) : "");
+    var rows = (X.list || []).filter(function (e) { return e.status !== "converted"; });
+    if (X.cur && X.cur.status !== "converted" && !rows.some(function (e) { return e.id === X.cur.id; })) rows.unshift(X.cur);
+    sel.innerHTML = rows.length ? rows.map(function (e) { return "<option value='" + e.id + "'>" + esc(e.estimate_number + " - " + e.title) + "</option>"; }).join("")
+      : "<option value=''>No open estimates yet</option>";
+    if (X.cur && X.cur.status !== "converted") sel.value = String(X.cur.id); else if (keep) sel.value = keep;
+    impMode();
+  }
+  function impMode() {
+    var m = $("#estImpMode").value, appending = m !== "create";
+    $("#estImpTarget").disabled = !appending;
+    $("#estImpName").disabled = appending; $("#estImpType").disabled = appending;
+  }
+  async function runImport(ev) {
+    ev.preventDefault();
+    var f = ev.target, file = f.file.files[0];
+    if (!file) return toast("Choose a CSV, JSON or DXF file", true);
+    var mode = f.mode.value, fd = new FormData();
+    fd.append("file", file);
+    if (mode !== "create") {
+      if (!f.estimate_id.value) return toast("Pick the estimate to " + (mode === "replace" ? "replace" : "append to"), true);
+      if (mode === "replace" && !confirm("Replace every line on the selected estimate with this file?")) return;
+      fd.append("estimate_id", f.estimate_id.value); fd.append("mode", mode);
+    } else {
+      if (f.name.value.trim()) fd.append("name", f.name.value.trim());
+      if (f.job_type.value) fd.append("job_type", f.job_type.value);
+    }
+    $("#estImpGo").disabled = true;
+    try {
+      var r = await api("/v1/accounting/estimates/import", { method: "POST", body: fd });
+      var box = $("#estImpResult");
+      box.hidden = false;
+      box.innerHTML = "<p><b>" + esc(r.format_detected.toUpperCase()) + "</b> import: <b>" + r.imported_count + "</b> line" + (r.imported_count === 1 ? "" : "s") +
+        " imported" + (r.skipped_count ? ", " + r.skipped_count + " skipped" : "") + " into <b>" + esc(r.estimate.estimate_number + " - " + r.estimate.title) + "</b>.</p>" +
+        (r.warnings.length ? "<ul>" + r.warnings.slice(0, 40).map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul>" : "");
+      toast(r.imported_count + " lines imported into " + r.estimate.estimate_number);
+      f.reset(); impMode();
+      await openEstimate(r.estimate.id);
+      impTargets();
+    } finally { $("#estImpGo").disabled = false; }
+  }
+  function wireImport() {
+    if (!$("#estImpForm")) return;
+    $("#estImpForm").addEventListener("submit", function (ev) { runImport(ev).catch(fail); });
+    $("#estImpMode").addEventListener("change", impMode);
+    $("#estImpTplCsv").addEventListener("click", function () { download("/v1/accounting/estimates/import-template?fmt=csv", "calhoun-co-estimate-import-template.csv").catch(fail); });
+    $("#estImpTplJson").addEventListener("click", function () { download("/v1/accounting/estimates/import-template?fmt=json", "calhoun-co-estimate-import-template.json").catch(fail); });
+    window.addEventListener("co:signed-in", function () { $("#estImpPanel").hidden = !impAllowed(); });
+    impMode();
+  }
+
   /* ---------------- wiring ---------------- */
   function render() {
     if (!allowed() || !paneOn()) return;
-    if (X.cur) reload().catch(fail); else { $("#estWork").hidden = true; $("#estListPanel").hidden = false; renderList().catch(fail); }
+    $("#estImpPanel").hidden = !impAllowed();
+    if (X.cur) reload().then(impTargets).catch(fail); else { $("#estWork").hidden = true; $("#estListPanel").hidden = false; renderList().then(impTargets).catch(fail); }
   }
 
   function wire() {
@@ -336,6 +393,6 @@
     $("#elCancel").addEventListener("click", closeLine);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { wire(); wireImport(); }); else { wire(); wireImport(); }
   window.CoEstimating = { render: render, open: openEstimate, pricing: pricing };
 })();

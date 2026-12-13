@@ -1899,6 +1899,141 @@ def patch_subportal_punch(item_id: int, body: SubPunchUpdate, db: DB, p: P):
                                      body.status, actor=(p.display_name or "Subcontractor")[:120])
 
 
+# ----------------------------------------------------------------------------- Phase 22 (v8.7.0): Plan Room & estimate import
+from ..schemas import PlanSheetUpdate  # noqa: E402
+from ..services import plans as plan_svc  # noqa: E402
+from ..services import takeoff_import  # noqa: E402
+
+PlanDisciplineQ = Optional[Literal["architectural", "structural", "mechanical", "electrical", "plumbing", "fire_life_safety",
+                                   "civil", "interior", "other"]]
+PlanStampQ = Optional[Literal["draft", "out_for_pe_stamp", "stamped_ifc", "as_built", "superseded"]]
+
+
+def _plan_file(db: Session, s: m.PlanSheet, download: bool) -> Response:
+    return Response(content=plan_svc.file_bytes(db, s), media_type=s.mime_type or "application/octet-stream",
+                    headers={"Content-Disposition": plan_svc.content_disposition(s, download),
+                             "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=0, no-store"})
+
+
+@v1.get("/jobs/{job_id}/plans", tags=["plans"], dependencies=[need("plans.view")],
+        summary="Plan Room: current sheets (or include_history=true for every revision) + KPIs. Filter by discipline / stamp_status")
+def get_job_plans(job_id: int, db: DB, cid: CID, include_history: bool = False, discipline: PlanDisciplineQ = None,
+                  stamp_status: PlanStampQ = None):
+    return plan_svc.list_plans(db, cid, job_id, include_history, discipline, stamp_status)
+
+
+@v1.post("/jobs/{job_id}/plans", status_code=201, tags=["plans"], dependencies=[need("plans.manage")],
+         summary="Upload a sheet (PDF / DXF / DWG / PNG / JPG / WebP). Same sheet number again = next revision (older ones superseded)")
+def post_job_plan(job_id: int, db: DB, cid: CID, actor: ACTOR, file: UploadFile = File(...), sheet_number: str = Form(...),
+                  title: Optional[str] = Form(None), discipline: Optional[str] = Form(None),
+                  stamp_status: Optional[str] = Form(None), engineer_name: Optional[str] = Form(None),
+                  stamped_date: Optional[str] = Form(None), revision_label: Optional[str] = Form(None),
+                  notes: Optional[str] = Form(None)):
+    content = file.file.read(plan_svc.MAX_PLAN_BYTES + 1)
+    data = {"sheet_number": sheet_number, "title": title, "discipline": discipline, "stamp_status": stamp_status,
+            "engineer_name": engineer_name, "stamped_date": stamped_date, "revision_label": revision_label, "notes": notes}
+    s = plan_svc.upload_sheet(db, cid, job_id, data, file.filename or "sheet", content, *actor)
+    return plan_svc.sheet_json(db, s)
+
+
+@v1.get("/plans/{sheet_id}", tags=["plans"], dependencies=[need("plans.view")])
+def get_plan(sheet_id: int, db: DB, cid: CID):
+    return plan_svc.sheet_json(db, plan_svc.get_sheet(db, cid, sheet_id))
+
+
+@v1.patch("/plans/{sheet_id}", tags=["plans"], dependencies=[need("plans.manage")],
+          summary="Edit a sheet / update its PE-stamp status (moving to stamped_ifc fills stamped_date with today if blank)")
+def patch_plan(sheet_id: int, body: PlanSheetUpdate, db: DB, cid: CID, actor: ACTOR):
+    return plan_svc.sheet_json(db, plan_svc.update_sheet(db, cid, sheet_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.delete("/plans/{sheet_id}", tags=["plans"], dependencies=[need("plans.manage")],
+           summary="Delete a sheet revision (deleting the current one promotes the latest remaining revision back to current)")
+def delete_plan(sheet_id: int, db: DB, cid: CID, actor: ACTOR):
+    return plan_svc.delete_sheet(db, cid, sheet_id, *actor)
+
+
+@v1.get("/plans/{sheet_id}/file", tags=["plans"], dependencies=[need("plans.view")],
+        summary="Open (inline) or download (?download=true) the sheet file")
+def get_plan_file(sheet_id: int, db: DB, cid: CID, download: bool = False):
+    return _plan_file(db, plan_svc.get_sheet(db, cid, sheet_id), download)
+
+
+@v1.get("/subportal/plans", tags=["subportal"], dependencies=[need("subportal.use")],
+        summary="Stamped plans (IFC / as-built, current revision only) on my assigned jobs - internal notes hidden")
+def get_subportal_plans(db: DB, p: P, job_id: Optional[int] = None):
+    uid = subportal.require_sub(p)
+    return plan_svc.sub_plans(db, int(p.company_id), subportal.assigned_job_ids(db, uid, int(p.company_id)), job_id)
+
+
+@v1.get("/subportal/plans/{sheet_id}/file", tags=["subportal"], dependencies=[need("subportal.use")])
+def get_subportal_plan_file(sheet_id: int, db: DB, p: P, download: bool = False):
+    uid = subportal.require_sub(p)
+    s = plan_svc.sub_get_sheet(db, int(p.company_id), subportal.assigned_job_ids(db, uid, int(p.company_id)), sheet_id)
+    return _plan_file(db, s, download)
+
+
+_IMPORT_OVERRIDES = ("name", "title", "job_type", "contract_type", "client_name", "project_address", "job_id",
+                     "overhead_pct", "profit_pct", "contingency_pct", "notes")
+
+
+@v1.get("/accounting/estimates/import-template", tags=["estimating"], dependencies=[need("estimates.import")],
+        summary="Download the Calhoun & Co estimate import template (CSV or JSON) - the format Claude should output")
+def get_estimate_import_template(fmt: Literal["csv", "json"] = "csv"):
+    content, name, media = takeoff_import.template(fmt)
+    return Response(content=content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@v1.post("/accounting/estimates/import", status_code=201, tags=["estimating"], dependencies=[need("estimates.import")],
+         summary="Import Claude JSON / CSV, PlanSwift CSV or a DXF CAD takeoff: new estimate, or append / replace lines on estimate_id")
+async def post_estimate_import(request: Request, db: DB, cid: CID, actor: ACTOR, estimate_id: Optional[int] = None,
+                               mode: Optional[Literal["append", "replace"]] = None,
+                               fmt: Optional[Literal["json", "csv", "dxf"]] = None):
+    ctype = (request.headers.get("content-type") or "").lower()
+    kw: dict = {"estimate_id": estimate_id, "mode": mode or "append", "fmt": fmt, "overrides": {}}
+    if ctype.startswith("multipart/form-data"):
+        form = await request.form()
+        up = form.get("file")
+        if up is None or isinstance(up, str):
+            raise HTTPException(422, "Attach the estimate file as 'file' (CSV, JSON or DXF)")
+        content = await up.read(takeoff_import.MAX_IMPORT_BYTES + 1)
+        kw.update(content=content, filename=up.filename or "")
+        for k in ("estimate_id", "mode", "format", "fmt"):
+            v = form.get(k)
+            if isinstance(v, str) and v.strip():
+                kw["fmt" if k in ("format", "fmt") else k] = v.strip().lower() if k != "estimate_id" else v.strip()
+        kw["overrides"] = {k: form.get(k) for k in _IMPORT_OVERRIDES if isinstance(form.get(k), str) and form.get(k).strip()}
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(422, "Send multipart/form-data with a file, or a JSON body (the estimate JSON)")
+        if isinstance(body, dict):
+            body = dict(body)
+            for k in ("estimate_id", "mode"):
+                if body.get(k) not in (None, ""):
+                    kw[k] = body.pop(k)
+                else:
+                    body.pop(k, None)
+            f = body.pop("format", None)
+            if f:
+                kw["fmt"] = str(f).lower()
+            if isinstance(body.get("content"), str):            # {"format": "csv"|"dxf"|"json", "content": "..."}
+                kw.update(content=body["content"].encode("utf-8"), filename=str(body.get("file_name") or ""))
+            else:
+                kw["payload"] = body
+        else:
+            kw["payload"] = body
+    if kw.get("estimate_id") not in (None, ""):
+        try:
+            kw["estimate_id"] = int(kw["estimate_id"])
+        except (TypeError, ValueError):
+            raise HTTPException(422, "estimate_id must be a number")
+    else:
+        kw["estimate_id"] = None
+    return takeoff_import.run_import(db, cid, actor=actor[0], channel=actor[1], **kw)
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

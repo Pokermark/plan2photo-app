@@ -831,3 +831,19 @@ class PunchSignOff(_Base):
 
 class SubPunchUpdate(_Base):
     status: Literal["in_progress", "ready_for_review"] = Field(description="Subs can start an item or mark it ready for review - never sign off")
+
+
+# ----------------------------------------------------------------------------- Phase 22 (v8.7.0): Plan Room
+PlanDiscipline = Literal["architectural", "structural", "mechanical", "electrical", "plumbing", "fire_life_safety", "civil",
+                         "interior", "other"]
+PlanStampStatus = Literal["draft", "out_for_pe_stamp", "stamped_ifc", "as_built", "superseded"]
+
+
+class PlanSheetUpdate(_Base):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    discipline: Optional[PlanDiscipline] = None
+    stamp_status: Optional[PlanStampStatus] = None
+    engineer_name: Optional[str] = Field(default=None, max_length=200)
+    stamped_date: Optional[str] = Field(default=None, pattern=_DATE)
+    revision_label: Optional[str] = Field(default=None, max_length=120)
+    notes: Optional[str] = Field(default=None, max_length=4000)

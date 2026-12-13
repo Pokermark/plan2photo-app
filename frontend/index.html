@@ -43,6 +43,7 @@
   <button data-tab="photos" data-perm="photos.upload|photos.view"><span>&#128247;</span>Job Photos</button>
   <button data-tab="fieldops" data-perm="dailylogs.view|schedule.view"><span>&#128197;</span>Schedule &amp; Logs</button>
   <button data-tab="closeout" data-perm="rfis.view|submittals.view|punch.view"><span>&#128203;</span>RFIs &amp; Punch</button>
+  <button data-tab="plans" data-perm="plans.view"><span>&#128208;</span>Plan Room</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage"><span>&#128202;</span>Accounting</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
@@ -83,6 +84,11 @@
       <h2>My Punch List</h2>
       <p class="fine">Punch items assigned to you. Fix the item, then tap <b>Ready for Review</b> &mdash; Calhoun &amp; Co signs it off after inspection.</p>
       <div id="subPunchList" class="cl-list"></div>
+    </div>
+    <div class="panel" id="subPlansPanel">
+      <h2>Stamped Plans (IFC)</h2>
+      <p class="fine">The current stamped, issued-for-construction (and as-built) drawings for your jobs. Always build from these &mdash; older revisions and unstamped drafts are never shown here.</p>
+      <div id="subPlansList" class="pl-list"></div>
     </div>
   </section>
 
@@ -430,6 +436,59 @@
       </div>
       <div class="cl-list" id="clPunchList"></div>
     </div>
+  </section>
+
+  <section id="tab-plans" class="tab">
+    <div class="panel">
+      <div class="panel-h pl-head"><h2>Plan Room <small class="pl-jobname" id="plJobName"></small></h2>
+        <span class="acct-toolbar"><button type="button" class="primary sm" id="plNewSheet">+ Upload Sheet</button></span></div>
+      <p class="fine">Drawing sets for the job picked in the job bar &mdash; architectural, MEP, life safety and more. Upload the same sheet number again to add the next revision; older revisions are kept as history and marked superseded. Only <b>Stamped &mdash; IFC</b> and <b>As-Built</b> sheets are for construction, and only those are shown to subcontractors.</p>
+      <div class="acct-kpis pl-kpis" id="plKpis" role="status"></div>
+      <div class="pl-filters">
+        <label>Discipline<select id="plDiscipline"><option value="">All disciplines</option>
+            <option value="architectural">Architectural</option><option value="structural">Structural</option><option value="mechanical">Mechanical</option>
+            <option value="electrical">Electrical</option><option value="plumbing">Plumbing</option><option value="fire_life_safety">Fire / Life Safety</option>
+            <option value="civil">Civil</option><option value="interior">Interior</option><option value="other">Other</option></select></label>
+        <label>Stamp Status<select id="plStamp"><option value="">All statuses</option><option value="draft">Draft</option><option value="out_for_pe_stamp">Out for PE Stamp</option><option value="stamped_ifc">Stamped - IFC</option><option value="as_built">As-Built</option><option value="superseded">Superseded</option></select></label>
+        <label class="pl-check"><input type="checkbox" id="plHistory"> Show Revision History</label>
+      </div>
+    </div>
+    <div class="panel pl-formcard" id="plUploadWrap" hidden>
+      <h2 id="plUploadTitle">Upload Sheet</h2>
+      <form id="plUploadForm" class="pl-form" autocomplete="off">
+        <label>Sheet #<input name="sheet_number" maxlength="40" required placeholder="e.g. A-101, E-202, LS-100"></label>
+        <label class="span2">Title<input name="title" maxlength="200" placeholder="e.g. First Floor Plan"></label>
+        <label>Discipline<select name="discipline"><option value="">Auto from sheet #</option>
+            <option value="architectural">Architectural</option><option value="structural">Structural</option><option value="mechanical">Mechanical</option>
+            <option value="electrical">Electrical</option><option value="plumbing">Plumbing</option><option value="fire_life_safety">Fire / Life Safety</option>
+            <option value="civil">Civil</option><option value="interior">Interior</option><option value="other">Other</option></select></label>
+        <label>Stamp Status<select name="stamp_status"><option value="draft">Draft</option><option value="out_for_pe_stamp">Out for PE Stamp</option><option value="stamped_ifc">Stamped - IFC</option><option value="as_built">As-Built</option></select></label>
+        <label>Engineer Name<input name="engineer_name" maxlength="200" placeholder="e.g. Gulf Coast MEP, PE"></label>
+        <label>Stamped Date<input name="stamped_date" type="date"></label>
+        <label>Revision Label<input name="revision_label" maxlength="120" placeholder="e.g. Rev 1 - PE Redlines"></label>
+        <label class="span4">Notes (internal &mdash; never shown to subs)<textarea name="notes" rows="2" maxlength="4000"></textarea></label>
+        <label class="span4 pl-file">Drawing File (PDF, DXF, DWG, PNG, JPG or WebP &mdash; max 40 MB)<input type="file" name="file" accept=".pdf,.dxf,.dwg,.png,.jpg,.jpeg,.webp" required></label>
+        <div class="btnrow span4"><button type="submit" class="primary" id="plUploadSave">Upload Sheet</button>
+          <button type="button" class="ghost" id="plUploadCancel">Cancel</button></div>
+      </form>
+    </div>
+    <div class="panel pl-formcard" id="plEditWrap" hidden>
+      <h2 id="plEditTitle">Update Stamp Status</h2>
+      <form id="plEditForm" class="pl-form" autocomplete="off">
+        <label class="span2">Title<input name="title" maxlength="200" required></label>
+        <label>Discipline<select name="discipline"><option value="architectural">Architectural</option><option value="structural">Structural</option><option value="mechanical">Mechanical</option>
+            <option value="electrical">Electrical</option><option value="plumbing">Plumbing</option><option value="fire_life_safety">Fire / Life Safety</option>
+            <option value="civil">Civil</option><option value="interior">Interior</option><option value="other">Other</option></select></label>
+        <label>Stamp Status<select name="stamp_status"><option value="draft">Draft</option><option value="out_for_pe_stamp">Out for PE Stamp</option><option value="stamped_ifc">Stamped - IFC</option><option value="as_built">As-Built</option></select></label>
+        <label>Engineer Name<input name="engineer_name" maxlength="200"></label>
+        <label>Stamped Date<input name="stamped_date" type="date"></label>
+        <label class="span2">Revision Label<input name="revision_label" maxlength="120"></label>
+        <label class="span4">Notes (internal)<textarea name="notes" rows="2" maxlength="4000"></textarea></label>
+        <div class="btnrow span4"><button type="submit" class="primary">Save Changes</button>
+          <button type="button" class="ghost" id="plEditCancel">Cancel</button></div>
+      </form>
+    </div>
+    <div class="pl-list" id="plList" aria-live="polite"></div>
   </section>
 
   <section id="tab-cos" class="tab">
@@ -842,6 +901,22 @@
           <div class="tablewrap"><table class="costing list acct-items est-lines" id="estLines"></table></div>
         </div>
       </div>
+      <div class="panel est-imp" id="estImpPanel">
+        <div class="panel-h"><h2>Import Estimate (CSV / JSON / DXF)</h2>
+          <span class="acct-toolbar"><button type="button" class="ghost sm" id="estImpTplCsv">&#8681; CSV Template</button>
+          <button type="button" class="ghost sm" id="estImpTplJson">&#8681; JSON Template</button></span></div>
+        <p class="fine">Drop in an estimate from Claude (JSON or CSV), a PlanSwift CSV export, or a DXF CAD file. Divisions are matched to Calhoun &amp; Co's CSI cost codes (rows without one are auto-classified). DXF takeoffs come in at $0 per unit, ready to price.</p>
+        <form id="estImpForm" class="form acct-form est-imp-form" autocomplete="off">
+          <label class="span2 est-imp-file">File<input type="file" name="file" id="estImpFile" accept=".csv,.json,.dxf,.tsv,.txt" required></label>
+          <label>Import Into<select name="mode" id="estImpMode"><option value="create">Create New Estimate</option>
+            <option value="append">Append to Selected Estimate</option><option value="replace">Replace Lines on Selected Estimate</option></select></label>
+          <label>Selected Estimate<select name="estimate_id" id="estImpTarget" disabled></select></label>
+          <label class="span2">New Estimate Name (optional)<input name="name" id="estImpName" maxlength="200" placeholder="Uses the name in the file, or the file name"></label>
+          <label>Job Type<select name="job_type" id="estImpType"><option value="">From file (default commercial)</option><option value="commercial">Commercial</option><option value="residential">Residential</option></select></label>
+          <div class="btnrow"><button type="submit" class="primary" id="estImpGo">Import Estimate</button></div>
+        </form>
+        <div class="est-imp-result" id="estImpResult" aria-live="polite" hidden></div>
+      </div>
     </div>
     <div class="acct-pane" data-acct-pane="compliance" hidden>
       <div class="panel">
@@ -1150,5 +1225,6 @@
 <script src="/aging_aia.js"></script>
 <script src="/field_ops.js"></script>
 <script src="/closeout.js"></script>
+<script src="/plans.js"></script>
 </body>
 </html>

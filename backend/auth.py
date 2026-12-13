@@ -70,6 +70,9 @@ PERMISSIONS = {
     "punch.view": "Punch Lists: see punch items, retainage release readiness and the Punch List PDF",
     "punch.write": "Punch Lists: add / edit punch items and move them up to Ready for Review (owner, PM, superintendent, field)",
     "punch.manage": "Punch Lists: final sign-off, reopen and delete punch items (owner, PM, superintendent)",
+    "plans.view": "Plan Room: see drawing sheets, revision history and stamp status; open / download sheets",
+    "plans.manage": "Plan Room: upload sheets / new revisions, update PE-stamp status, delete sheets (owner, PM, superintendent)",
+    "estimates.import": "Estimate Import: import Claude JSON / CSV, PlanSwift CSV and DXF CAD takeoffs into estimates (owner, PM, superintendent, bookkeeper)",
 }
 _ALL = set(PERMISSIONS)
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -79,15 +82,17 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
                    "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage", "accounting.manage",
-                   "dailylogs.view", "schedule.view", "rfis.view", "submittals.view", "punch.view"},
+                   "dailylogs.view", "schedule.view", "rfis.view", "submittals.view", "punch.view",
+                   "plans.view", "estimates.import"},
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
                        "photos.upload", "photos.view", "photos.view_all",
                        "dailylogs.view", "dailylogs.write", "dailylogs.delete", "schedule.view", "schedule.manage",
-                       "rfis.view", "rfis.manage", "submittals.view", "submittals.manage", "punch.view", "punch.write", "punch.manage"},
+                       "rfis.view", "rfis.manage", "submittals.view", "submittals.manage", "punch.view", "punch.write", "punch.manage",
+                       "plans.view", "plans.manage", "estimates.import"},
     "field": {"jobs.view", "receipts.submit", "timesheets.submit", "timeclock.use", "chat.use",
               "photos.upload", "photos.view", "dailylogs.view", "dailylogs.write", "schedule.view",
-              "rfis.view", "submittals.view", "punch.view", "punch.write"},
+              "rfis.view", "submittals.view", "punch.view", "punch.write", "plans.view"},
     # Outside subcontractor: NOTHING internal (no jobs list, costing, pay, timesheets, time clock, Ask AI, All-Hands chat).
     # Every /v1 route outside /v1/subportal, /v1/chat and /v1/sub-docs is refused for this role (see api/main.py).
     "subcontractor": {"subportal.use", "chat.use"},

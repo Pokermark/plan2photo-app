@@ -75,6 +75,7 @@ async function renderSubPortal() {
   $("#subDocForm").hidden = !SP.jobs.length;
   await renderSubDocs();
   if (typeof window.renderSubPunch === "function") await window.renderSubPunch();
+  if (typeof window.renderSubPlans === "function") await window.renderSubPlans();
 }
 async function renderSubDocs() {
   const jid = $("#subDocForm").elements.job_id.value;
@@ -224,5 +225,36 @@ document.addEventListener("change", async e => {
     api("/v1/subportal/punch-items/" + b.dataset.subpunch, { method: "PATCH", headers: SP_JH, body: JSON.stringify({ status: st }) })
       .then(function () { toast(st === "ready_for_review" ? "Marked ready for review - Calhoun & Co will inspect and sign off" : "Marked in progress"); return renderSubPunch(); })
       .catch(fail);
+  });
+})();
+
+
+/* ---------- 6. Phase 22 (v8.7.0): Stamped Plans (IFC) - current stamped / as-built sheets on my assigned jobs ----------
+   The server only ever returns current sheets that are stamped IFC or as-built (never drafts, sheets out for PE stamp or
+   superseded revisions) and strips internal notes. One-tap View (opens inline) or Download. */
+(function () {
+  var DISC = { architectural: "Architectural", structural: "Structural", mechanical: "Mechanical", electrical: "Electrical",
+    plumbing: "Plumbing", fire_life_safety: "Fire / Life Safety", civil: "Civil", interior: "Interior", other: "Other" };
+  function card(s) {
+    var b = s.stamp_status === "as_built" ? "<span class='pl-badge pl-asbuilt'>AS-BUILT</span>" : "<span class='pl-badge pl-ifc'>&#10004; STAMPED &mdash; IFC</span>";
+    return "<article class='pl-card " + (s.stamp_status === "as_built" ? "built" : "ok") + "'><header class='pl-card-h'><div><h3>" + esc(s.sheet_number) +
+      " <span class='pl-rev'>" + esc(s.revision_display) + (s.revision_label ? " &middot; " + esc(s.revision_label) : "") + "</span></h3>" +
+      "<p class='pl-title'>" + esc(s.title || "") + "</p></div>" + b + "</header>" +
+      "<div class='pl-meta'><span>" + esc(s.job_number + " - " + s.job_name) + "</span><span>" + esc(DISC[s.discipline] || s.discipline) + "</span>" +
+      (s.engineer_name ? "<span>Engineer <b>" + esc(s.engineer_name) + "</b></span>" : "") +
+      (s.stamped_date ? "<span>Stamped <b>" + esc(s.stamped_date) + "</b></span>" : "") + "</div>" +
+      "<div class='pl-acts'><a class='btnlink pl-open' href='" + esc(s.file_url) + "' target='_blank' rel='noopener'>View</a>" +
+      "<button type='button' class='ghost sm' data-subplan-dl='" + s.id + "' data-subplan-name='" + esc(s.file_name) + "'>&#8681; Download</button></div></article>";
+  }
+  async function renderSubPlans() {
+    var box = $("#subPlansList");
+    if (!box || !S.me || S.me.role !== "subcontractor") return;
+    var d = await api("/v1/subportal/plans");
+    box.innerHTML = d.sheets.length ? d.sheets.map(card).join("") : "<div class='empty'>No stamped drawings have been issued for your jobs yet.</div>";
+  }
+  window.renderSubPlans = renderSubPlans;
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-subplan-dl]"); if (!b) return;
+    download("/v1/subportal/plans/" + b.dataset.subplanDl + "/file?download=true", b.dataset.subplanName || "plan-sheet").catch(fail);
   });
 })();

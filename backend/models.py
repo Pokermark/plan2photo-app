@@ -993,3 +993,40 @@ class PunchItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     job: Mapped[Job] = relationship()
+
+# ============================================================================= Phase 22 (v8.7.0: Plan Room & estimate import)
+PLAN_DISCIPLINES = ("architectural", "structural", "mechanical", "electrical", "plumbing", "fire_life_safety", "civil",
+                    "interior", "other")
+PLAN_STAMP_STATUSES = ("draft", "out_for_pe_stamp", "stamped_ifc", "as_built", "superseded")
+
+
+class PlanSheet(Base):
+    """One revision of one drawing sheet (A-101, E-202, LS-100 ...) on a job. Uploading the same sheet number again
+    adds Rev N+1, flips older revisions to is_current=False / superseded and keeps the full history."""
+    __tablename__ = "plan_sheets"
+    __table_args__ = (_check_in("plan_sheets", "discipline", PLAN_DISCIPLINES),
+                      _check_in("plan_sheets", "stamp_status", PLAN_STAMP_STATUSES),
+                      Index("ix_plan_sheets_job_sheet", "job_id", "sheet_number"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    sheet_number: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200), default="")
+    discipline: Mapped[str] = mapped_column(String(20), default="other")
+    revision_number: Mapped[int] = mapped_column(Integer, default=0)
+    revision_label: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    stamp_status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    prior_stamp_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)   # restored if re-promoted
+    engineer_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    stamped_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    file_name: Mapped[str] = mapped_column(String(255), default="")
+    file_path: Mapped[str] = mapped_column(String(400), default="")
+    mime_type: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    file_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)  # survives redeploys
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    uploaded_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
