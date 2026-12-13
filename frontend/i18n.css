@@ -1,0 +1,9 @@
+/* v8.9.0 - EN | ES language toggle (top bar on every page, sign-in and invite screens, mobile). */
+.langtog{display:inline-flex;border:2px solid var(--accent,#2f6fde);border-radius:999px;overflow:hidden;flex:none;background:rgba(255,255,255,.12)}
+.langtog button,.topbar .langtog button:not(.primary):not(.askai){margin:0;border:0;border-radius:0;background:transparent;color:inherit;font-weight:800;font-size:13px;letter-spacing:.04em;padding:6px 11px;min-height:34px;min-width:40px;cursor:pointer;line-height:1}
+.langtog button.on,.topbar .langtog button.on:not(.primary):not(.askai){background:var(--accent,#2f6fde);color:var(--on-accent,#fff)}
+.topbar .langtog{color:var(--hdr-text,#fff);border-color:rgba(255,255,255,.75)}
+.topbar .langtog button.on:not(.primary):not(.askai){background:#fff;color:#0b2a66}
+.loginview{position:fixed}.loginview .langtog.floating{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;color:var(--text);background:var(--panel)}
+.loginview .langtog.floating button.on{background:var(--accent);color:#fff}
+@media (max-width:520px){.langtog button,.topbar .langtog button:not(.primary):not(.askai){padding:5px 8px;min-width:34px;min-height:32px;font-size:12px}.topctl .langtog{order:-1}}

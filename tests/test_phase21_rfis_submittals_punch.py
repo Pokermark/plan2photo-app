@@ -393,7 +393,7 @@ def test_frontend_closeout_tab_wiring():
     sp = (FRONTEND / "subportal.js").read_text()
     assert "/v1/subportal/punch-items" in sp and "ready_for_review" in sp
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.8.1"' in sw and '"/closeout.js"' in sw
+    assert 'const VERSION = "co-shell-v8.9.0"' in sw and '"/closeout.js"' in sw
 
 
 def test_closeout_styles_use_theme_variables_defined_in_every_theme():
@@ -418,5 +418,5 @@ def test_index_html_ids_unique_after_phase21():
 
 def test_version_860(client):
     from backend import __version__
-    assert __version__ == "8.8.1" and client.get("/health").json()["version"] == "8.8.1"
-    assert 'version = "8.8.1"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.9.0" and client.get("/health").json()["version"] == "8.9.0"
+    assert 'version = "8.9.0"' in (ROOT / "pyproject.toml").read_text()

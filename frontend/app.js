@@ -20,7 +20,7 @@ async function api(path, opts = {}) {
   let res;
   try { res = await fetch(path, { credentials: "same-origin", ...opts, headers: headers(opts.headers || {}) }); }
   catch (_) { const err = new Error("You're offline"); err.offline = true; throw err; }
-  if (res.status === 401) { showLogin(path === "/v1/auth/me" ? "" : "Your session ended - please sign in again."); throw new Error("401"); }
+  if (res.status === 401) { showLogin(path === "/v1/auth/me" ? "" : i18n.t("auth.sessionEnded")); throw new Error("401"); }
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
@@ -63,8 +63,8 @@ $("#loginForm").addEventListener("submit", async e => {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || res.statusText);
     el.password.value = ""; S.jobId = localStorage.getItem("co.job") || ""; await refreshAll();
-    toast(`Signed in as ${j.user.display_name}`);
-  } catch (err) { $("#loginMsg").textContent = err.message === "Failed to fetch" ? "You're offline - sign in once you have signal." : err.message; }
+    toast(i18n.t("auth.signedIn", { name: j.user.display_name }));
+  } catch (err) { $("#loginMsg").textContent = err.message === "Failed to fetch" ? i18n.t("auth.offline") : err.message; }
   finally { btn.disabled = false; }
 });
 document.addEventListener("click", e => {
@@ -324,10 +324,10 @@ $("#receiptForm").addEventListener("submit", async e => {
   try {
     if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
     const r = await api("/v1/receipts", { method: "POST", body: fd });
-    toast(`Receipt #${r.id} submitted - ${usd(r.amount)}`); reset();
+    toast(i18n.t("receipt.submitted", { id: r.id, amount: usd(r.amount) })); reset();
     await Promise.all([renderQueues(), renderCosting()]);
   } catch (err) {
-    if (err.offline) { await queueAdd(receiptToQueue(fd)); reset(); toast("Offline - receipt saved on this device. It will sync automatically."); }
+    if (err.offline) { await queueAdd(receiptToQueue(fd)); reset(); toast(i18n.t("receipt.offline")); }
     else fail(err);
   } finally { btn.disabled = false; }
 });
@@ -354,7 +354,7 @@ $("#tsForm").addEventListener("submit", async e => {
     toast(`Logged ${t.regular_hours + t.overtime_hours} hrs for ${t.employee_name}${t.labor_cost != null ? " - " + usd(t.labor_cost) : ""}`); el.notes.value = ""; resetCsi(el.csi_code, $("#tsCsi"));
     await Promise.all([renderQueues(), renderCosting()]);
   } catch (err) {
-    if (err.offline) { await queueAdd({ kind: "timesheet", body }); el.notes.value = ""; resetCsi(el.csi_code, $("#tsCsi")); toast("Offline - hours saved on this device. They will sync automatically."); }
+    if (err.offline) { await queueAdd({ kind: "timesheet", body }); el.notes.value = ""; resetCsi(el.csi_code, $("#tsCsi")); toast(i18n.t("hours.offline")); }
     else fail(err);
   }
 });
@@ -368,7 +368,7 @@ async function download(path, fallbackName) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 $$("[data-export]").forEach(b => b.addEventListener("click", async () => {
-  if (!S.jobId) return toast("Pick a job first", true);
+  if (!S.jobId) return toast(i18n.t("toast.pickJob"), true);
   const p = $("#exPending").checked ? "&include_pending=true" : "";
   const map = { "jt-csv": [`/v1/exports/jobtread/${S.jobId}?format=csv${p}`, "jobtread.csv"],
     "jt-json": [`/v1/exports/jobtread/${S.jobId}?format=json${p}`, "jobtread.json"],
@@ -381,7 +381,7 @@ $$("[data-export]").forEach(b => b.addEventListener("click", async () => {
 /* ---------- estimate import ---------- */
 $("#estForm").addEventListener("submit", async e => {
   e.preventDefault();
-  if (!S.jobId) return toast("Pick a job first", true);
+  if (!S.jobId) return toast(i18n.t("toast.pickJob"), true);
   const el = e.target.elements, file = el.file.files[0], text = el.text.value.trim();
   const qs = `?mode=${el.mode.value}&set_contract_from_total=${el.set_contract_from_total.checked}`;
   let opts;
@@ -577,9 +577,9 @@ window.addEventListener("co:queue-changed", () => renderClock());
 async function doClockIn() {
   if (TC.busy) return;
   const job = $("#clockJob").value, what = $("#clockWhat").value.trim(), crew = clockCrewId();
-  if (!job) return toast("Pick a job first", true);
-  if (!what) { $("#clockWhat").focus(); return toast("Tell us what you're working on / Diga en qu\u00e9 trabaja", true); }
-  if (!clockReady("In")) return toast(pinRequired() && !PIN_OK($("#clockPinIn").value) ? "Enter your 4-digit PIN" : "A clock-in photo is required", true);
+  if (!job) return toast(i18n.t("toast.pickJob"), true);
+  if (!what) { $("#clockWhat").focus(); return toast(i18n.t("clock.needWhat"), true); }
+  if (!clockReady("In")) return toast(pinRequired() && !PIN_OK($("#clockPinIn").value) ? i18n.t("clock.needPin") : i18n.t("clock.needPhotoIn"), true);
   const tapped = new Date().toISOString(), btn = $("#clockInBtn");
   TC.busy = true; btn.disabled = true;
   try {
@@ -600,7 +600,7 @@ async function doClockIn() {
       if (!err.offline) throw err;
       body.clock_in_at = tapped;                      /* exact time the button was tapped */
       await queueAdd({ kind: "punch_in", body: body, crew: crew });
-      toast("Offline - clock-in saved with the exact time. It syncs automatically.");
+      toast(i18n.t("clock.offlineIn"));
     }
     $("#clockWhat").value = ""; $("#clockCsi").innerHTML = ""; resetClockVerify("In");
   } catch (e) { fail(e); }
@@ -608,7 +608,7 @@ async function doClockIn() {
 }
 async function doClockOut() {
   if (TC.busy || !TC.cur) return;
-  if (!clockReady("Out")) return toast(pinRequired() && !PIN_OK($("#clockPinOut").value) ? "Enter your 4-digit PIN" : "A clock-out photo is required", true);
+  if (!clockReady("Out")) return toast(pinRequired() && !PIN_OK($("#clockPinOut").value) ? i18n.t("clock.needPin") : i18n.t("clock.needPhotoOut"), true);
   const tapped = new Date().toISOString(), btn = $("#clockOutBtn"), crew = clockCrewId();
   TC.busy = true; btn.disabled = true;
   try {
@@ -628,7 +628,7 @@ async function doClockOut() {
       delete body.punch_id;
       body.clock_out_at = tapped;
       await queueAdd({ kind: "punch_out", body: body, crew: crew });
-      toast("Offline - clock-out saved with the exact time. It syncs automatically.");
+      toast(i18n.t("clock.offlineOut"));
     }
     $("#clockBreak").value = "0"; resetClockVerify("Out");
     await Promise.all([renderQueues(), renderCosting()]);

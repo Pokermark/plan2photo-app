@@ -366,3 +366,13 @@ Estimates & Proposals and the Estimate Import panel moved out of Accounting into
 - Accounting tab (accounting.manage) and QuickBooks stay owner / PM / bookkeeper only; superintendents never see or reach them.
 - API paths are unchanged (/v1/estimates/..., /v1/accounting/estimates/import and /import-template), so existing clients keep working.
 - Pricing, CSI lines, MS contractor's tax (x1.0362694, commercial over $10,000 only), proposal PDFs and CSV / JSON / DXF import are untouched.
+
+
+## Phase 25 (v8.9.0): English / Spanish language mode
+A clearly visible **EN | ES** toggle sits first in the top bar on every page (and in the top-right corner of the sign-in and invite / set-password screens, so it works before anyone is signed in, including on phones).
+- The choice is stored per device in localStorage (co.lang), defaults to English, sets the page's html lang, and switches the whole app instantly with no reload (data is re-fetched so dates re-format; EN restores the exact English text).
+- Engine: frontend/i18n.js (+ i18n_dict.js, i18n.css). i18n.t(key, params) reads the keyed en/es dictionary; a MutationObserver translates every label, button, placeholder, tooltip, toast, confirm / prompt message and backend error the app renders while Spanish is on, using the English-phrase dictionary plus regex patterns for sentences that carry numbers or names.
+- Never translated: user-entered data (job names, vendors, notes, chat text), CSI codes / division names, dollar amounts. Dates and times use the es-US locale while Spanish is on.
+- Spanish is Latin American construction Spanish (Marcar entrada / Marcar salida, obra, recibo, bitacora diaria, lista de pendientes). The tab bar uses short Spanish labels so it fits a phone.
+- Coverage: sign-in / invite / PIN, time clock, Job Photos, Receipts, Timesheets, daily logs, schedule, RFIs / submittals / punch list, chat, settings, nav, common buttons, toasts and field-facing backend errors are complete; office / owner screens (estimating, accounting, AIA, compliance, JobTread / QuickBooks, setup) are translated for labels, forms, buttons and help text. Anything not in the dictionary simply stays English.
+- To add or fix a phrase: edit frontend/i18n_dict.js (phrases = English text -> Spanish, patterns = regex -> template, en / es = keyed strings used with i18n.t). tests/test_phase25_spanish_language.py guards the contract (every en key has an es key, placeholders match, patterns compile, toggle on every page, engine runs under node).

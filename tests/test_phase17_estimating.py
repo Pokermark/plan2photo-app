@@ -254,7 +254,7 @@ def test_proposal_pdf(client):
 
 # ----------------------------------------------------------------------------- RBAC
 def test_estimating_rbac(login, seeded):
-    for role in ("owner", "pm", "bookkeeper", "superintendent"):   # v8.8.1: the Estimating tab is open to the superintendent too
+    for role in ("owner", "pm", "bookkeeper", "superintendent"):   # v8.9.0: the Estimating tab is open to the superintendent too
         c = login(role)
         assert c.get("/v1/estimates").status_code == 200, role
         r = c.post("/v1/estimates", json={"title": f"{role} bid"})
@@ -300,7 +300,7 @@ def test_frontend_estimating_ui_wired():
     for frag in ("/v1/estimates", "/lines", "/convert-to-job", "/proposal.pdf", "/import-job/", "estimates.manage"):
         assert frag in js, frag
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.8.1"' in sw and '"/estimating.js"' in sw
+    assert 'const VERSION = "co-shell-v8.9.0"' in sw and '"/estimating.js"' in sw
 
 
 def test_phase17_styles_use_theme_variables():
@@ -318,6 +318,6 @@ def test_phase17_styles_use_theme_variables():
 
 def test_version_820(client):
     from backend import __version__
-    assert __version__ == "8.8.1" and client.get("/health").json()["version"] == "8.8.1"
-    assert 'version = "8.8.1"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.9.0" and client.get("/health").json()["version"] == "8.9.0"
+    assert 'version = "8.9.0"' in (ROOT / "pyproject.toml").read_text()
     assert "reportlab" in (ROOT / "requirements.txt").read_text() and "reportlab" in (ROOT / "pyproject.toml").read_text()

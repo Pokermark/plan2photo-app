@@ -263,9 +263,11 @@ def test_frontend_wiring():
     assert html.count("Take Photo (Required)") == 2
     js = (FRONTEND / "app.js").read_text()
     assert "shrinkPhoto" in js and "max = 1024" in js and 'toDataURL("image/jpeg"' in js and "photo_base64" in js
-    assert "A clock-in photo is required" in js and "A clock-out photo is required" in js and "punchPhotos(pu)" in js
+    dic = (FRONTEND / "i18n_dict.js").read_text()      # v8.9.0: the messages live in the EN/ES dictionary, app.js calls i18n.t(key)
+    assert "clock.needPhotoIn" in js and "clock.needPhotoOut" in js and "punchPhotos(pu)" in js
+    assert "A clock-in photo is required" in dic and "A clock-out photo is required" in dic
     setup = (FRONTEND / "setup.js").read_text()
     assert "PIN set" in setup and "No PIN" in setup and "/clock-pin" in setup and "Set PIN" in setup
     assert "punchPhotos" in (FRONTEND / "crewmap.js").read_text()
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.8.1" in sw
+    assert "co-shell-v8.9.0" in sw

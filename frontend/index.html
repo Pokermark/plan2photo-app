@@ -8,6 +8,7 @@
 <title>Contractor Ops</title>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/i18n.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -20,6 +21,7 @@
 <header class="topbar">
   <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small id="companyName">Job costing by CSI MasterFormat</small></div></div>
   <div class="topctl">
+    <span class="langtog" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English">EN</button><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol">ES</button></span>
     <span id="netPill" class="net on" role="status">&#9679; Online</span>
     <span id="userChip" class="userchip"></span>
     <button class="ghost sm" id="logoutBtn" hidden>Sign out</button>
@@ -1170,6 +1172,7 @@
   </form>
 </dialog>
 <div id="loginView" class="loginview" hidden>
+  <span class="langtog floating" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English">EN</button><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol">ES</button></span>
   <form id="loginForm" class="form loginbox" autocomplete="on">
     <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small>Sign in to continue</small></div></div>
     <label>Email<input name="username" type="email" autocomplete="username" required placeholder="you@company.com"></label>
@@ -1181,6 +1184,7 @@
   </form>
 </div>
 <div id="inviteView" class="loginview inviteview" hidden>
+  <span class="langtog floating" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" title="English">EN</button><button type="button" data-lang="es" aria-pressed="false" title="Espa&ntilde;ol">ES</button></span>
   <div class="form loginbox">
     <div class="brand"><img class="plaque" src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><div><strong>Contractor Ops</strong><small>One-time sign-in link</small></div></div>
     <h2 id="inviteTitle">Checking your link&hellip;</h2>
@@ -1215,6 +1219,8 @@
   </form>
 </aside>
 <div id="toast" role="status"></div>
+<script src="/i18n_dict.js"></script>
+<script src="/i18n.js"></script>
 <script src="/themes.js"></script>
 <script src="/app.js"></script>
 <script src="/offline.js"></script>
