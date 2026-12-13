@@ -4,7 +4,7 @@
 const DOC_LABEL = { coi: "COI (insurance)", w9: "W-9", invoice: "Invoice / Pay App", photo: "Progress Photo", other: "Other" };
 const fmtSize = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 const fmtWhen = iso => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const JH = { "Content-Type": "application/json" };
+const SP_JH = { "Content-Type": "application/json" };
 function docRow(d, who) {
   return '<div class="item"><div><div class="t">' + esc(d.title) + ' <span class="tag">' + esc(DOC_LABEL[d.doc_type] || d.doc_type) + "</span></div>" +
     '<div class="m">' + (who ? esc(d.uploader_name) + " &middot; " : "") + esc(d.file_name) + " &middot; " + fmtSize(d.file_size) + " &middot; " + esc(fmtWhen(d.created_at)) +
@@ -48,7 +48,7 @@ async function copyText(text, input) {
     if (pw !== pw2) return (msg.textContent = "The two passwords don't match.");
     btn.disabled = true;
     try {
-      const res = await fetch("/v1/auth/accept-invite", { method: "POST", credentials: "same-origin", headers: JH, body: JSON.stringify({ token, password: pw }) });
+      const res = await fetch("/v1/auth/accept-invite", { method: "POST", credentials: "same-origin", headers: SP_JH, body: JSON.stringify({ token, password: pw }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.detail || res.statusText);
       form.reset(); clearUrl(); view.hidden = true; document.body.classList.remove("locked");
@@ -159,14 +159,14 @@ $("#newInviteForm").addEventListener("submit", async e => {
   const body = { email: el.email.value.trim(), display_name: el.display_name.value.trim(), role };
   if (role === "subcontractor") { body.job_ids = $$("input[name=job_ids]:checked", e.target).map(c => +c.value); body.vendor_name = el.vendor_name.value.trim(); }
   else if (el.employee_id.value) body.employee_id = +el.employee_id.value;
-  try { const r = await api("/v1/auth/invites", { method: "POST", headers: JH, body: JSON.stringify(body) }); showLink(r); e.target.reset(); syncInviteRole(); renderInviteAdmin().catch(fail); }
+  try { const r = await api("/v1/auth/invites", { method: "POST", headers: SP_JH, body: JSON.stringify(body) }); showLink(r); e.target.reset(); syncInviteRole(); renderInviteAdmin().catch(fail); }
   catch (err) { fail(err); }
 });
 $("#copyInvite").addEventListener("click", async () => { toast((await copyText($("#inviteLink").value, $("#inviteLink"))) ? "Link copied - paste it in a text or email" : "Press and hold the link to copy it", false); });
 document.addEventListener("click", async e => {
   const rs = e.target.closest("[data-userreset]"), rv = e.target.closest("[data-revoke]");
   if (rs) {
-    try { const r = await api("/v1/auth/invites", { method: "POST", headers: JH, body: JSON.stringify({ kind: "reset", user_id: +rs.dataset.userreset }) }); showLink(r); renderInviteAdmin().catch(fail); }
+    try { const r = await api("/v1/auth/invites", { method: "POST", headers: SP_JH, body: JSON.stringify({ kind: "reset", user_id: +rs.dataset.userreset }) }); showLink(r); renderInviteAdmin().catch(fail); }
     catch (err) { fail(err); }
   } else if (rv) {
     try { await api("/v1/auth/invites/" + rv.dataset.revoke, { method: "DELETE" }); toast("Link revoked"); renderInviteAdmin().catch(fail); } catch (err) { fail(err); }
@@ -185,7 +185,7 @@ document.addEventListener("change", async e => {
   const c = e.target.closest("[data-subuser]"); if (!c) return;
   const u = c.dataset.subuser, j = c.dataset.subjobid;
   try {
-    if (c.checked) await api("/v1/subcontractors/" + u + "/jobs", { method: "POST", headers: JH, body: JSON.stringify({ job_ids: [+j] }) });
+    if (c.checked) await api("/v1/subcontractors/" + u + "/jobs", { method: "POST", headers: SP_JH, body: JSON.stringify({ job_ids: [+j] }) });
     else await api("/v1/subcontractors/" + u + "/jobs/" + j, { method: "DELETE" });
     toast(c.checked ? "Job access added" : "Job access removed");
   } catch (err) { c.checked = !c.checked; fail(err); }

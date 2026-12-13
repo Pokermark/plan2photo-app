@@ -442,3 +442,90 @@ def test_version_and_frontend_wiring(login):
                    "navigator.clipboard", "history.replaceState", "/sub-docs", "/v1/subcontractors"):
         assert needle in js, needle
     assert "co-shell-v8.1.0" in (FRONTEND / "sw.js").read_text() and "/subportal.js" in (FRONTEND / "sw.js").read_text()
+
+
+# ============================================================================= frontend script collisions
+def _strip_js(src):
+    """Blank out comments and string/template/regex literals so brace and declaration scanning is reliable."""
+    out, i, n, prev = [], 0, len(src), ""
+    while i < n:
+        c = src[i]
+        two = src[i:i + 2]
+        if two == "//":
+            j = src.find("\n", i); j = n if j < 0 else j
+            out.append(" " * (j - i)); i = j; continue
+        if two == "/*":
+            j = src.find("*/", i + 2); j = n if j < 0 else j + 2
+            out.append("".join(ch if ch == "\n" else " " for ch in src[i:j])); i = j; continue
+        if c in "'\"`":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            j = min(j + 1, n)
+            out.append(c + "".join(ch if ch == "\n" else " " for ch in src[i + 1:j - 1]) + c); i = j; prev = c; continue
+        if c == "/" and prev in "(,=:[!&|?{};" + "":
+            j, in_class = i + 1, False
+            while j < n and (in_class or src[j] != "/") and src[j] != "\n":
+                if src[j] == "\\": j += 1
+                elif src[j] == "[": in_class = True
+                elif src[j] == "]": in_class = False
+                j += 1
+            if j < n and src[j] == "/":
+                out.append(" " * (j + 1 - i)); i = j + 1; prev = "/"; continue
+        out.append(c)
+        if not c.isspace(): prev = c
+        i += 1
+    return "".join(out)
+
+
+def _top_level_lexical_names(src):
+    """Names declared by top-level const / let / class in a classic (non-module) script."""
+    import re
+    code = _strip_js(src)
+    names, depth, start = set(), 0, 0
+    stmts = []
+    for k, ch in enumerate(code):
+        if ch in "{[(": depth += 1
+        elif ch in "}])":
+            depth -= 1
+            if depth == 0 and ch == "}":
+                stmts.append(code[start:k + 1]); start = k + 1
+        elif ch == ";" and depth == 0:
+            stmts.append(code[start:k]); start = k + 1
+    stmts.append(code[start:])
+    for st in stmts:
+        st = st.strip()
+        m = re.match(r"(?:const|let)\s+(.*)$", st, re.S)
+        if m:
+            # split declarators on top-level commas, take the identifier(s) before '='
+            body, d, cur, parts = m.group(1), 0, "", []
+            for ch in body:
+                d += ch in "{[("
+                d -= ch in "}])"
+                if ch == "," and d == 0: parts.append(cur); cur = ""
+                else: cur += ch
+            parts.append(cur)
+            for p in parts:
+                lhs = p.split("=", 1)[0]
+                names.update(re.findall(r"[A-Za-z_$][\w$]*", lhs))
+        m = re.match(r"class\s+([A-Za-z_$][\w$]*)", st)
+        if m: names.add(m.group(1))
+    return names
+
+
+def test_frontend_scripts_have_no_top_level_declaration_collisions():
+    """Regression: cos_subs.js and subportal.js both declared top-level `const JH`, which threw
+    "SyntaxError: Identifier 'JH' has already been declared" and stopped subportal.js from loading."""
+    import re
+    html = (FRONTEND / "index.html").read_text()
+    scripts = re.findall(r'<script[^>]*\ssrc="/?([^"]+)"', html)
+    assert "cos_subs.js" in scripts and "subportal.js" in scripts
+    seen = {}
+    for s in scripts:
+        for name in _top_level_lexical_names((FRONTEND / s).read_text()):
+            assert name not in seen, f"top-level const/let/class '{name}' declared in both {seen.get(name)} and {s}"
+            seen[name] = s
+    assert "JH" in _top_level_lexical_names((FRONTEND / "cos_subs.js").read_text())
+    assert "JH" not in _top_level_lexical_names((FRONTEND / "subportal.js").read_text())
+    assert "const SP_JH" in (FRONTEND / "subportal.js").read_text()
+    assert not re.search(r"\bJH\b", _strip_js((FRONTEND / "subportal.js").read_text()))
