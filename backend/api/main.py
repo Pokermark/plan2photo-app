@@ -1767,6 +1767,138 @@ def get_subportal_schedule(job_id: int, db: DB, p: P):
     return out
 
 
+
+# ----------------------------------------------------------------------------- Phase 21 (v8.6.0): RFIs, submittals & punch lists
+from ..schemas import (PunchItemCreate, PunchItemUpdate, PunchSignOff, RfiCreate, RfiUpdate, SubmittalCreate,  # noqa: E402
+                       SubmittalResubmit, SubmittalUpdate, SubPunchUpdate)
+from ..services import closeout  # noqa: E402
+
+
+def _pdf(pdf_name: tuple) -> Response:
+    pdf, name = pdf_name
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@v1.get("/jobs/{job_id}/rfis", tags=["closeout"], dependencies=[need("rfis.view")],
+        summary="RFI log for the job + KPIs (open, answered, closed, void, overdue, cost / schedule impact). Filter by status / CSI division")
+def get_job_rfis(job_id: int, db: DB, cid: CID, status: Optional[str] = None, csi_division: Optional[str] = None, as_of: DateQ = None):
+    return closeout.list_rfis(db, cid, job_id, status, csi_division, as_of)
+
+
+@v1.post("/jobs/{job_id}/rfis", status_code=201, tags=["closeout"], dependencies=[need("rfis.manage")],
+         summary="New RFI (auto-numbered RFI-001, RFI-002 ... per job; due date defaults to 7 days out)")
+def post_job_rfi(job_id: int, body: RfiCreate, db: DB, cid: CID, actor: ACTOR):
+    return closeout.create_rfi(db, cid, job_id, body.model_dump(exclude_none=True), *actor)
+
+
+@v1.get("/jobs/{job_id}/rfis/log.pdf", tags=["closeout"], dependencies=[need("rfis.view")],
+        summary="Branded Calhoun & Co RFI Log PDF (every RFI on the job)")
+def get_rfi_log_pdf(job_id: int, db: DB, cid: CID):
+    return _pdf(closeout.rfi_log_pdf(db, cid, job_id))
+
+
+@v1.get("/rfis/{rfi_id}", tags=["closeout"], dependencies=[need("rfis.view")])
+def get_one_rfi(rfi_id: int, db: DB, cid: CID):
+    return closeout.serialize_rfi(closeout.get_rfi(db, cid, rfi_id))
+
+
+@v1.get("/rfis/{rfi_id}/pdf", tags=["closeout"], dependencies=[need("rfis.view")],
+        summary="Branded Calhoun & Co Official RFI PDF (question, official response, cost / schedule impact, signature lines)")
+def get_rfi_pdf(rfi_id: int, db: DB, cid: CID):
+    return _pdf(closeout.rfi_pdf(db, cid, rfi_id))
+
+
+@v1.patch("/rfis/{rfi_id}", tags=["closeout"], dependencies=[need("rfis.manage")],
+          summary="Edit / answer an RFI (adding the official response to an open RFI marks it answered)")
+def patch_rfi(rfi_id: int, body: RfiUpdate, db: DB, cid: CID, actor: ACTOR):
+    return closeout.update_rfi(db, cid, rfi_id, body.model_dump(exclude_unset=True), *actor)
+
+
+@v1.delete("/rfis/{rfi_id}", tags=["closeout"], dependencies=[need("rfis.manage")])
+def delete_rfi(rfi_id: int, db: DB, cid: CID, actor: ACTOR):
+    return closeout.delete_rfi(db, cid, rfi_id, *actor)
+
+
+@v1.get("/jobs/{job_id}/submittals", tags=["closeout"], dependencies=[need("submittals.view")],
+        summary="Material submittals + KPIs (pending / submitted, approved, revise / rejected, overdue, procurement risk). Filter by status / CSI division")
+def get_job_submittals(job_id: int, db: DB, cid: CID, status: Optional[str] = None, csi_division: Optional[str] = None, as_of: DateQ = None):
+    return closeout.list_submittals(db, cid, job_id, status, csi_division, as_of)
+
+
+@v1.post("/jobs/{job_id}/submittals", status_code=201, tags=["closeout"], dependencies=[need("submittals.manage")],
+         summary="New submittal (auto-numbered SUB-001 ... per job, revision 0)")
+def post_job_submittal(job_id: int, body: SubmittalCreate, db: DB, cid: CID, actor: ACTOR):
+    return closeout.create_submittal(db, cid, job_id, body.model_dump(exclude_none=True), *actor)
+
+
+@v1.patch("/submittals/{sub_id}", tags=["closeout"], dependencies=[need("submittals.manage")])
+def patch_submittal(sub_id: int, body: SubmittalUpdate, db: DB, cid: CID, actor: ACTOR):
+    return closeout.update_submittal(db, cid, sub_id, body.model_dump(exclude_unset=True), *actor)
+
+
+@v1.post("/submittals/{sub_id}/resubmit", tags=["closeout"], dependencies=[need("submittals.manage")],
+         summary="Revise & resubmit: bumps the revision, status back to submitted, new submitted / due dates")
+def post_submittal_resubmit(sub_id: int, db: DB, cid: CID, actor: ACTOR, body: Optional[SubmittalResubmit] = None):
+    return closeout.resubmit_submittal(db, cid, sub_id, body.model_dump(exclude_none=True) if body else {}, *actor)
+
+
+@v1.delete("/submittals/{sub_id}", tags=["closeout"], dependencies=[need("submittals.manage")])
+def delete_submittal(sub_id: int, db: DB, cid: CID, actor: ACTOR):
+    return closeout.delete_submittal(db, cid, sub_id, *actor)
+
+
+@v1.get("/jobs/{job_id}/punch-items", tags=["closeout"], dependencies=[need("punch.view")],
+        summary="Punch list + retainage release gate (open_count, signed_off_count, retainage_release_ready). Filter by status / trade / room / priority / sub")
+def get_job_punch(job_id: int, db: DB, cid: CID, status: Optional[str] = None, trade: Optional[str] = None,
+                  room_location: Optional[str] = None, priority: Optional[str] = None, assigned_sub_id: Optional[int] = None,
+                  csi_division: Optional[str] = None, as_of: DateQ = None):
+    return closeout.list_punch(db, cid, job_id, status, trade, room_location, priority, assigned_sub_id, csi_division, as_of)
+
+
+@v1.post("/jobs/{job_id}/punch-items", status_code=201, tags=["closeout"], dependencies=[need("punch.write")],
+         summary="New punch item (auto-numbered PL-001 ... per job)")
+def post_job_punch(job_id: int, body: PunchItemCreate, db: DB, cid: CID, p: P, actor: ACTOR):
+    return closeout.create_punch(db, cid, job_id, body.model_dump(exclude_none=True), p.can("punch.manage"), *actor)
+
+
+@v1.get("/jobs/{job_id}/punch-list.pdf", tags=["closeout"], dependencies=[need("punch.view")],
+        summary="Branded Calhoun & Co Punch List PDF grouped by room / location with a sign-off column")
+def get_punch_pdf(job_id: int, db: DB, cid: CID, include_signed_off: bool = True):
+    return _pdf(closeout.punch_list_pdf(db, cid, job_id, include_signed_off))
+
+
+@v1.patch("/punch-items/{item_id}", tags=["closeout"], dependencies=[need("punch.write")],
+          summary="Edit a punch item (field: up to ready_for_review; owner / PM / super can also sign off or reopen)")
+def patch_punch(item_id: int, body: PunchItemUpdate, db: DB, cid: CID, p: P, actor: ACTOR):
+    return closeout.update_punch(db, cid, item_id, body.model_dump(exclude_unset=True), p.can("punch.manage"), *actor)
+
+
+@v1.post("/punch-items/{item_id}/sign-off", tags=["closeout"], dependencies=[need("punch.manage")],
+         summary="Final sign-off of a punch item (optional sign-off photo from Job Photos)")
+def post_punch_signoff(item_id: int, db: DB, cid: CID, actor: ACTOR, body: Optional[PunchSignOff] = None):
+    return closeout.sign_off_punch(db, cid, item_id, body.model_dump(exclude_none=True) if body else {}, *actor)
+
+
+@v1.delete("/punch-items/{item_id}", tags=["closeout"], dependencies=[need("punch.manage")])
+def delete_punch(item_id: int, db: DB, cid: CID, actor: ACTOR):
+    return closeout.delete_punch(db, cid, item_id, *actor)
+
+
+@v1.get("/subportal/punch-items", tags=["subportal"], dependencies=[need("subportal.use")],
+        summary="Punch items assigned to me (subcontractor) on my assigned jobs - internal notes hidden")
+def get_subportal_punch(db: DB, p: P, job_id: Optional[int] = None):
+    uid = subportal.require_sub(p)
+    return closeout.sub_punch_items(db, uid, int(p.company_id), subportal.assigned_job_ids(db, uid, int(p.company_id)), job_id)
+
+
+@v1.patch("/subportal/punch-items/{item_id}", tags=["subportal"], dependencies=[need("subportal.use")],
+          summary="Subcontractor: mark my punch item In Progress or Ready for Review (cannot sign off or delete)")
+def patch_subportal_punch(item_id: int, body: SubPunchUpdate, db: DB, p: P):
+    uid = subportal.require_sub(p)
+    return closeout.sub_update_punch(db, uid, int(p.company_id), subportal.assigned_job_ids(db, uid, int(p.company_id)), item_id,
+                                     body.status, actor=(p.display_name or "Subcontractor")[:120])
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

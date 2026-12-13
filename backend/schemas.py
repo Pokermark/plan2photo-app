@@ -703,3 +703,131 @@ class ScheduleTaskUpdate(_Base):
     predecessor_id: Optional[int] = Field(default=None, description="null = no predecessor")
     notes: Optional[str] = Field(default=None, max_length=4000)
     sort_order: Optional[int] = None
+
+
+
+# ============================================================================= Phase 21 (v8.6.0): RFIs, submittals & punch lists
+RfiStatus = Literal["open", "answered", "closed", "void"]
+SubmittalStatus = Literal["pending", "submitted", "approved", "approved_as_noted", "revise_resubmit", "rejected"]
+PunchPriority = Literal["low", "normal", "high", "critical"]
+PunchStatus = Literal["open", "in_progress", "ready_for_review", "signed_off"]
+
+
+class RfiCreate(_Base):
+    subject: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=8000)
+    csi_division: Optional[str] = Field(default=None, max_length=20, description="2-digit CSI MasterFormat division")
+    spec_section: Optional[str] = Field(default=None, max_length=40, description="e.g. 08 71 00")
+    assigned_to: Optional[str] = Field(default=None, max_length=200, description="Architect / engineer / consultant name or email")
+    submitted_by: Optional[str] = Field(default=None, max_length=120, description="Default: the signed-in user")
+    date_submitted: Optional[str] = Field(default=None, pattern=_DATE, description="Default today (Central time)")
+    due_date: Optional[str] = Field(default=None, pattern=_DATE, description="Default date_submitted + 7 days")
+    status: Optional[RfiStatus] = None
+    official_response: Optional[str] = Field(default=None, max_length=8000)
+    responded_by: Optional[str] = Field(default=None, max_length=200)
+    responded_date: Optional[str] = Field(default=None, pattern=_DATE)
+    cost_impact: bool = False
+    cost_impact_amount: Optional[float] = Field(default=None, ge=-100000000, le=100000000)
+    schedule_impact: bool = False
+    schedule_impact_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class RfiUpdate(_Base):
+    subject: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    question: Optional[str] = Field(default=None, min_length=1, max_length=8000)
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    spec_section: Optional[str] = Field(default=None, max_length=40)
+    assigned_to: Optional[str] = Field(default=None, max_length=200)
+    submitted_by: Optional[str] = Field(default=None, max_length=120)
+    date_submitted: Optional[str] = Field(default=None, pattern=_DATE)
+    due_date: Optional[str] = Field(default=None, pattern=_DATE)
+    status: Optional[RfiStatus] = None
+    official_response: Optional[str] = Field(default=None, max_length=8000)
+    responded_by: Optional[str] = Field(default=None, max_length=200)
+    responded_date: Optional[str] = Field(default=None, pattern=_DATE)
+    cost_impact: Optional[bool] = None
+    cost_impact_amount: Optional[float] = Field(default=None, ge=-100000000, le=100000000)
+    schedule_impact: Optional[bool] = None
+    schedule_impact_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class SubmittalCreate(_Base):
+    title: str = Field(min_length=1, max_length=200)
+    csi_division: Optional[str] = Field(default=None, max_length=20, description="2-digit CSI MasterFormat division")
+    spec_section: Optional[str] = Field(default=None, max_length=40)
+    vendor_or_sub: Optional[str] = Field(default=None, max_length=200)
+    revision: Optional[int] = Field(default=None, ge=0, le=99)
+    submitted_date: Optional[str] = Field(default=None, pattern=_DATE)
+    due_date: Optional[str] = Field(default=None, pattern=_DATE)
+    reviewed_date: Optional[str] = Field(default=None, pattern=_DATE)
+    reviewed_by: Optional[str] = Field(default=None, max_length=200)
+    status: Optional[SubmittalStatus] = None
+    reviewer_notes: Optional[str] = Field(default=None, max_length=8000)
+    lead_time_days: Optional[int] = Field(default=None, ge=0, le=730)
+    required_on_site_date: Optional[str] = Field(default=None, pattern=_DATE)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class SubmittalUpdate(_Base):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    spec_section: Optional[str] = Field(default=None, max_length=40)
+    vendor_or_sub: Optional[str] = Field(default=None, max_length=200)
+    revision: Optional[int] = Field(default=None, ge=0, le=99)
+    submitted_date: Optional[str] = Field(default=None, pattern=_DATE)
+    due_date: Optional[str] = Field(default=None, pattern=_DATE)
+    reviewed_date: Optional[str] = Field(default=None, pattern=_DATE)
+    reviewed_by: Optional[str] = Field(default=None, max_length=200)
+    status: Optional[SubmittalStatus] = None
+    reviewer_notes: Optional[str] = Field(default=None, max_length=8000)
+    lead_time_days: Optional[int] = Field(default=None, ge=0, le=730)
+    required_on_site_date: Optional[str] = Field(default=None, pattern=_DATE)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class SubmittalResubmit(_Base):
+    submitted_date: Optional[str] = Field(default=None, pattern=_DATE, description="Default today")
+    due_date: Optional[str] = Field(default=None, pattern=_DATE)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class PunchItemCreate(_Base):
+    description: str = Field(min_length=1, max_length=4000)
+    room_location: Optional[str] = Field(default=None, max_length=120)
+    trade: Optional[str] = Field(default=None, max_length=120)
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    assigned_sub_id: Optional[int] = Field(default=None, description="Subcontractor login (user id) assigned to the job")
+    assigned_sub_name: Optional[str] = Field(default=None, max_length=200)
+    priority: Optional[PunchPriority] = None
+    status: Optional[PunchStatus] = None
+    due_date: Optional[str] = Field(default=None, pattern=_DATE)
+    photo_id: Optional[int] = None
+    signoff_photo_id: Optional[int] = None
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class PunchItemUpdate(_Base):
+    description: Optional[str] = Field(default=None, min_length=1, max_length=4000)
+    room_location: Optional[str] = Field(default=None, max_length=120)
+    trade: Optional[str] = Field(default=None, max_length=120)
+    csi_division: Optional[str] = Field(default=None, max_length=20)
+    assigned_sub_id: Optional[int] = None
+    assigned_sub_name: Optional[str] = Field(default=None, max_length=200)
+    priority: Optional[PunchPriority] = None
+    status: Optional[PunchStatus] = None
+    due_date: Optional[str] = Field(default=None, pattern=_DATE)
+    photo_id: Optional[int] = None
+    signoff_photo_id: Optional[int] = None
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class PunchSignOff(_Base):
+    signoff_photo_id: Optional[int] = Field(default=None, description="Optional job photo of the finished work")
+    signed_off_by: Optional[str] = Field(default=None, max_length=120, description="Default: the signed-in user")
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class SubPunchUpdate(_Base):
+    status: Literal["in_progress", "ready_for_review"] = Field(description="Subs can start an item or mark it ready for review - never sign off")

@@ -74,6 +74,7 @@ async function renderSubPortal() {
   if (keep && SP.jobs.some(j => String(j.id) === keep)) sel.value = keep;
   $("#subDocForm").hidden = !SP.jobs.length;
   await renderSubDocs();
+  if (typeof window.renderSubPunch === "function") await window.renderSubPunch();
 }
 async function renderSubDocs() {
   const jid = $("#subDocForm").elements.job_id.value;
@@ -190,3 +191,38 @@ document.addEventListener("change", async e => {
     toast(c.checked ? "Job access added" : "Job access removed");
   } catch (err) { c.checked = !c.checked; fail(err); }
 });
+
+
+/* ---------- 5. Phase 21 (v8.6.0): subcontractor punch list (assigned items only, internal notes hidden by the server) ----------
+   A sub can mark its own items In Progress or Ready for Review; only Calhoun & Co (owner / PM / super) signs them off. */
+(function () {
+  var PL_LABEL = { open: "Open", in_progress: "In Progress", ready_for_review: "Ready for Review", signed_off: "Signed Off" };
+  var PRI_LABEL = { low: "Low", normal: "Normal", high: "High", critical: "Critical" };
+  function card(p) {
+    var done = p.status === "signed_off";
+    var acts = done ? "" : (p.status === "open" ? "<button type='button' class='ghost sm' data-subpunch='" + p.id + "' data-subpunch-st='in_progress'>Start</button>" : "") +
+      (p.status !== "ready_for_review" ? "<button type='button' class='primary sm' data-subpunch='" + p.id + "' data-subpunch-st='ready_for_review'>Ready for Review</button>" : "<span class='fine'>Waiting for Calhoun &amp; Co sign-off</span>");
+    return "<article class='cl-card pri-" + esc(p.priority) + (p.is_overdue ? " late" : "") + (done ? " done" : "") + "'>" +
+      "<header class='cl-card-h'><div><h3>" + esc(p.item_number) + " &middot; " + esc(p.room_location || "General") + "</h3><small>" + esc(p.job_number + " - " + p.job_name) +
+      (p.trade ? " &middot; " + esc(p.trade) : "") + "</small></div><div class='cl-badges'><span class='tag cl-pill pl-" + esc(p.status) + "'>" + esc(PL_LABEL[p.status] || p.status) + "</span>" +
+      "<span class='tag cl-pri " + esc(p.priority) + "'>" + esc(PRI_LABEL[p.priority] || p.priority) + "</span>" + (p.is_overdue ? "<span class='tag cl-flag bad'>Overdue</span>" : "") + "</div></header>" +
+      "<p class='cl-body'>" + esc(p.description) + "</p>" +
+      "<div class='cl-meta'><span>Due <b>" + esc(p.due_date || "-") + "</b></span>" + (done ? "<span>Signed off by <b>" + esc(p.signed_off_by || "-") + "</b></span>" : "") + "</div>" +
+      (p.photo_url ? "<div class='cl-photos'><a href='" + esc(p.photo_url) + "' target='_blank' rel='noopener'><img loading='lazy' alt='Issue photo' src='" + esc(p.photo_url) + "'><small>Issue</small></a></div>" : "") +
+      (acts ? "<div class='cl-acts'>" + acts + "</div>" : "") + "</article>";
+  }
+  async function renderSubPunch() {
+    var box = $("#subPunchList");
+    if (!box || !S.me || S.me.role !== "subcontractor") return;
+    var d = await api("/v1/subportal/punch-items");
+    box.innerHTML = d.items.length ? d.items.map(card).join("") : "<div class='empty'>No punch items assigned to you right now.</div>";
+  }
+  window.renderSubPunch = renderSubPunch;
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-subpunch]"); if (!b) return;
+    var st = b.dataset.subpunchSt;
+    api("/v1/subportal/punch-items/" + b.dataset.subpunch, { method: "PATCH", headers: SP_JH, body: JSON.stringify({ status: st }) })
+      .then(function () { toast(st === "ready_for_review" ? "Marked ready for review - Calhoun & Co will inspect and sign off" : "Marked in progress"); return renderSubPunch(); })
+      .catch(fail);
+  });
+})();

@@ -895,3 +895,101 @@ class ScheduleTask(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     job: Mapped[Job] = relationship()
+
+
+
+# ============================================================================= Phase 21 (v8.6.0): RFIs, submittals & punch lists
+RFI_STATUSES = ("open", "answered", "closed", "void")
+SUBMITTAL_STATUSES = ("pending", "submitted", "approved", "approved_as_noted", "revise_resubmit", "rejected")
+PUNCH_PRIORITIES = ("low", "normal", "high", "critical")
+PUNCH_STATUSES = ("open", "in_progress", "ready_for_review", "signed_off")
+
+
+class Rfi(Base):
+    """Commercial Request for Information to the architect / engineer / consultant (numbered RFI-001.. per job)."""
+    __tablename__ = "rfis"
+    __table_args__ = (_check_in("rfis", "status", RFI_STATUSES), UniqueConstraint("job_id", "rfi_number", name="uq_rfis_job_number"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    rfi_number: Mapped[str] = mapped_column(String(20))
+    subject: Mapped[str] = mapped_column(String(200))
+    csi_division: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    spec_section: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    question: Mapped[str] = mapped_column(Text)
+    assigned_to: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    submitted_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    date_submitted: Mapped[str] = mapped_column(String(10))
+    due_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)
+    official_response: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    responded_by: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    responded_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    cost_impact: Mapped[bool] = mapped_column(Boolean, default=False)
+    cost_impact_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    schedule_impact: Mapped[bool] = mapped_column(Boolean, default=False)
+    schedule_impact_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class Submittal(Base):
+    """Material / shop-drawing submittal (numbered SUB-001.. per job) with revision tracking and procurement dates."""
+    __tablename__ = "submittals"
+    __table_args__ = (_check_in("submittals", "status", SUBMITTAL_STATUSES),
+                      UniqueConstraint("job_id", "submittal_number", name="uq_submittals_job_number"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    submittal_number: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(200))
+    csi_division: Mapped[Optional[str]] = mapped_column(String(2), nullable=True, index=True)
+    spec_section: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    vendor_or_sub: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    submitted_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    due_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    reviewed_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    reviewer_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    lead_time_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    required_on_site_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()
+
+
+class PunchItem(Base):
+    """Closeout punch-list item (numbered PL-001.. per job). Every item signed off = final retainage can be released."""
+    __tablename__ = "punch_items"
+    __table_args__ = (_check_in("punch_items", "status", PUNCH_STATUSES), _check_in("punch_items", "priority", PUNCH_PRIORITIES),
+                      UniqueConstraint("job_id", "item_number", name="uq_punch_items_job_number"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    item_number: Mapped[str] = mapped_column(String(20))
+    room_location: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    trade: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    csi_division: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    # Subcontractors are subcontractor-role logins (user_accounts) in this app - there is no separate subcontractors table
+    assigned_sub_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    assigned_sub_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    description: Mapped[str] = mapped_column(Text)
+    priority: Mapped[str] = mapped_column(String(10), default="normal")
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    due_date: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    photo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("job_photos.id", ondelete="SET NULL"), nullable=True)
+    signoff_photo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("job_photos.id", ondelete="SET NULL"), nullable=True)
+    signed_off_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    signed_off_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    job: Mapped[Job] = relationship()

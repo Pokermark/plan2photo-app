@@ -42,6 +42,7 @@
   <button data-tab="timesheets" data-perm="timesheets.submit|timesheets.view_all"><span>&#9201;</span>Timesheets <b class="pill" id="tsBadge"></b></button>
   <button data-tab="photos" data-perm="photos.upload|photos.view"><span>&#128247;</span>Job Photos</button>
   <button data-tab="fieldops" data-perm="dailylogs.view|schedule.view"><span>&#128197;</span>Schedule &amp; Logs</button>
+  <button data-tab="closeout" data-perm="rfis.view|submittals.view|punch.view"><span>&#128203;</span>RFIs &amp; Punch</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage"><span>&#128202;</span>Accounting</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
@@ -77,6 +78,11 @@
       </form>
       <h3>My uploads for this job</h3>
       <div id="subDocList" class="queue compact"></div>
+    </div>
+    <div class="panel" id="subPunchPanel">
+      <h2>My Punch List</h2>
+      <p class="fine">Punch items assigned to you. Fix the item, then tap <b>Ready for Review</b> &mdash; Calhoun &amp; Co signs it off after inspection.</p>
+      <div id="subPunchList" class="cl-list"></div>
     </div>
   </section>
 
@@ -294,6 +300,135 @@
       <div class="panel">
         <div class="tablewrap"><table class="costing fo-tasks" id="foTaskTable"></table></div>
       </div>
+    </div>
+  </section>
+
+  <section id="tab-closeout" class="tab">
+    <div class="acct-subtabs cl-subtabs" role="tablist" aria-label="RFIs, submittals and punch list views">
+      <button type="button" class="active" role="tab" data-cl-sub="rfis">&#10067; RFIs</button>
+      <button type="button" role="tab" data-cl-sub="submittals">&#128230; Submittals</button>
+      <button type="button" role="tab" data-cl-sub="punch">&#9989; Punch Lists</button>
+    </div>
+
+    <div class="cl-pane" id="cl-rfis">
+      <div class="panel">
+        <div class="panel-h cl-head"><h2>RFIs <small class="cl-jobname"></small></h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="clNewRfi">+ New RFI</button>
+            <button type="button" class="ghost sm" id="clRfiLogPdf">&#128196; RFI Log PDF</button></span></div>
+        <p class="fine">Requests for Information to the architect, engineer or consultant. Numbered RFI-001, RFI-002&hellip; per job. Open RFIs past their due date are flagged overdue.</p>
+        <div class="acct-kpis cl-kpis" id="clRfiKpis" role="status"></div>
+        <div class="cl-filters">
+          <label>Status<select id="clRfiStatus"><option value="">All</option><option value="open">Open</option><option value="overdue">Overdue</option>
+            <option value="answered">Answered</option><option value="closed">Closed</option><option value="void">Void</option></select></label>
+          <label>CSI Division<input id="clRfiCsi" maxlength="2" inputmode="numeric" placeholder="e.g. 08"></label>
+        </div>
+      </div>
+      <div class="panel cl-formcard" id="clRfiWrap" hidden>
+        <h2 id="clRfiTitle">New RFI</h2>
+        <form id="clRfiForm" class="cl-form" autocomplete="off">
+          <label class="span2">Subject<input name="subject" maxlength="200" required placeholder="e.g. Storefront head detail at grid C"></label>
+          <label>CSI Division<input name="csi_division" maxlength="2" inputmode="numeric" placeholder="e.g. 08"></label>
+          <label>Spec Section<input name="spec_section" maxlength="40" placeholder="e.g. 08 41 13"></label>
+          <label class="span2">Assigned To (architect / engineer)<input name="assigned_to" maxlength="200" placeholder="Name or email"></label>
+          <label>Date Submitted<input name="date_submitted" type="date"></label>
+          <label>Response Due<input name="due_date" type="date"></label>
+          <label>Status<select name="status"><option value="open">Open</option><option value="answered">Answered</option><option value="closed">Closed</option><option value="void">Void</option></select></label>
+          <label class="span4">Question<textarea name="question" rows="3" maxlength="8000" required placeholder="What do you need answered?"></textarea></label>
+          <label class="span4">Official Response<textarea name="official_response" rows="3" maxlength="8000" placeholder="Paste the architect / engineer response (marks the RFI answered)"></textarea></label>
+          <label>Responded By<input name="responded_by" maxlength="200"></label>
+          <label>Response Date<input name="responded_date" type="date"></label>
+          <label class="cl-check"><input name="cost_impact" type="checkbox"> Cost impact</label>
+          <label>Cost Impact ($)<input name="cost_impact_amount" type="number" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+          <label class="cl-check"><input name="schedule_impact" type="checkbox"> Schedule impact</label>
+          <label>Schedule Impact (days)<input name="schedule_impact_days" type="number" min="0" inputmode="numeric" placeholder="0"></label>
+          <label class="span2">Notes<input name="notes" maxlength="4000" placeholder="Internal notes (optional)"></label>
+          <div class="btnrow span4"><button type="submit" class="primary">Save RFI</button><button type="button" class="ghost" id="clRfiCancel">Cancel</button></div>
+        </form>
+      </div>
+      <div class="cl-list" id="clRfiList"></div>
+    </div>
+
+    <div class="cl-pane" id="cl-submittals" hidden>
+      <div class="panel">
+        <div class="panel-h cl-head"><h2>Material Submittals <small class="cl-jobname"></small></h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="clNewSub">+ New Submittal</button></span></div>
+        <p class="fine">Shop drawings, product data and samples by CSI division. Numbered SUB-001&hellip; per job; Resubmit bumps the revision. Order-by date = required on site minus lead time.</p>
+        <div class="acct-kpis cl-kpis" id="clSubKpis" role="status"></div>
+        <div class="cl-filters">
+          <label>Status<select id="clSubStatus"><option value="">All</option><option value="pending">Pending</option><option value="submitted">Submitted</option>
+            <option value="overdue">Overdue</option><option value="approved">Approved</option><option value="approved_as_noted">Approved as Noted</option>
+            <option value="revise_resubmit">Revise &amp; Resubmit</option><option value="rejected">Rejected</option></select></label>
+          <label>CSI Division<input id="clSubCsi" maxlength="2" inputmode="numeric" placeholder="e.g. 09"></label>
+        </div>
+      </div>
+      <div class="panel cl-formcard" id="clSubWrap" hidden>
+        <h2 id="clSubTitle">New Submittal</h2>
+        <form id="clSubForm" class="cl-form" autocomplete="off">
+          <label class="span2">Title<input name="title" maxlength="200" required placeholder="e.g. Rebar shop drawings"></label>
+          <label>CSI Division<input name="csi_division" maxlength="2" inputmode="numeric" placeholder="e.g. 03"></label>
+          <label>Spec Section<input name="spec_section" maxlength="40" placeholder="e.g. 03 20 00"></label>
+          <label class="span2">Vendor / Sub<input name="vendor_or_sub" maxlength="200" placeholder="e.g. Coastal Rebar Supply"></label>
+          <label>Revision<input name="revision" type="number" min="0" inputmode="numeric" value="0"></label>
+          <label>Status<select name="status"><option value="pending">Pending</option><option value="submitted">Submitted</option><option value="approved">Approved</option>
+            <option value="approved_as_noted">Approved as Noted</option><option value="revise_resubmit">Revise &amp; Resubmit</option><option value="rejected">Rejected</option></select></label>
+          <label>Submitted<input name="submitted_date" type="date"></label>
+          <label>Review Due<input name="due_date" type="date"></label>
+          <label>Reviewed<input name="reviewed_date" type="date"></label>
+          <label>Reviewed By<input name="reviewed_by" maxlength="200"></label>
+          <label>Lead Time (days)<input name="lead_time_days" type="number" min="0" inputmode="numeric" placeholder="e.g. 42"></label>
+          <label>Required On Site<input name="required_on_site_date" type="date"></label>
+          <label class="span4">Reviewer Notes<textarea name="reviewer_notes" rows="2" maxlength="8000" placeholder="Architect / engineer comments"></textarea></label>
+          <label class="span4">Notes<input name="notes" maxlength="4000" placeholder="Internal notes (optional)"></label>
+          <div class="btnrow span4"><button type="submit" class="primary">Save Submittal</button><button type="button" class="ghost" id="clSubCancel">Cancel</button></div>
+        </form>
+      </div>
+      <div class="cl-list" id="clSubList"></div>
+    </div>
+
+    <div class="cl-pane" id="cl-punch" hidden>
+      <div class="panel">
+        <div class="panel-h cl-head"><h2>Punch List <small class="cl-jobname"></small></h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="clNewPunch">+ Add Punch Item</button>
+            <button type="button" class="ghost sm" id="clPunchPdf">&#128196; Punch List PDF</button></span></div>
+        <div class="cl-retainage" id="clRetainage" role="status"></div>
+        <div class="acct-kpis cl-kpis" id="clPunchKpis" role="status"></div>
+        <div class="cl-filters">
+          <label>Status<select id="clPunchStatus"><option value="">All</option><option value="open_all">All open</option><option value="open">Open</option>
+            <option value="in_progress">In Progress</option><option value="ready_for_review">Ready for Review</option><option value="signed_off">Signed Off</option>
+            <option value="overdue">Overdue</option></select></label>
+          <label>Room / Location<select id="clPunchRoom"><option value="">All</option></select></label>
+          <label>Trade<select id="clPunchTrade"><option value="">All</option></select></label>
+        </div>
+      </div>
+      <div class="panel cl-formcard" id="clPunchWrap" hidden>
+        <h2 id="clPunchTitle">Add Punch Item</h2>
+        <form id="clPunchForm" class="cl-form" autocomplete="off">
+          <label class="span4">Description<textarea name="description" rows="2" maxlength="4000" required placeholder="e.g. Touch up paint at door frame 104"></textarea></label>
+          <label>Room / Location<input name="room_location" maxlength="120" list="clRoomList" placeholder="e.g. Suite 101"></label>
+          <label>Trade<input name="trade" maxlength="120" list="clTradeList" placeholder="e.g. Painting"></label>
+          <label>CSI Division<input name="csi_division" maxlength="2" inputmode="numeric" placeholder="e.g. 09"></label>
+          <label>Priority<select name="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+          <label>Assigned Sub (portal)<select name="assigned_sub_id"><option value="">- none -</option></select></label>
+          <label>Or Sub / Crew Name<input name="assigned_sub_name" maxlength="200" placeholder="e.g. Bayou Painting"></label>
+          <label>Due<input name="due_date" type="date"></label>
+          <label>Status<select name="status"><option value="open">Open</option><option value="in_progress">In Progress</option><option value="ready_for_review">Ready for Review</option>
+            <option value="signed_off" data-cl-signoff-opt="1">Signed Off</option></select></label>
+          <label class="span2">Issue Photo (Job Photos)<select name="photo_id"><option value="">- no photo -</option></select></label>
+          <label class="span2">Notes (internal - hidden from subs)<input name="notes" maxlength="4000"></label>
+          <div class="btnrow span4"><button type="submit" class="primary">Save Punch Item</button><button type="button" class="ghost" id="clPunchCancel">Cancel</button></div>
+        </form>
+        <datalist id="clRoomList"></datalist><datalist id="clTradeList"></datalist>
+      </div>
+      <div class="panel cl-formcard" id="clSignoffWrap" hidden>
+        <h2 id="clSignoffTitle">Sign Off Punch Item</h2>
+        <form id="clSignoffForm" class="cl-form" autocomplete="off">
+          <label>Signed Off By<input name="signed_off_by" maxlength="120" placeholder="Default: you"></label>
+          <label class="span2">Sign-Off Photo (optional)<select name="signoff_photo_id"><option value="">- no photo -</option></select></label>
+          <label>Notes<input name="notes" maxlength="4000" placeholder="Optional"></label>
+          <div class="btnrow span4"><button type="submit" class="primary">&#10004; Sign Off</button><button type="button" class="ghost" id="clSignoffCancel">Cancel</button></div>
+        </form>
+      </div>
+      <div class="cl-list" id="clPunchList"></div>
     </div>
   </section>
 
@@ -1014,5 +1149,6 @@
 <script src="/compliance.js"></script>
 <script src="/aging_aia.js"></script>
 <script src="/field_ops.js"></script>
+<script src="/closeout.js"></script>
 </body>
 </html>
