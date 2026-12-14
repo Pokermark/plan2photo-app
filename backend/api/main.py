@@ -1294,6 +1294,51 @@ def ai_confirm(body: AiConfirmRequest, p: P, db: DB):
     return ai_assistant.confirm_action(db, p, body.action_id, body.approve)
 
 
+# ----------------------------------------------------------------------------- Phase 34 (v8.18.0): AI receipt / bill reader
+from ..services import ai_books  # noqa: E402
+from starlette.concurrency import run_in_threadpool  # noqa: E402
+
+_AIDOC = need("receipts.submit")
+
+
+@v1.get("/ai/documents", tags=["ai"], dependencies=[_AIDOC],
+        summary="AI review list: receipts / bills read by the AI and waiting for a person (status=review|posted|discarded|all)")
+def ai_documents(p: P, db: DB, status: str = "review"):
+    return ai_books.list_docs(db, p, status)
+
+
+@v1.post("/ai/documents", tags=["ai"], dependencies=[_AIDOC],
+         summary="Read receipts / vendor bills (photos, PDFs, saved .eml emails; up to 10) onto the review list. Posts nothing.")
+async def ai_documents_read(p: P, db: DB, files: Annotated[list[UploadFile], File()],
+                            provider: Annotated[Optional[str], Form()] = None):
+    items = [(f.filename or "file", f.content_type or "", await f.read()) for f in files]
+    return await run_in_threadpool(ai_books.read_documents, db, p, items, provider)
+
+
+@v1.patch("/ai/documents/{doc_id}", tags=["ai"], dependencies=[_AIDOC], summary="Edit a review row (vendor, job, CSI, GL, amounts...)")
+def ai_documents_edit(doc_id: int, body: dict, p: P, db: DB):
+    return ai_books.update_doc(db, p, doc_id, body or {})
+
+
+@v1.post("/ai/documents/post", tags=["ai"], dependencies=[_AIDOC],
+         summary="Approve review rows: each becomes a receipt or AP bill (approved at once when the login may approve receipts)")
+def ai_documents_post(body: dict, p: P, db: DB):
+    return ai_books.post_documents(db, p, [int(i) for i in (body or {}).get("ids") or []])
+
+
+@v1.post("/ai/documents/{doc_id}/discard", tags=["ai"], dependencies=[_AIDOC], summary="Take a row off the review list (nothing posts)")
+def ai_documents_discard(doc_id: int, p: P, db: DB):
+    return ai_books.discard_doc(db, p, doc_id)
+
+
+@v1.get("/ai/documents/{doc_id}/file", tags=["ai"], dependencies=[_AIDOC], summary="The original photo / PDF / email of a review row")
+def ai_documents_file(doc_id: int, p: P, db: DB):
+    d = ai_books.get_doc(db, p, doc_id)
+    mime = "text/plain; charset=utf-8" if d.mime == "text/plain" else (d.mime or "application/octet-stream")
+    return Response(d.file_bytes or b"", media_type=mime, headers={"Cache-Control": "no-store",
+                    "Content-Disposition": f'inline; filename="{(d.file_name or "document").replace(chr(34), "")}"'})
+
+
 # ----------------------------------------------------------------------------- Phase 6: Team Chat (every role)
 _CHAT = need("chat.use")
 

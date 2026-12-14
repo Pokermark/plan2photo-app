@@ -292,7 +292,7 @@ document.addEventListener("click", async ev => {
       toast("Marked reviewed"); await renderQueues(); } catch (e) { fail(e); rv.disabled = false; }
     return;
   }
-  const b = ev.target.closest("button[data-act]");
+  const b = ev.target.closest('button[data-act="ts"], button[data-act="rc"]');
   if (b) {
     let note = null;
     if (b.dataset.st === "flagged") { note = prompt("Why is this flagged? (optional)"); if (note === null) return; }

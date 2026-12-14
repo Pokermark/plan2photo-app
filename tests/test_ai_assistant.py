@@ -143,7 +143,11 @@ EXPECTED = {
                        "log_sub_draw", "list_active_time_punches"},
     "field": {"list_jobs", "list_csi_divisions", "list_my_receipts", "list_my_timesheets", "log_receipt", "log_timesheet"},
 }
-EXPECTED["pm"] = EXPECTED["owner"]
+BOOK = {"list_reports", "run_report", "find_vendors", "vendor_balance", "list_open_bills", "find_bills", "find_gl_accounts",
+        "draft_vendor_payment", "draft_check", "draft_journal_entry"}          # v8.18.0 bookkeeper tools (ai_books.py)
+EXPECTED["pm"] = EXPECTED["owner"] | {"list_reports", "run_report", "find_vendors", "vendor_balance", "list_open_bills", "find_bills"}
+EXPECTED["owner"] = EXPECTED["owner"] | BOOK
+EXPECTED["bookkeeper"] = EXPECTED["bookkeeper"] | BOOK
 
 
 @pytest.mark.parametrize("role", ["owner", "pm", "bookkeeper", "superintendent", "field"])
@@ -464,7 +468,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.17.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.18.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "navigator.onLine"):
         assert needle in js

@@ -272,6 +272,31 @@ def approve_subcontractor_draw(draw_id: int, status: Literal["approved", "paid",
                                                                   note, CHANNEL))
 
 
+# ----------------------------------------------------------------------------- Phase 34 (v8.18.0): reports + AP for the bookkeeper
+@mcp.tool(description="Run a Reports-menu report and return its table. report: trial-balance, balance-sheet, income-statement, "
+                      "gl-detail, ar-aging, ap-aging, vendor-payments, 1099-summary, job-cost-summary, job-cost-division, "
+                      "wip-schedule, payroll-register. filters: query values such as as_of, start, end (YYYY-MM-DD), "
+                      "compare (prior_year | prior_period | none), job_id, vendor, year.")
+def run_report(report: str, filters: Optional[dict] = None, company_id: Optional[int] = None) -> dict:
+    from backend.auth import service_principal
+    from backend.services import gl, reports
+    with session_scope() as s:
+        cid = _cid(s, company_id)
+        p = service_principal(cid)
+        reports.check(p, report)
+        gl.sync_postings(s, cid)
+        return reports.run(s, cid, p, report, {k: str(v) for k, v in (filters or {}).items() if v not in (None, "")})
+
+
+@mcp.tool(description="What we owe: open AP items (approved bills, on-account / reimbursable receipts, sub pay apps net of "
+                      "retainage, retainage) with open amounts, optionally for one payee (exact vendor name).")
+def open_payables(vendor: Optional[str] = None, company_id: Optional[int] = None) -> dict:
+    from backend.services import payables
+    with session_scope() as s:
+        rows = payables.open_items(s, _cid(s, company_id), payee=vendor or None)
+        return {"items": rows, "open_total": round(sum(r["open"] for r in rows), 2), "count": len(rows)}
+
+
 def main(argv: Optional[list[str]] = None) -> None:
     ap = argparse.ArgumentParser(description="Contractor Ops MCP server")
     ap.add_argument("--http", action="store_true", help="Streamable HTTP transport at /mcp")

@@ -135,6 +135,10 @@ class Receipt(Base):
     cost_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     # Phase 19 (v8.4.0): AP aging - when an on-account / reimbursable receipt or vendor bill was paid (NULL = open)
     paid_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # Phase 34 (v8.18.0): vendor invoice number + due date (AI bill reader / AP), and the AI review row it came from
+    invoice_number: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    ai_document_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     job: Mapped[Job] = relationship()
 
@@ -1541,3 +1545,32 @@ class PaycheckTime(Base):
     timesheet_entry_id: Mapped[int] = mapped_column(ForeignKey("timesheet_entries.id", ondelete="CASCADE"))
     wages: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
     labor_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+
+
+# ============================================================================= Phase 34 (v8.18.0): AI receipt / bill reader
+AI_DOC_STATUSES = ("review", "posted", "discarded")
+
+
+class AiDocument(Base):
+    """One uploaded receipt / vendor bill (photo, PDF or forwarded email) read by the AI. It sits on the review list,
+    editable, until a person approves it (then it becomes a Receipt / AP bill) or discards it. Nothing posts on its own."""
+    __tablename__ = "ai_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    uploaded_by: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(10), default="review", index=True)
+    source: Mapped[str] = mapped_column(String(10), default="upload")          # upload | email
+    file_name: Mapped[str] = mapped_column(String(200), default="")
+    mime: Mapped[str] = mapped_column(String(80), default="")
+    file_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    email_subject: Mapped[str] = mapped_column(String(300), default="")
+    provider: Mapped[str] = mapped_column(String(20), default="")
+    model: Mapped[str] = mapped_column(String(80), default="")
+    extracted: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)     # what the AI read (kept as read)
+    fields: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)        # the editable review row
+    flags: Mapped[list] = mapped_column(JSON, default=list)
+    receipt_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    posted_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -9,7 +9,7 @@
   };
   const CHIPS = {
     owner: ["Summarize job costing", "What's waiting for approval?", "MS tax on a $25k commercial CO", "Which divisions are over 85% of budget?", "Who is clocked in right now?"],
-    bookkeeper: ["What's waiting for approval?", "Summarize job costing", "Which sub draws are ready to pay?", "Who is clocked in right now?"],
+    bookkeeper: ["AP aging", "What do we owe Home Depot?", "Which bills are due this week?", "Income statement Q4 vs last year", "What's waiting for approval?", "Job cost by division for this job this month"],
     superintendent: ["Show budget vs actual by division", "Which divisions are over 85% of budget?", "Who is on the crew?", "Who is clocked in right now?"],
     field: ["Show my recent receipts", "Show my hours this week", "Which CSI division for lumber?", "What jobs can I log hours to?"],
   };
@@ -64,7 +64,8 @@
         (none ? "<br><small>Any one is enough: <code>XAI_API_KEY</code> (Grok), <code>ANTHROPIC_API_KEY</code> (Claude).</small>"
               : "<br><small>Or pick a provider marked (Ready) above.</small>");
     } else banner.hidden = true;
-    $("#aiChips").innerHTML = (CHIPS[info.role] || CHIPS.field).map(c => '<button type="button" class="aichip" data-q="' + esc(c) + '">' + esc(c) + "</button>").join("");
+    const docsBtn = can("receipts.submit") && info.role !== "field" ? '<button type="button" class="aichip aidocs-chip" data-act="docs"><span aria-hidden="true">&#128206;</span> <span>Read receipts &amp; bills</span></button>' : "";
+    $("#aiChips").innerHTML = docsBtn + (CHIPS[info.role] || CHIPS.field).map(c => '<button type="button" class="aichip" data-q="' + esc(c) + '">' + esc(c) + "</button>").join("");
     updateState();
   }
   function updateState() {
@@ -73,7 +74,7 @@
     const disabled = A.busy || off || !p || !p.configured;
     sendBtn.disabled = disabled; input.disabled = off || !p || !p.configured;
     input.placeholder = off ? "You're offline" : (p && !p.configured) ? "Add the key in Railway to chat" : "Ask a question…";
-    $$(".aichip", drawer).forEach(b => (b.disabled = disabled));
+    $$(".aichip", drawer).forEach(b => (b.disabled = b.dataset.act === "docs" ? off : disabled));
   }
 
   function welcome() {
@@ -146,6 +147,7 @@
         (r.blocked_tools || []).map(t => '<span class="aitool blocked">Not allowed for your role: ' + esc(t) + "</span>").join("");
       addBubble("bot", md(r.reply) + (used ? '<div class="aitools">' + used + "</div>" : ""));
       A.history.push({ role: "assistant", content: r.reply });
+      (r.reports || []).forEach(renderReport);
       (r.pending_actions || []).forEach(renderPending);
     } catch (e) {
       wait.remove(); A.history.pop();
@@ -157,6 +159,197 @@
   }
   function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; }
 
+  /* ---------- v8.18.0: report cards (run_report) ---------- */
+  const RNUM = { money: 1, num: 1, pct: 1 };
+  function fmtCell(v, kind) {
+    if (v === null || v === undefined || v === "") return "";
+    if (kind === "money") return Number(v).toLocaleString("en-US", { style: "currency", currency: "USD" });
+    if (kind === "pct") return Number(v).toFixed(1) + "%";
+    if (kind === "num") return Number(v).toLocaleString("en-US");
+    return String(v);
+  }
+  function qsOf(o) {
+    return new URLSearchParams(Object.entries(o || {}).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
+  }
+  async function openBlob(path, download) {
+    const w = download ? null : window.open("", "_blank");
+    try {
+      const res = await api(path), url = URL.createObjectURL(await res.blob());
+      if (download) { const a = document.createElement("a"); a.href = url; a.download = download; document.body.appendChild(a); a.click(); a.remove(); }
+      else if (w) w.location = url; else window.location = url;
+    } catch (e) { if (w) w.close(); toast(e.message, true); }
+  }
+  function renderReport(c) {
+    const el = addBubble("bot", "", "aireport");
+    const cols = c.columns || [], rows = (c.rows || []).slice(0, 25);
+    let h = '<div class="airp-h"><span class="airp-n">' + esc(c.number) + "</span> <b>" + esc(c.title) + "</b><div class='airp-sub'>" + esc(c.subtitle || "") + "</div></div>";
+    if ((c.summary || []).length) h += '<div class="airp-sum">' + c.summary.map(s => '<div><span>' + esc(s.label) + "</span><b>" + esc(fmtCell(s.value, s.kind)) + "</b></div>").join("") + "</div>";
+    h += '<div class="airp-tw"><table class="airp-t"><thead><tr>' + cols.map(x => "<th class='" + (RNUM[x.kind] ? "num" : "") + "'>" + esc(x.label) + "</th>").join("") + "</tr></thead><tbody>";
+    rows.forEach(r => {
+      const cells = r.c || {};
+      h += "<tr class='airp-" + esc(r.t || "row") + "'>" + cols.map((x, i) => {
+        const v = i === 0 && r.label && !cells[x.key] ? r.label : fmtCell(cells[x.key], x.kind);
+        return "<td class='" + (RNUM[x.kind] ? "num" : "") + "'>" + esc(v) + "</td>";
+      }).join("") + "</tr>";
+    });
+    h += "</tbody></table></div>";
+    if ((c.row_count || 0) > rows.length) h += '<div class="airp-more">' + esc(String(c.row_count - rows.length)) + " more rows - open it in Reports to see them all.</div>";
+    h += '<div class="airp-a"><button type="button" class="ghost sm" data-rp="open">Open in Reports</button>';
+    if (c.can_print) h += '<button type="button" class="ghost sm" data-rp="print">Print</button><button type="button" class="ghost sm" data-rp="pdf">PDF</button><button type="button" class="ghost sm" data-rp="csv">CSV</button>';
+    else h += '<span class="airp-np">No Print right - ask the office for Print / PDF / CSV.</span>';
+    el.innerHTML = h + "</div>";
+    el.addEventListener("click", ev => {
+      const b = ev.target.closest("[data-rp]"); if (!b) return;
+      const q = qsOf(c.params), act = b.dataset.rp;
+      if (act === "pdf") return openBlob("/v1/reports/" + c.key + "/pdf?" + q);
+      if (act === "csv") return openBlob("/v1/reports/" + c.key + "/csv?" + q, "report-" + c.key + ".csv");
+      if (window.Reports) { closeDrawer(); window.Reports.open(c.key, c.params || {}).then(() => { if (act === "print") setTimeout(() => window.print(), 400); }); }
+    });
+  }
+
+  /* ---------- v8.18.0: Read receipts & bills -> review list -> Approve & post ---------- */
+  const D = { docs: [], opt: null, files: [] };
+  function docsModal() {
+    let m = $("#aiDocs");
+    if (m) return m;
+    m = document.createElement("div");
+    m.id = "aiDocs"; m.className = "aidocs"; m.hidden = true;
+    m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true"); m.setAttribute("aria-labelledby", "aiDocsTitle");
+    m.innerHTML = '<div class="aidocs-box"><header class="aidocs-head"><h2 id="aiDocsTitle">Read receipts &amp; bills</h2>' +
+      '<button type="button" class="icon" data-dx aria-label="Close">&times;</button></header>' +
+      '<div class="aidocs-up"><label class="aidocs-drop"><input type="file" id="aiDocsFiles" multiple accept="image/*,application/pdf,.pdf,.eml,message/rfc822">' +
+      '<b>Add photos, PDFs or saved emails (.eml)</b><small>Up to 10 at a time. The AI fills in a review list - nothing posts until you approve it.</small>' +
+      '<span id="aiDocsPicked" class="aidocs-picked"></span></label>' +
+      '<button type="button" class="primary" id="aiDocsRead">Read with AI</button></div>' +
+      '<div id="aiDocsNote" class="ai-note setup" role="status" hidden></div>' +
+      '<div id="aiDocsList" class="aidocs-list" aria-live="polite"></div>' +
+      '<footer class="aidocs-foot"><label class="aidocs-all"><input type="checkbox" id="aiDocsAll"> <span>Select all</span></label>' +
+      '<button type="button" class="primary" id="aiDocsPost" disabled>Approve &amp; post selected</button></footer></div>';
+    document.body.appendChild(m);
+    m.addEventListener("click", ev => { if (ev.target === m || ev.target.closest("[data-dx]")) closeDocs(); });
+    $("#aiDocsFiles").addEventListener("change", ev => { D.files = Array.from(ev.target.files || []); $("#aiDocsPicked").textContent = D.files.map(f => f.name).join(", "); });
+    $("#aiDocsRead").addEventListener("click", readDocs);
+    $("#aiDocsPost").addEventListener("click", postDocs);
+    $("#aiDocsAll").addEventListener("change", ev => { $$(".aidoc-pick", m).forEach(c => (c.checked = ev.target.checked)); updatePost(); });
+    m.addEventListener("change", onDocChange);
+    m.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !m.hidden) closeDocs(); });
+    return m;
+  }
+  async function openDocs() {
+    const m = docsModal(); m.hidden = false; document.body.classList.add("aidocs-open");
+    await loadDocs();
+  }
+  function closeDocs() { const m = $("#aiDocs"); if (m) m.hidden = true; document.body.classList.remove("aidocs-open"); }
+  async function loadDocs() {
+    try {
+      const r = await api("/v1/ai/documents");
+      D.docs = r.documents; D.opt = r.options;
+      const note = $("#aiDocsNote");
+      if (!D.opt.reader_ready) { note.hidden = false; note.textContent = "The receipt reader needs an AI key. In Railway open contractor-ops-app > Variables and add XAI_API_KEY (Grok), ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY (ChatGPT)."; }
+      else note.hidden = true;
+      renderDocs();
+    } catch (e) { if (e.message !== "401") toast(e.message, true); }
+  }
+  async function readDocs() {
+    if (!D.files.length) { toast("Pick at least one photo, PDF or saved email (.eml)", true); return; }
+    const btn = $("#aiDocsRead"); btn.disabled = true; btn.textContent = "Reading…";
+    const fd = new FormData();
+    D.files.forEach(f => fd.append("files", f, f.name));
+    const p = cur(); if (p && p.configured) fd.append("provider", A.provider);
+    try {
+      const r = await api("/v1/ai/documents", { method: "POST", body: fd });
+      const errs = (r.errors || []).map(e => (e.file ? e.file + ": " : "") + e.error);
+      toast(r.documents.length + " read by " + r.provider_label + (errs.length ? " - " + errs.join("; ") : ""), !!errs.length);
+      D.files = []; $("#aiDocsFiles").value = ""; $("#aiDocsPicked").textContent = "";
+      await loadDocs();
+    } catch (e) {
+      const note = $("#aiDocsNote"); note.hidden = false; note.textContent = e.message;
+    } finally { btn.disabled = false; btn.textContent = "Read with AI"; }
+  }
+  const opt = (v, label, sel) => '<option value="' + esc(v) + '"' + (String(sel) === String(v) ? " selected" : "") + ">" + esc(label) + "</option>";
+  const PM = { company_card: "Company card", cash: "Cash", check: "Check", vendor_account: "On account (AP bill)", personal_reimbursable: "Personal - reimburse", other: "Other" };
+  function docCard(d) {
+    const f = d.fields || {}, o = D.opt, need = new Set(d.needs_review || []);
+    const fld = (k, label, input) => '<label class="aidoc-f' + (need.has(k) ? " need" : "") + '"><span>' + esc(label) + "</span>" + input + "</label>";
+    const inp = (k, type, extra) => '<input data-k="' + k + '" type="' + type + '" value="' + esc(f[k] === null || f[k] === undefined ? "" : f[k]) + '"' + (extra || "") + ">";
+    const bill = f.kind === "bill";
+    const flags = (d.flags || []).map(x => '<li class="aiflag ' + esc(x.level) + '">' + esc(x.message) + "</li>").join("");
+    let h = '<article class="aidoc' + (d.has_duplicate ? " dup" : "") + '" data-id="' + d.id + '">' +
+      '<div class="aidoc-h"><label class="aidoc-sel"><input type="checkbox" class="aidoc-pick"> <b>#' + d.id + "</b></label>" +
+      '<button type="button" class="linkish" data-view="' + d.id + '">' + esc(d.file_name || "document") + "</button>" +
+      (d.source === "email" ? ' <span class="aidoc-src">from email: ' + esc(d.email_subject) + "</span>" : "") +
+      '<span class="aidoc-by">' + esc(d.provider) + " · " + esc(d.uploaded_by) + '</span><button type="button" class="ghost sm" data-discard="' + d.id + '">Discard</button></div>' +
+      (flags ? '<ul class="aiflags">' + flags + "</ul>" : "") + '<div class="aidoc-g">' +
+      fld("kind", "Type", '<select data-k="kind">' + opt("receipt", "Receipt (paid)", f.kind) + opt("bill", "AP bill (pay later)", f.kind) + "</select>") +
+      fld("vendor", "Vendor", inp("vendor", "text")) +
+      fld("date", "Date", inp("date", "date")) +
+      fld("invoice_number", "Invoice #", inp("invoice_number", "text")) +
+      (bill ? fld("due_date", "Due date", inp("due_date", "date")) :
+        fld("payment_method", "Paid with", '<select data-k="payment_method">' + Object.keys(PM).filter(k => k !== "vendor_account").map(k => opt(k, PM[k], f.payment_method)).join("") + "</select>")) +
+      fld("job_id", "Job", '<select data-k="job_id"><option value="">Pick a job</option>' + o.jobs.map(j => opt(j.id, j.label + (j.status !== "active" ? " (" + j.status + ")" : ""), f.job_id)).join("") + "</select>") +
+      fld("csi_code", "Cost code (CSI)", '<select data-k="csi_code">' + o.csi.map(c => opt(c.code, c.code + " " + c.title, f.csi_code)).join("") + "</select>") +
+      fld("gl_account", "GL account", '<select data-k="gl_account">' + o.gl.map(g => opt(g.account, g.label, f.gl_account)).join("") + "</select>") +
+      fld("subtotal", "Subtotal", inp("subtotal", "number", ' step="0.01" inputmode="decimal"')) +
+      fld("tax", "Tax", inp("tax", "number", ' step="0.01" inputmode="decimal"')) +
+      fld("total", "Total", inp("total", "number", ' step="0.01" inputmode="decimal"')) +
+      '<label class="aidoc-f wide"><span>Description</span>' + inp("description", "text") + "</label></div>";
+    const why = [f.job_reason ? "Job: " + f.job_reason : "", f.csi_reason ? "Cost code: " + f.csi_reason : ""].filter(Boolean).join(" · ");
+    if (why) h += '<div class="aidoc-why">' + esc(why) + "</div>";
+    if ((f.line_items || []).length) h += '<details class="aidoc-items"><summary>' + f.line_items.length + " line items</summary><ul>" +
+      f.line_items.map(i => "<li>" + esc(i.description) + (i.amount !== null && i.amount !== undefined ? " - " + esc(fmtCell(i.amount, "money")) : "") + "</li>").join("") + "</ul></details>";
+    if (d.has_duplicate) h += '<label class="aidoc-dupok"><input type="checkbox" data-k="allow_duplicate"' + (f.allow_duplicate ? " checked" : "") + "> Post anyway (I checked - it is not a duplicate)</label>";
+    if (bill && !o.can_post_bills) h += '<div class="aidoc-why warn">Your login can\'t enter AP bills - change Type to Receipt or ask the office.</div>';
+    return h + "</article>";
+  }
+  function renderDocs() {
+    const list = $("#aiDocsList");
+    list.innerHTML = D.docs.length ? D.docs.map(docCard).join("") :
+      '<div class="aidocs-empty">Nothing on the review list. Add photos, PDFs or saved emails above, then tap Read with AI.</div>';
+    $("#aiDocsAll").checked = false; updatePost();
+  }
+  function selected() { return $$(".aidoc-pick:checked", $("#aiDocs")).map(c => Number(c.closest(".aidoc").dataset.id)); }
+  function updatePost() {
+    const n = selected().length, b = $("#aiDocsPost");
+    b.disabled = !n; b.innerHTML = "<span>Approve &amp; post selected</span>" + (n ? " <b>(" + n + ")</b>" : "");
+  }
+  async function onDocChange(ev) {
+    const t = ev.target;
+    if (t.classList.contains("aidoc-pick")) return updatePost();
+    const k = t.dataset.k, card = t.closest(".aidoc"); if (!k || !card) return;
+    const id = Number(card.dataset.id), val = t.type === "checkbox" ? t.checked : t.value;
+    try {
+      const d = await api("/v1/ai/documents/" + id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [k]: val }) });
+      const i = D.docs.findIndex(x => x.id === id); D.docs[i] = d;
+      const wasPicked = card.querySelector(".aidoc-pick").checked;
+      card.outerHTML = docCard(d);
+      if (wasPicked) $('.aidoc[data-id="' + id + '"] .aidoc-pick').checked = true;
+      updatePost();
+    } catch (e) { toast(e.message, true); }
+  }
+  async function onDocClick(ev) {
+    const v = ev.target.closest("[data-view]");
+    if (v) return openBlob("/v1/ai/documents/" + v.dataset.view + "/file");
+    const x = ev.target.closest("[data-discard]");
+    if (x) {
+      try { await api("/v1/ai/documents/" + x.dataset.discard + "/discard", { method: "POST" }); await loadDocs(); }
+      catch (e) { toast(e.message, true); }
+    }
+  }
+  async function postDocs() {
+    const ids = selected(); if (!ids.length) return;
+    const b = $("#aiDocsPost"); b.disabled = true;
+    try {
+      const r = await api("/v1/ai/documents/post", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+      const bad = r.results.filter(x => !x.ok);
+      const pend = r.results.filter(x => x.ok && x.status === "pending").length;
+      toast(r.posted + " posted" + (pend ? " (" + pend + " waiting for approval)" : "") + (bad.length ? " - " + bad.map(x => x.error).join("; ") : ""), !!bad.length);
+      await loadDocs();
+      if (r.posted && typeof refreshAll === "function") refreshAll();
+    } catch (e) { toast(e.message, true); } finally { updatePost(); }
+  }
+  window.CoAIDocs = { open: openDocs, close: closeDocs };
+
   /* ---------- wiring ---------- */
   $("#askAiBtn").addEventListener("click", () => (A.open ? closeDrawer() : openDrawer()));
   $("#aiClose").addEventListener("click", closeDrawer);
@@ -167,10 +360,10 @@
   $("#aiForm").addEventListener("submit", e => { e.preventDefault(); send(input.value); });
   input.addEventListener("input", autosize);
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input.value); } });
-  drawer.addEventListener("click", e => { const c = e.target.closest(".aichip"); if (c && !c.disabled) send(c.dataset.q); });
+  drawer.addEventListener("click", e => { const c = e.target.closest(".aichip"); if (!c || c.disabled) return; if (c.dataset.act === "docs") openDocs(); else send(c.dataset.q); });
   window.addEventListener("online", updateState); window.addEventListener("offline", updateState);
   window.addEventListener("co:signed-in", () => { $("#askAiBtn").hidden = !!(S.me && S.me.role === "subcontractor"); });
-  window.addEventListener("co:signed-out", () => { $("#askAiBtn").hidden = true; reset(); });
+  window.addEventListener("co:signed-out", () => { $("#askAiBtn").hidden = true; closeDocs(); reset(); });
   $("#askAiBtn").hidden = !S.me;
   window.CoAskAI = { open: openDrawer, close: closeDrawer };
 })();

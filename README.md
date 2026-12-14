@@ -595,3 +595,13 @@ earned revenue and over / under billing are pre-tax.
   or that treat scope "/" as covering every path, /field can still be reported as already installed while the main
   Contractor Ops app is installed. A manifest scope is one path prefix, and there is no shipped way to exclude /field from "/".
 - Field app cache: co-field-v8.17.0; main app cache: co-shell-v8.17.0. Tests: tests/test_phase33_field_install.py.
+
+## Phase 34 (v8.18.0): Ask AI runs the books for the bookkeeper
+
+- Read receipts & bills (Ask AI > "Read receipts & bills"): upload photos, PDFs or saved emails (.eml, up to 10 at a time). The AI (Claude, ChatGPT or Grok; whichever key is set) reads vendor, date, invoice number, due date, line items, tax and total, matches the vendor, suggests the job (job number/name on the document, otherwise the vendor's last job), the CSI cost code (Auto-CSI inside the job's budget) and the GL account (the job-cost account for the cost type, same as GL posting). Everything lands on an editable review list; nothing posts until a person ticks rows and taps Approve & post. Flags: low confidence (< 70%), missing fields, subtotal + tax not equal to total, line items not equal to subtotal, new vendor, no job, odd dates, and possible duplicates (same vendor + invoice number + amount, in posted receipts/bills or an earlier review row), which need "Post anyway". Bills post as AP bills (needs the Save right on AP / ap.enter); receipts auto-approve only for logins with receipts.approve. Without an AI key the reader says which Railway variable to add and saves nothing. Grok reads PDFs only when pdftotext is installed on the server.
+- Reports on request: the assistant runs any Reports-menu report (list_reports / run_report) with filters, shows a card with Open in Reports, and offers Print / PDF / CSV only when the login's Security Group has the Print right. Window access and GL source security are the same as the Reports menu.
+- Money questions and drafts: find_vendors, vendor_balance ("what do we owe Home Depot"), list_open_bills ("which bills are due this week"), find_bills, find_gl_accounts; draft_vendor_payment / draft_check (needs Print Checks) and draft_journal_entry (needs GL Save) only create a "Waiting for your OK" card - nothing is saved until a person taps Confirm. Checks go to the register as "to be printed".
+- Every AI read, edit, post, discard, tool call and confirm is written to the audit log (ai.doc_*, ai.tool, ai.confirm).
+- MCP server: run_report and open_payables tools.
+- Rendering hook: ai_assistant.register_tool lets a future render tool plug into Ask AI (see the "Rendering tab hook" comment).
+- Bills now keep an invoice number and due date; AP aging uses the due date when entered.

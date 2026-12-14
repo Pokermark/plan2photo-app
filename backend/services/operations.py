@@ -622,6 +622,7 @@ def serialize_receipt(r: m.Receipt) -> dict:
         "file_url": f"/v1/receipts/{r.id}/file" if r.file_path else None, "status": r.status,
         "approved_by": r.approved_by, "reviewed_by": r.reviewed_by, "reviewed_at": _iso(r.reviewed_at),
         "review_note": r.review_note, "created_at": _iso(r.created_at),
+        "invoice_number": r.invoice_number, "due_date": r.due_date.isoformat() if r.due_date else None,
     }
 
 

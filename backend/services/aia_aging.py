@@ -204,7 +204,7 @@ def ap_items(session: Session, company_id: int, as_of: date) -> tuple[list[dict]
         party = f"{r.submitted_by or 'Employee'} (Reimbursable)" if reimb else r.vendor
         rows.append(_row("vendor_bill" if jt else ("reimbursement" if reimb else "receipt"), r.id, party, jobs.get(r.job_id),
                          ("JobTread vendor bill" if jt else ("Reimbursable receipt" if reimb else "On-account receipt"))
-                         + (f" - {r.description}" if r.description else ""), r.receipt_date, r.receipt_date + timedelta(days=30),
+                         + (f" - {r.description}" if r.description else ""), r.receipt_date, r.due_date or (r.receipt_date + timedelta(days=30)),
                          _d(r.amount) - applied.get(("receipt", r.id), ZERO), as_of, {"csi_division": r.csi_code}))
     subs = {s.id: s for s in session.scalars(select(m.Subcontract).where(m.Subcontract.company_id == company_id))}
     retainage: dict[str, dict] = defaultdict(lambda: {"amount": ZERO})
@@ -241,8 +241,8 @@ def ap_aging(session: Session, company_id: int, as_of: Any = None) -> dict:
     return {"as_of": ref.isoformat(), "kind": "ap", "items": rows, "vendors": s["summary"], "totals": s["totals"],
             "buckets": [{"key": b, "label": BUCKET_LABELS[b]} for b in BUCKETS],
             "method": "Open payables: approved on-account / reimbursable receipts and JobTread vendor bills with no paid "
-                      "date, plus sub pay apps not yet paid (net of retainage). Aged by days past due (invoice date + 30 "
-                      "days). Retainage payable (approved draws + open commitments) is due at completion and shown "
+                      "date, plus sub pay apps not yet paid (net of retainage). Aged by days past due (the bill's due date when "
+                      "entered, otherwise invoice date + 30 days). Retainage payable (approved draws + open commitments) is due at completion and shown "
                       "separately."}
 
 

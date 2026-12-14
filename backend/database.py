@@ -83,7 +83,7 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
 # Railway PostgreSQL database that already has jobs / time_punches from earlier phases). Every column added after
 # a release goes in this list so existing PostgreSQL and SQLite databases upgrade themselves on startup.
 # (table, column, SQLAlchemy type, SQL DEFAULT or None)  -  all additive, nullable, idempotent.
-from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, LargeBinary, String, Text  # noqa: E402
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, LargeBinary, String, Text  # noqa: E402
 
 STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     # Phase 7: jobsite geofence + punch distances
@@ -125,6 +125,10 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("user_accounts", "field_app_only", Boolean(), None),
     # Phase 29 (v8.13.0): GL posting options (labor burden, AIA pay apps, JobTread payments, contractor's tax)
     ("gl_settings", "options", JSON(), None),
+    # Phase 34 (v8.18.0): AI bill reader - invoice number, due date, source review row on receipts / AP bills
+    ("receipts", "invoice_number", String(80), None),
+    ("receipts", "due_date", Date(), None),
+    ("receipts", "ai_document_id", Integer(), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (
