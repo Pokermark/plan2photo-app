@@ -42,11 +42,23 @@ STAGES = {
 CONTROLLED = {"quality", "resolution_x", "resolution_y", "samples", "adaptive_threshold", "device"}
 TERMINAL = ("succeeded", "failed")
 SCENE_LABELS = {"exterior_gulf_coast": "Exterior - Gulf Coast home", "interior_kitchen": "Interior - Kitchen",
-                "interior_bathroom": "Interior - Bathroom", "interior_living_room": "Interior - Living room"}
+                "interior_bathroom": "Interior - Bathroom", "interior_living_room": "Interior - Living room",
+                "backyard_pool": "Backyard - Pool & landscape"}
+EXTERIOR_SCENES = ("backyard_pool",)          # outdoor scenes whose key does not start with "exterior"
 GROUP_OF = {"camera_preset": "Camera & light", "time_of_day": "Camera & light", "lighting_mood": "Camera & light",
-            "lighting_preset": "Camera & light", "seed": "Camera & light"}
+            "lighting_preset": "Camera & light", "seed": "Camera & light",
+            # v8.21.0 backyard pool scene (render service v0.5.0)
+            "pool_shape": "Pool", "pool_feature": "Pool", "interior_finish": "Pool", "waterline_tile": "Pool", "coping": "Pool",
+            "pool_length_ft": "Pool", "pool_width_ft": "Pool",
+            "deck_material": "Hardscape & rocks", "deck_width_ft": "Hardscape & rocks", "rock_feature": "Hardscape & rocks", "retaining_wall": "Hardscape & rocks",
+            "landscaping_density": "Landscaping", "bed_cover": "Landscaping", "landscape_lighting": "Landscaping",
+            "lawn_style": "Landscaping", "grass_density": "Landscaping"}
+GROUP_ORDER = {"Pool": 0, "Hardscape & rocks": 1, "Landscaping": 2, "Style & materials": 3, "Camera & light": 4, "Size": 5}
+FIELD_LABELS = {"pool_feature": "Spa / tanning ledge", "rock_feature": "Rocks / grotto", "interior_finish": "Pool interior finish",
+                "landscaping_density": "Landscaping density", "bed_cover": "Bed cover (pine straw, mulch, river rock)",
+                "landscape_lighting": "Landscape lighting", "deck_material": "Deck material", "deck_width_ft": "Deck width (ft)"}
 NOT_SUPPORTED = ("Plan / drawing upload (the service builds each scene from the options and sizes below)",
-                 "Commercial buildings (the service has a Gulf Coast home exterior and three interior rooms)",
+                 "Commercial buildings (the service has a Gulf Coast home exterior, a backyard pool scene and three interior rooms)",
                  "Cancel a render once it starts", "A progress percentage or a cost per render")
 NO_KEY = ("The render service is not connected. In Railway open contractor-ops-app > Variables and add "
           "ARCH_RENDER_API_KEY (the same key the arch-render-plugin service uses). Nothing was rendered.")
@@ -166,7 +178,7 @@ def _fields(scene: dict, raw: dict) -> list[dict]:
     for name, d in props.items():
         if name in CONTROLLED:
             continue
-        f = {"name": name, "label": _words(name), "help": d.get("description") or "", "default": defaults.get(name, d.get("default")),
+        f = {"name": name, "label": FIELD_LABELS.get(name) or _words(name), "help": d.get("description") or "", "default": defaults.get(name, d.get("default")),
              "group": GROUP_OF.get(name) or ("Size" if name.endswith(("_ft", "_in")) or name in ("stories", "roof_pitch") else "Style & materials")}
         ev = _enum(d)
         if ev is not None:
@@ -182,8 +194,7 @@ def _fields(scene: dict, raw: dict) -> list[dict]:
         if name == "seed":
             f.update(label="Variation number", help="Change it for a different landscaping / prop arrangement", group="Camera & light")
         out.append(f)
-    order = {"Style & materials": 0, "Camera & light": 1, "Size": 2}
-    return sorted(out, key=lambda f: order[f["group"]])
+    return sorted(out, key=lambda f: GROUP_ORDER.get(f["group"], 3))
 
 
 def options() -> dict:
@@ -196,7 +207,7 @@ def options() -> dict:
         raw = _raw_presets()
     except ops.ServiceError as e:
         return {**base, "ok": False, "message": str(e), "scenes": []}
-    scenes = [{"key": k, "label": SCENE_LABELS.get(k, _words(k)), "kind": "exterior" if k.startswith("exterior") else "interior",
+    scenes = [{"key": k, "label": SCENE_LABELS.get(k, _words(k)), "kind": "exterior" if k.startswith("exterior") or k in EXTERIOR_SCENES else "interior",
                "description": v.get("description") or "", "fields": _fields(v, raw)} for k, v in (raw.get("scene_types") or {}).items()]
     return {**base, "ok": True, "message": "", "scenes": scenes}
 

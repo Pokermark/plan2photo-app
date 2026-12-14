@@ -389,7 +389,7 @@ def test_frontend_and_spanish():
     for en, es in (("Read receipts & bills", "Leer recibos y facturas"), ("Approve & post", "Aprobar y registrar"),
                    ("Post anyway", "Registrar de todos modos")):
         assert f'"{en}": "{es}"' in d
-    assert "co-shell-v8.20.0" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v8.21.0" in (FRONTEND / "sw.js").read_text()
     # the queue Approve/Flag click handler must not grab the Ask AI buttons (Confirm / Cancel / Read receipts)
     app = (FRONTEND / "app.js").read_text()
     assert 'button[data-act="ts"], button[data-act="rc"]' in app and 'closest("button[data-act]")' not in app
@@ -397,7 +397,7 @@ def test_frontend_and_spanish():
 
 def test_version_8_18_0(client):
     from backend import __version__
-    assert __version__ == "8.20.0" and client.get("/health").json()["version"] == "8.20.0"
+    assert __version__ == "8.21.0" and client.get("/health").json()["version"] == "8.21.0"
 
 
 def test_mcp_report_and_open_payables(seeded):

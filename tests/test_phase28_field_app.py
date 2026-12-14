@@ -383,7 +383,7 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
     js = (FRONTEND / "field.js").read_text()
     assert 'register("/field-sw.js", { scope: "/field", updateViaCache: "none" })' in js and "controllerchange" in js
     main = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.20.0"' in main
+    assert 'const VERSION = "co-shell-v8.21.0"' in main
     assert 'startsWith("co-field-")' in main                                            # the main worker never wipes the field caches
     assert '"/field"' in main and '"/tabbar.js"' in main
 
