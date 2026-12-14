@@ -1,0 +1,86 @@
+/* Contractor Ops - report drill-down (v8.10.0). Colors come from the theme variables in styles.css / themes.css. */
+/* the "this is clickable" cue: dotted underline + pointer on every drillable number; a small chevron on cards */
+[data-dd],[data-dd-rec]{cursor:pointer}
+td[data-dd]{text-decoration:underline dotted var(--accent);text-decoration-thickness:1.5px;text-underline-offset:4px}
+td[data-dd]:hover,td[data-dd]:focus-visible,.acct-kpi[data-dd]:hover,.acct-kpi[data-dd]:focus-visible{background:color-mix(in srgb,var(--accent) 14%,transparent);text-decoration-style:solid;outline:none}
+small[data-dd]{text-decoration:underline dotted var(--accent);text-underline-offset:3px}small[data-dd]:hover{text-decoration-style:solid}
+.card[data-dd]{position:relative;transition:border-color .12s,transform .12s}
+.card[data-dd]::after,.acct-kpi[data-dd]::after{content:"\203A";position:absolute;right:10px;top:8px;color:var(--accent);font-size:20px;font-weight:700;line-height:1}
+.acct-kpi[data-dd]{position:relative}
+.card[data-dd]:hover,.card[data-dd]:focus-visible{border-color:var(--accent);outline:none;transform:translateY(-1px)}
+[data-dd]:focus-visible,[data-dd-rec]:focus-visible,.dd-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+tr[data-dd-rec]:hover td,td[data-dd-rec]:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+td[data-dd-rec] b{text-decoration:underline dotted var(--accent);text-underline-offset:3px}
+.dd-hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+.dd-hint b{color:var(--accent)}
+
+/* the sheet */
+body.dd-open{overflow:hidden}
+#ddBackdrop{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;justify-content:flex-end;align-items:stretch}
+#ddBackdrop[hidden]{display:none}
+#ddPanel{background:var(--panel);color:var(--text);width:min(760px,100vw);height:100dvh;display:flex;flex-direction:column;border-left:1px solid var(--line);box-shadow:-8px 0 30px var(--shadow);outline:none}
+.dd-head{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:3px solid var(--accent);background:var(--hdr-bg);color:var(--hdr-text)}
+.dd-head button.ghost{color:var(--hdr-text);border-color:var(--hdr-line)}
+.dd-titles{flex:1;min-width:0}
+.dd-titles h2{margin:0;font-size:18px;line-height:1.2;overflow-wrap:anywhere}
+.dd-sub{color:var(--hdr-muted);font-size:12px;overflow-wrap:anywhere}
+.dd-x{font-size:26px;line-height:1;width:44px;padding:0}
+.dd-back{white-space:nowrap}
+.dd-body{flex:1;overflow:auto;padding:12px 14px calc(18px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+.dd-sum{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.dd-ok{color:var(--ok-fg);background:var(--ok-bg);border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700}
+.dd-bad{color:var(--bad-fg);background:var(--bad-bg);border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700}
+.dd-fine{color:var(--muted);font-size:12px;margin:4px 0}
+.dd-msg{color:var(--muted);padding:14px 4px}.dd-err{color:var(--bad-fg)}
+.dd-head-row,.dd-row{display:grid;grid-template-columns:92px minmax(110px,1.1fr) minmax(120px,1.8fr) 96px 104px 44px;gap:8px;align-items:center}
+.dd-head-row{padding:6px 8px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid var(--line);margin-top:8px}
+.dd-head-row .r{text-align:right}
+.dd-list{display:flex;flex-direction:column}
+.dd-row{padding:9px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px;border-radius:6px}
+.dd-row:hover{background:var(--panel2)}
+.dd-c{min-width:0;overflow-wrap:anywhere}
+.dd-who b{display:block;font-weight:600}.dd-who small{display:block;color:var(--muted);font-size:11px}
+.dd-amt{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.dd-amt.neg,.dd-total b.neg{color:var(--bad-fg)}
+.dd-cue{display:flex;gap:4px;align-items:center;justify-content:flex-end;color:var(--accent);font-style:normal}
+.dd-cue i{font-style:normal;font-size:20px;line-height:1}
+.dd-clip{font-size:15px}.dd-maybe{opacity:.45}
+.dd-group{margin:14px 0 2px;padding:4px 8px;font-size:12px;font-weight:700;color:var(--accent2);border-left:3px solid var(--accent);background:var(--panel2);border-radius:4px}
+.dd-total{display:flex;justify-content:space-between;align-items:center;padding:12px 8px;margin-top:6px;border-top:2px solid var(--accent);font-size:18px;font-weight:800;position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));padding-bottom:calc(14px + env(safe-area-inset-bottom));background:var(--panel)}
+.dd-excl{margin-top:14px;border:1px dashed var(--line);border-radius:8px;padding:6px 10px}.dd-excl summary{cursor:pointer;color:var(--muted);font-weight:600}
+.dd-excl .dd-row{opacity:.8}
+.dd-h3{margin:16px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.dd-dl{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:0;margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.dd-dl dt,.dd-dl dd{margin:0;padding:8px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.dd-dl dt{color:var(--muted);font-size:13px;background:var(--panel2)}.dd-dl dd{font-weight:600}
+.dd-dl dt:last-of-type,.dd-dl dd:last-of-type{border-bottom:none}
+.dd-att{margin:0 0 12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--sunk)}
+.dd-att figcaption{padding:8px 10px;background:var(--panel2)}.dd-att figcaption small{display:block;color:var(--muted);font-size:12px}
+.dd-img{display:block;max-width:100%;max-height:60vh;margin:0 auto;object-fit:contain;background:#fff}
+.dd-pdf{display:block;width:100%;height:60vh;border:0;background:#fff}
+.dd-btns{display:flex;gap:8px;flex-wrap:wrap;padding:8px 10px}
+a.dd-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}
+a.dd-btn.ghost{background:transparent;color:var(--text);border-color:var(--line)}
+.dd-nodoc{border:1px dashed var(--line);border-radius:10px;padding:12px 14px;background:var(--panel2)}.dd-nodoc p{margin:4px 0 0;color:var(--muted)}
+
+/* phones: a full-screen sheet; each row becomes a two-line card */
+@media (max-width:700px){
+  #ddBackdrop{background:var(--panel)}
+  #ddPanel{width:100vw;height:100dvh;border-left:none}
+  .dd-head{padding:10px 10px;padding-top:calc(10px + env(safe-area-inset-top))}
+  .dd-head-row{display:none}
+  .dd-row{grid-template-columns:1fr auto;grid-template-areas:"who amt" "desc desc" "date st" ;row-gap:3px;padding:11px 8px}
+  .dd-who{grid-area:who}.dd-amt{grid-area:amt;font-size:16px}.dd-desc{grid-area:desc;color:var(--muted);font-size:13px}
+  .dd-date{grid-area:date;color:var(--muted);font-size:12px}.dd-st{grid-area:st;text-align:right}
+  .dd-cue{display:none}
+  .dd-row[data-rid]::after{content:none}
+  .dd-dl{grid-template-columns:1fr}.dd-dl dt{border-bottom:none;padding-bottom:0;background:transparent;font-size:12px}.dd-dl dd{padding-top:2px}
+  .dd-img{max-height:55vh}.dd-pdf{height:50vh}
+  .dd-back{padding:8px 10px;font-size:14px}
+}
+/* phones: keep the division name on screen while the number columns scroll sideways, so every number is reachable */
+@media (max-width:759px){
+  #costTable td:first-child,#costTable th:first-child{position:sticky;left:0;z-index:1;background:var(--panel);white-space:normal;min-width:112px;max-width:34vw;box-shadow:2px 0 0 var(--line)}
+  #costTable td:first-child small{white-space:normal}
+}
+@media (prefers-reduced-motion:reduce){.card[data-dd]{transition:none}}

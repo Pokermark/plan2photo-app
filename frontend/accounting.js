@@ -14,6 +14,8 @@
     closed: "closed", void: "rejected", active: "active", completed: "completed", submitted: "submitted", rejected: "rejected", flagged: "flagged" };
   const A = { sub: "ledger", ct: "", source: "", q: "", open: new Set(), subcodes: [], wip: null, editSc: null, ledger: null };
   const E = { id: null, kind: "actual", saving: false };
+  const REC_TYPE = { receipt: "receipt", vendor_bill: "receipt", sub_pay_app: "draw", labor: "timesheet", subcontract: "subcontract", commitment: "commitment", manual_entry: "cost_entry" };
+  const recAttrs = i => REC_TYPE[i.source] ? " data-dd-rec='" + REC_TYPE[i.source] + "' data-dd-id='" + i.ref_id + "' data-dd-job='" + S.jobId + "' tabindex='0' role='button' title='Show the details and documents for this record'" : "";
   const money = v => (typeof usd === "function" ? usd(v) : "$" + Number(v || 0).toFixed(2));
   const pct = v => (v == null ? "&ndash;" : Number(v).toFixed(1) + "%");
   const tag = (cls, txt) => "<span class='tag " + esc(cls || "") + "'>" + esc(txt) + "</span>";
@@ -21,7 +23,7 @@
   const active = () => document.body.dataset.tab === "accounting";
   const allowed = () => S.me && can(PERM);
   const job = () => (S.jobs || []).find(j => String(j.id) === String(S.jobId));
-  const kpi = (label, value, cls) => "<div class='acct-kpi " + (cls || "") + "'><small>" + esc(label) + "</small><b>" + value + "</b></div>";
+  const kpi = (label, value, cls, dd) => "<div class='acct-kpi " + (cls || "") + "'" + (dd || "") + "><small>" + esc(label) + "</small><b>" + value + "</b></div>";
 
   function setJobNames() {
     const j = job();
@@ -89,7 +91,7 @@
       "<table class='costing list acct-items'><tr><th>Date</th><th>Source</th><th>Vendor / Worker</th><th>Description</th><th>Sub-code</th><th>Type</th><th>Status</th><th class='num'>Amount</th><th class='num'>Retainage</th><th></th></tr>" +
       d.items.map(i => {
         const man = i.source === "manual_entry";
-        return "<tr class='acct-b-" + esc(i.bucket) + "'><td>" + esc(i.date || "") + "</td><td>" + tag(SRC_TAG[i.source], i.source_label) + "</td><td>" + esc(i.vendor_or_worker) +
+        return "<tr class='acct-b-" + esc(i.bucket) + "'" + recAttrs(i) + "><td>" + esc(i.date || "") + "</td><td>" + tag(SRC_TAG[i.source], i.source_label) + "</td><td>" + esc(i.vendor_or_worker) +
           "</td><td class='div'>" + esc(i.description) + (man ? "<small>" + qtyLine(i) + (i.invoice_number ? " &middot; Inv/Rcpt # " + esc(i.invoice_number) : "") + (i.notes ? " &middot; " + esc(i.notes) : "") + "</small>" : "") +
           "</td><td>" + esc(i.subcode || "") + "</td><td>" + esc(CT_LABEL[i.cost_type] || i.cost_type) + "</td><td>" + tag(ST_TAG[i.status], i.status) +
           "</td><td class='num'>" + money(i.amount) + "</td><td class='num'>" + (i.retainage ? money(i.retainage) : "") + "</td>" + (man ? entryActs(i) : "<td></td>") + "</tr>";
@@ -106,9 +108,9 @@
     const s = L.summary;
     const src = $("#acctSource");
     if (src.options.length <= 1) src.innerHTML = "<option value=''>All sources</option>" + L.sources.map(x => "<option value='" + esc(x.key) + "'>" + esc(x.label) + "</option>").join("");
-    $("#acctKpis").innerHTML = kpi("Revised Budget", money(s.revised_budget)) + kpi("Committed", money(s.committed)) + kpi("Actual Cost", money(s.actual)) +
-      kpi("Remaining", money(s.remaining_budget), s.remaining_budget < 0 ? "bad" : "") + kpi("Projected Final", money(s.projected_final_cost), s.projected_variance < 0 ? "bad" : "ok") +
-      kpi("Retainage Held", money(s.retainage_held)) + kpi("Pending (not in actual)", money(s.pending)) +
+    $("#acctKpis").innerHTML = kpi("Revised Budget", money(s.revised_budget), "", ddAttrs("l_budget")) + kpi("Committed", money(s.committed), "", ddAttrs("l_committed")) + kpi("Actual Cost", money(s.actual), "", ddAttrs("l_actual")) +
+      kpi("Remaining", money(s.remaining_budget), s.remaining_budget < 0 ? "bad" : "", ddAttrs("l_remaining")) + kpi("Projected Final", money(s.projected_final_cost), s.projected_variance < 0 ? "bad" : "ok") +
+      kpi("Retainage Held", money(s.retainage_held)) + kpi("Pending (not in actual)", money(s.pending), "", ddAttrs("l_pending")) +
       (wip ? kpi("Earned Revenue (WIP)", money(wip.earned_revenue)) + kpi("Est. Gross Profit", money(wip.estimated_gross_profit) + " <small>" + pct(wip.gross_margin_pct) + "</small>", wip.estimated_gross_profit < 0 ? "bad" : "ok") : "");
     const ct = s.cost_types, tot = Object.values(ct).reduce((a, b) => a + (b.actual || 0), 0) || 1;
     $("#acctCtBar").innerHTML = "<div class='acct-bar'>" + Object.keys(CT_LABEL).map(k => ct[k].actual > 0 ?
@@ -123,13 +125,13 @@
         (d.manual_budget ? "<small>incl. " + money(d.manual_budget) + " takeoff items</small>" : "") +
         "<span class='acct-rowacts'><button type='button' class='primary sm' data-add-item='" + esc(d.csi_code) + "'>+ Add Item</button>" +
         "<button type='button' class='ghost sm' data-add-sc='" + esc(d.csi_code) + "'>+ Sub-Code</button></span></td>" +
-        "<td>" + money(d.revised_budget) + "</td><td>" + money(d.committed) + "</td><td>" + money(d.actual) + "</td>" +
-        "<td class='" + (d.remaining < 0 ? "acct-neg" : "") + "'>" + money(d.remaining) + "</td><td class='" + (d.variance < 0 ? "acct-neg" : "") + "'>" + money(d.projected_final_cost) + "</td>" +
+        "<td" + ddAttrs("l_budget", d.csi_code) + ">" + money(d.revised_budget) + "</td><td" + ddAttrs("l_committed", d.csi_code) + ">" + money(d.committed) + "</td><td" + ddAttrs("l_actual", d.csi_code) + ">" + money(d.actual) + "</td>" +
+        "<td class='" + (d.remaining < 0 ? "acct-neg" : "") + "'" + ddAttrs("l_remaining", d.csi_code) + ">" + money(d.remaining) + "</td><td class='" + (d.variance < 0 ? "acct-neg" : "") + "'>" + money(d.projected_final_cost) + "</td>" +
         "<td>" + tag(d.alert, pct(d.percent_spent)) + "</td><td>" + (d.item_count + d.budget_item_count) + "</td></tr>" +
         (open ? "<tr class='acct-detail'><td colspan='8'>" + itemsTable(d) + "</td></tr>" : "");
     }).join("");
     t.innerHTML = head + (rows || "<tr><td colspan='8' class='empty'>No costs on this job yet" + (A.ct || A.q || A.source ? " for this filter" : "") + ". Tap <b>+ Add Material / Cost</b> to start your own line items.</td></tr>") +
-      "<tr class='total'><td>Total</td><td>" + money(s.revised_budget) + "</td><td>" + money(s.committed) + "</td><td>" + money(s.actual) + "</td><td>" + money(s.remaining_budget) +
+      "<tr class='total'><td>Total</td><td" + ddAttrs("l_budget") + ">" + money(s.revised_budget) + "</td><td" + ddAttrs("l_committed") + ">" + money(s.committed) + "</td><td" + ddAttrs("l_actual") + ">" + money(s.actual) + "</td><td" + ddAttrs("l_remaining") + ">" + money(s.remaining_budget) +
       "</td><td>" + money(s.projected_final_cost) + "</td><td>" + pct(s.percent_spent) + "</td><td>" + L.filtered.count + "</td></tr>";
     $("#acctLedgerNotes").textContent = (L.notes || []).join(" ");
   }
@@ -151,7 +153,7 @@
     const T = { o: 0, c: 0, r: 0, b: 0, h: 0, m: 0 };
     rows.filter(x => x.status === "open" || x.status === "closed").forEach(x => { T.o += x.original_amount; T.c += x.approved_co_amount; T.r += x.revised_amount; T.b += x.billed_to_date; T.h += x.retainage_held; T.m += x.remaining_commitment; });
     t.innerHTML = "<tr><th>Commitment</th><th>Division</th><th>Original</th><th>Change Orders</th><th>Revised</th><th>Billed</th><th>Retainage Held</th><th>Remaining</th><th>Status</th><th></th></tr>" +
-      (rows.map(x => "<tr><td class='div'><b>" + esc(x.number) + "</b> " + esc(x.vendor_name) + "<small>" + esc(x.kind_label) + " &middot; " + esc(CT_LABEL[x.cost_type] || x.cost_type) +
+      (rows.map(x => "<tr><td class='div' data-dd-rec='commitment' data-dd-id='" + x.id + "' data-dd-job='" + S.jobId + "' tabindex='0' role='button' title='Show the details and documents for this record'><b>" + esc(x.number) + "</b> " + esc(x.vendor_name) + "<small>" + esc(x.kind_label) + " &middot; " + esc(CT_LABEL[x.cost_type] || x.cost_type) +
         (x.subcode ? " &middot; " + esc(x.subcode) : "") + (x.description ? " &middot; " + esc(x.description) : "") + "</small></td><td>" + esc(x.csi_division) +
         "</td><td>" + money(x.original_amount) + "</td><td>" + money(x.approved_co_amount) + "</td><td>" + money(x.revised_amount) + "</td><td>" + money(x.billed_to_date) +
         "<small>" + pct(x.percent_billed) + "</small></td><td>" + money(x.retainage_held) + "<small>" + x.retainage_pct + "%</small></td><td>" + money(x.remaining_commitment) +
@@ -177,10 +179,10 @@
     $("#acctWipTable").innerHTML = "<tr><th>Job</th><th>Original</th><th>Owner COs</th><th>Revised Contract</th><th>Revised Budget</th><th>Committed</th><th>Actual Cost</th><th>Projected Final</th>" +
       "<th>Est. GP</th><th>Margin</th><th>% Complete</th><th>Earned</th><th>Billed</th><th>Retainage Rec.</th><th>Collected</th><th>Over / (Under)</th></tr>" +
       (w.jobs.map(r => "<tr><td class='div'><b>" + esc(r.job_number) + "</b> " + esc(r.job_name) + "<small>" + esc(r.project_type) +
-        (r.ms_tax_applies ? " &middot; MS tax " + money(r.ms_contractors_tax) + " (x1.0362694)" : "") + "</small></td><td>" + money(r.original_contract) + "</td><td>" + money(r.approved_change_orders) +
-        "</td><td>" + money(r.revised_contract) + "</td><td>" + money(r.revised_budget) + "</td><td>" + money(r.committed) + "</td><td>" + money(r.actual_cost) + "</td><td>" + money(r.projected_final_cost) +
+        (r.ms_tax_applies ? " &middot; MS tax " + money(r.ms_contractors_tax) + " (x1.0362694)" : "") + "</small></td><td" + ddAttrs("contract_original", "", r.job_id) + ">" + money(r.original_contract) + "</td><td" + ddAttrs("contract_cos", "", r.job_id) + ">" + money(r.approved_change_orders) +
+        "</td><td" + ddAttrs("contract_pretax", "", r.job_id) + ">" + money(r.revised_contract) + "</td><td" + ddAttrs("l_budget", "", r.job_id) + ">" + money(r.revised_budget) + "</td><td" + ddAttrs("l_committed", "", r.job_id) + ">" + money(r.committed) + "</td><td" + ddAttrs("l_actual", "", r.job_id) + ">" + money(r.actual_cost) + "</td><td>" + money(r.projected_final_cost) +
         "</td><td class='" + (r.estimated_gross_profit < 0 ? "acct-neg" : "") + "'>" + money(r.estimated_gross_profit) + "</td><td>" + pct(r.gross_margin_pct) + "</td><td>" + pct(r.percent_complete) +
-        "</td><td>" + money(r.earned_revenue) + "</td><td>" + money(r.billed_to_date) + "</td><td>" + money(r.retainage_receivable) + "</td><td>" + money(r.collected_to_date) +
+        "</td><td>" + money(r.earned_revenue) + "</td><td" + ddAttrs("billed", "", r.job_id) + ">" + money(r.billed_to_date) + "</td><td" + ddAttrs("retainage_receivable", "", r.job_id) + ">" + money(r.retainage_receivable) + "</td><td" + ddAttrs("collected", "", r.job_id) + ">" + money(r.collected_to_date) +
         "</td><td>" + tag(r.billing_position === "over_billed" ? "warning" : r.billing_position === "under_billed" ? "pending" : "ok", money(r.over_under_billed)) + "</td></tr>").join("") ||
         "<tr><td colspan='16' class='empty'>No active jobs.</td></tr>") +
       "<tr class='total'><td>Total (" + w.job_count + " jobs)</td><td>" + money(T.original_contract) + "</td><td>" + money(T.approved_change_orders) + "</td><td>" + money(T.revised_contract) +

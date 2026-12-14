@@ -148,6 +148,25 @@ async function refreshAll() {
   } catch (e) { fail(e); }
 }
 
+/* ---------- drill-down cues (v8.10.0): a number that opens the records behind it ---------- */
+const DD_NEED = {
+  budget: [["costing.full", "costing.budget"]], materials: [["receipts.view_all"]], labor: [["labor_cost.view"]],
+  subs: [["subs.view"]], committed: [["subs.view"]],
+  actual: [["receipts.view_all"], ["labor_cost.view"], ["subs.view"]],
+  variance: [["costing.full", "costing.budget"], ["receipts.view_all"], ["labor_cost.view"], ["subs.view"]],
+  projected: [["receipts.view_all"], ["labor_cost.view"], ["subs.view"]],
+  pending: [["receipts.view_all"], ["labor_cost.view"], ["subs.view"]],
+  contract: [["costing.full"]], contract_pretax: [["costing.full"]], contract_original: [["costing.full"]], contract_cos: [["costing.full"]],
+  l_budget: [["accounting.manage"]], l_committed: [["accounting.manage"]], l_actual: [["accounting.manage"]], l_pending: [["accounting.manage"]],
+  l_remaining: [["accounting.manage"]], billed: [["accounting.manage"]], retainage_receivable: [["accounting.manage"]], collected: [["accounting.manage"]]
+};
+/* attributes for a clickable number (empty when the signed-in role can't see the records behind it) */
+function ddAttrs(metric, code, jobId) {
+  const need = DD_NEED[metric], job = jobId || S.jobId;
+  if (!need || !job || !need.every(g => can(...g))) return "";
+  return ' data-dd="' + metric + '"' + (code ? ' data-dd-code="' + esc(code) + '"' : "") + ' data-dd-job="' + job + '" tabindex="0" role="button" title="Show the records behind this number"';
+}
+
 /* ---------- dashboard ---------- */
 async function renderCosting() {
   if (!can("costing.full", "costing.budget")) return;
@@ -167,30 +186,31 @@ async function renderCosting() {
   if (full) {
     const k = s.contract;
     cards.push(["Revised Contract", usd(k.revised_total),
-      `Original ${usd(k.original_total)} + ${k.approved_co_count} approved CO${k.approved_co_count === 1 ? "" : "s"} ${usd(k.approved_co_total)}${k.pending_co_count ? ` &middot; ${k.pending_co_count} pending (${usd(k.pending_co_pre_tax)})` : ""}`]);
+      `Original ${usd(k.original_total)} + ${k.approved_co_count} approved CO${k.approved_co_count === 1 ? "" : "s"} ${usd(k.approved_co_total)}${k.pending_co_count ? ` &middot; ${k.pending_co_count} pending (${usd(k.pending_co_pre_tax)})` : ""}`, false, "contract"]);
   }
-  cards.push(["Actual Cost to Date", usd(s.total_actual), `Mat. ${usd(s.actual_materials.total)} &middot; Labor ${usd(s.actual_labor.total)} &middot; Subs ${usd(subs.total)}`]);
-  cards.push(["Remaining Budget", usd(s.remaining_budget), `${s.percent_used ?? 0}% of ${usd(s.budget)} used${s.budget_change_orders ? ` (incl. CO ${usd(s.budget_change_orders)})` : ""}`]);
-  if (full) cards.push(["Projected Cost", usd(s.projected_cost), `incl. ${usd(s.sub_unbilled)} unbilled sub commitments &middot; GP ${usd(s.projected_gross_profit_at_cost)}`, s.projected_alert === "over_budget"]);
+  cards.push(["Actual Cost to Date", usd(s.total_actual), `Mat. ${usd(s.actual_materials.total)} &middot; Labor ${usd(s.actual_labor.total)} &middot; Subs ${usd(subs.total)}`, false, "actual"]);
+  cards.push(["Remaining Budget", usd(s.remaining_budget), `${s.percent_used ?? 0}% of ${usd(s.budget)} used${s.budget_change_orders ? ` (incl. CO ${usd(s.budget_change_orders)})` : ""}`, false, "variance"]);
+  if (full) cards.push(["Projected Cost", usd(s.projected_cost), `incl. ${usd(s.sub_unbilled)} unbilled sub commitments &middot; GP ${usd(s.projected_gross_profit_at_cost)}`, s.projected_alert === "over_budget", "projected"]);
   else cards.push(["Crew Hours", String(s.actual_labor.hours), "approved + pending"]);
-  cards.push(["Pending Approvals", String(pend.total), `${pend.receipts} receipts &middot; ${pend.timesheets} time &middot; ${pend.draws} draws`, pend.total > 0]);
-  $("#cards").innerHTML = cards.map(([l, v, sub, al]) => `<div class="card${al ? " alert" : ""}"><small>${l}</small><b class="${String(v).startsWith("-") ? "neg" : ""}">${v}</b><div class="sub">${sub}</div></div>`).join("");
+  cards.push(["Pending Approvals", String(pend.total), `${pend.receipts} receipts &middot; ${pend.timesheets} time &middot; ${pend.draws} draws`, pend.total > 0, "pending"]);
+  $("#cards").innerHTML = cards.map(([l, v, sub, al, dd]) => `<div class="card${al ? " alert" : ""}"${dd ? ddAttrs(dd) : ""}><small>${l}</small><b class="${String(v).startsWith("-") ? "neg" : ""}">${v}</b><div class="sub">${sub}</div></div>`).join("");
   const labels = { ok: "OK", warning: "Warning", over_budget: "Over Budget" };
   const pendNote = v => v ? `<br><small class="fine">${usd(v)} pend.</small>` : "";
   const rows = c.divisions.map(d => {
     const w = Math.min(100, d.percent_used ?? (d.total_actual > 0 ? 100 : 0));
     return `<tr><td class="div">${d.csi_code} ${esc(d.csi_title)}<small>${d.actual_labor.hours_approved + d.actual_labor.hours_pending} hrs${d.flagged_amount ? " &middot; flagged " + usd(d.flagged_amount) : ""}${d.budget_change_orders ? " &middot; CO budget " + usd(d.budget_change_orders) : ""}</small></td>
-      <td>${usd(d.budget)}</td><td>${usd(d.actual_materials.total)}${pendNote(d.actual_materials.pending)}</td>
-      <td>${usd(d.actual_labor.total)}${pendNote(d.actual_labor.pending)}</td>
-      <td>${d.actual_subs.total || d.sub_committed ? usd(d.actual_subs.total) : "-"}${pendNote(d.actual_subs.pending)}${d.sub_committed ? `<br><small class="fine">of ${usd(d.sub_committed)} PO</small>` : ""}</td>
-      <td><b>${usd(d.total_actual)}</b></td><td class="${d.variance < 0 ? "neg" : ""}">${usd(d.variance)}</td>
+      <td${ddAttrs("budget", d.csi_code)}>${usd(d.budget)}</td><td${ddAttrs("materials", d.csi_code)}>${usd(d.actual_materials.total)}${pendNote(d.actual_materials.pending)}</td>
+      <td${ddAttrs("labor", d.csi_code)}>${usd(d.actual_labor.total)}${pendNote(d.actual_labor.pending)}</td>
+      <td${ddAttrs("subs", d.csi_code)}>${d.actual_subs.total || d.sub_committed ? usd(d.actual_subs.total) : "-"}${pendNote(d.actual_subs.pending)}${d.sub_committed ? `<br><small class="fine"${ddAttrs("committed", d.csi_code)}>of ${usd(d.sub_committed)} PO</small>` : ""}</td>
+      <td${ddAttrs("actual", d.csi_code)}><b>${usd(d.total_actual)}</b></td><td class="${d.variance < 0 ? "neg" : ""}"${ddAttrs("variance", d.csi_code)}>${usd(d.variance)}</td>
       <td><span class="bar"><i class="${d.alert}" style="width:${w}%"></i></span> ${d.percent_used == null ? "-" : d.percent_used + "%"}${d.projected_alert !== d.alert && d.sub_unbilled ? `<br><small class="fine">proj. ${d.projected_percent}%</small>` : ""}</td>
       <td><span class="tag ${d.alert}">${labels[d.alert]}</span></td></tr>`;
   }).join("");
   $("#costTable").innerHTML = `<thead><tr><th>CSI Division</th><th>Budget</th><th>Materials</th><th>Labor</th><th>Subs</th><th>Actual</th><th>Variance</th><th>Used</th><th>Status</th></tr></thead>
     <tbody>${rows || "<tr><td colspan=9 class='empty'>No budget yet - import an estimate under Exports &amp; Tools.</td></tr>"}
-    <tr class="total"><td>Job Total</td><td>${usd(s.budget)}</td><td>${usd(s.actual_materials.total)}</td><td>${usd(s.actual_labor.total)}</td><td>${usd(subs.total)}</td><td>${usd(s.total_actual)}</td>
-    <td class="${s.variance < 0 ? "neg" : ""}">${usd(s.variance)}</td><td>${s.percent_used == null ? "-" : s.percent_used + "%"}</td><td><span class="tag ${s.alert}">${labels[s.alert]}</span></td></tr></tbody>`;
+    <tr class="total"><td>Job Total</td><td${ddAttrs("budget")}>${usd(s.budget)}</td><td${ddAttrs("materials")}>${usd(s.actual_materials.total)}</td><td${ddAttrs("labor")}>${usd(s.actual_labor.total)}</td><td${ddAttrs("subs")}>${usd(subs.total)}</td><td${ddAttrs("actual")}>${usd(s.total_actual)}</td>
+    <td class="${s.variance < 0 ? "neg" : ""}"${ddAttrs("variance")}>${usd(s.variance)}</td><td>${s.percent_used == null ? "-" : s.percent_used + "%"}</td><td><span class="tag ${s.alert}">${labels[s.alert]}</span></td></tr></tbody>`;
+  const ddh = $("#ddHint"); if (ddh) ddh.hidden = !$("#costTable [data-dd]") && !$("#cards [data-dd]");
   $("#costNote").innerHTML = full ? "Actual = approved + pending (field-submitted). Subs = sub draws (gross, before retainage). Flagged items are excluded until resolved. Budget includes approved change-order adjustments."
     : "Actual = approved + pending. Contract values, change orders and margins are hidden for your role.";
 }

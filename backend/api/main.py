@@ -42,7 +42,7 @@ from . import legal
 from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
-from ..services import ai_assistant, ocr, timeclock
+from ..services import ai_assistant, drilldown, ocr, timeclock
 from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
@@ -553,6 +553,18 @@ def delete_budget_line(job_id: int, line_id: int, db: DB, cid: CID, actor: ACTOR
 @v1.get("/jobs/{job_id}/costing", tags=["costing"], dependencies=[need("costing.full", "costing.budget")])
 def get_costing(job_id: int, db: DB, cid: CID, p: P):
     return costing_view(p, job_costing(db, cid, job_id))
+
+
+@v1.get("/jobs/{job_id}/drilldown", tags=["costing"], dependencies=[need("costing.full", "costing.budget", "accounting.manage")],
+        summary="Drill-down: the exact records that add up to one number on a report (rows sum to the cell)")
+def get_drilldown(job_id: int, db: DB, cid: CID, p: P, metric: str, csi_code: Optional[str] = None):
+    return drilldown.drilldown(db, cid, job_id, p, metric, csi_code)
+
+
+@v1.get("/jobs/{job_id}/drilldown/record", tags=["costing"], dependencies=[need("costing.full", "costing.budget", "accounting.manage")],
+        summary="Drill-down level 2: one record's details and its source document links (existing authenticated file routes)")
+def get_drilldown_record(job_id: int, type: str, id: str, db: DB, cid: CID, p: P):
+    return drilldown.record_detail(db, cid, job_id, p, type, id)
 
 
 def _truthy(v) -> bool:

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/i18n.css">
+<link rel="stylesheet" href="/drilldown.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -102,6 +103,7 @@
       <div class="panel-h"><h2>Budget vs Actual by CSI Division</h2>
         <div class="legend"><span class="dot ok"></span>OK &lt;85% <span class="dot warning"></span>Warning 85&ndash;100% <span class="dot over_budget"></span>Over Budget</div></div>
       <div class="tablewrap"><table class="costing" id="costTable"></table></div>
+      <p class="dd-hint" id="ddHint">Tap or click any <b>underlined number</b> to see the records behind it. Tap a record to see its receipt, invoice or document.</p>
       <p class="fine" id="costNote">Actual = approved + pending (field-submitted). Flagged items are excluded until resolved.</p>
     </div>
     <div class="panel" id="subUploadsPanel" data-perm="subs.view">
@@ -1238,6 +1240,7 @@
 <script src="/photos.js"></script>
 <script src="/quickbooks.js"></script>
 <script src="/accounting.js"></script>
+<script src="/drilldown.js"></script>
 <script src="/estimating.js"></script>
 <script src="/compliance.js"></script>
 <script src="/aging_aia.js"></script>
