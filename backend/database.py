@@ -98,6 +98,8 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("time_punches", "clock_in_excuse", Text(), None),
     ("time_punches", "clock_out_excuse", Text(), None),
     ("time_punches", "needs_review", Boolean(), None),
+    # Phase 36: estimate lines sent by On-Screen Takeoff (re-send updates them instead of duplicating)
+    ("estimate_lines", "takeoff_key", String(80), None),
     ("time_punches", "review_reason", String(500), None),
     ("time_punches", "reviewed_by", String(120), None),
     ("time_punches", "reviewed_at", DateTime(timezone=True), None),

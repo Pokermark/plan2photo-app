@@ -410,7 +410,7 @@ def test_frontend_plan_room_wiring():
     sp = (FRONTEND / "subportal.js").read_text()
     assert "/v1/subportal/plans" in sp
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.19.0"' in sw and '"/plans.js"' in sw
+    assert 'const VERSION = "co-shell-v8.20.0"' in sw and '"/plans.js"' in sw
 
 
 def test_plan_room_styles_use_theme_variables_defined_in_every_theme():
@@ -444,5 +444,5 @@ def test_new_table_exists(env):
 
 def test_version_870(client):
     from backend import __version__
-    assert __version__ == "8.19.0" and client.get("/health").json()["version"] == "8.19.0"
-    assert 'version = "8.19.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.20.0" and client.get("/health").json()["version"] == "8.20.0"
+    assert 'version = "8.20.0"' in (ROOT / "pyproject.toml").read_text()

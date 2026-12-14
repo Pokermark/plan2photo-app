@@ -725,6 +725,7 @@ class EstimateLine(Base):
     vendor_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    takeoff_key: Mapped[Optional[str]] = mapped_column(String(80), nullable=True, index=True)   # Phase 36: line sent by On-Screen Takeoff
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -1608,3 +1609,78 @@ class RenderJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     job: Mapped[Job] = relationship()
+
+
+# ============================================================================= Phase 36 (v8.20.0): On-Screen Takeoff
+class TakeoffAssembly(Base):
+    """Company library: one measurement (linear / area / count / wall) -> several estimate items with editable factors."""
+    __tablename__ = "takeoff_assemblies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    measure_kind: Mapped[str] = mapped_column(String(10))
+    description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    components: Mapped[list] = mapped_column(JSON, default=list)
+    is_starter: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class TakeoffSheet(Base):
+    """One PDF page (Plan Room sheet or job file) used for takeoff, with its scale (feet per PDF unit)."""
+    __tablename__ = "takeoff_sheets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_id: Mapped[int] = mapped_column(Integer)
+    page: Mapped[int] = mapped_column(Integer, default=1)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    ft_per_unit: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    scale_label: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    scale_method: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    page_w: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    page_h: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class TakeoffItem(Base):
+    """A takeoff item / layer: what is measured, its color, CSI division, unit, waste and (optional) assembly or unit cost."""
+    __tablename__ = "takeoff_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(10))
+    color: Mapped[str] = mapped_column(String(9), default="#e6194b")
+    csi_division: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    cost_code: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    unit: Mapped[str] = mapped_column(String(12), default="EA")
+    waste_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    height_ft: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    unit_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    price_source: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    assembly_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    visible: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class TakeoffMeasure(Base):
+    """One drawn measurement: points in PDF units (scale 1, origin top-left) and its real value (LF / SF / EA)."""
+    __tablename__ = "takeoff_measures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("takeoff_items.id", ondelete="CASCADE"), index=True)
+    sheet_id: Mapped[int] = mapped_column(ForeignKey("takeoff_sheets.id", ondelete="CASCADE"), index=True)
+    geometry: Mapped[dict] = mapped_column(JSON, default=dict)
+    value: Mapped[float] = mapped_column(Float, default=0.0)
+    created_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    item: Mapped[TakeoffItem] = relationship()
+    sheet: Mapped[TakeoffSheet] = relationship()

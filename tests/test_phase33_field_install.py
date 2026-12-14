@@ -101,6 +101,6 @@ def test_big_add_to_home_screen_button_and_iphone_steps():
 
 def test_version_is_8_17_0(client):
     from backend import __version__
-    assert __version__ == "8.19.0"
-    assert client.get("/health").json()["version"] == "8.19.0"
-    assert 'co-shell-v8.19.0' in (FRONTEND / "sw.js").read_text()
+    assert __version__ == "8.20.0"
+    assert client.get("/health").json()["version"] == "8.20.0"
+    assert 'co-shell-v8.20.0' in (FRONTEND / "sw.js").read_text()

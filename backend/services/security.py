@@ -121,6 +121,8 @@ ITEMS: tuple[tuple[str, str, str, Optional[str]], ...] = (
     ("Photos & Chat", "chat.use", "Team Chat", None),
     ("Renderings", "renders.view", "Rendering tab - see renderings, the render log and downloads", None),
     ("Renderings", "renders.create", "Rendering tab - Make Draft / Approve & make Final", "save"),
+    ("Takeoff", "takeoff.view", "On-Screen Takeoff - open plans, see takeoff totals and exports", None),
+    ("Takeoff", "takeoff.edit", "On-Screen Takeoff - draw / edit, scales, assemblies, Send to Estimate", "save"),
     ("Company Setup", "users.manage", "User logins (Users & Roles)", "save"),
     ("Company Setup", "security.manage", "7-2-1 Security Groups / User List groups / window access", "save"),
     ("Company Setup", "integrations.manage", "JobTread connection and sync", "save"),

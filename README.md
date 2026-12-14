@@ -616,3 +616,16 @@ earned revenue and over / under billing are pre-tax.
 - Ask AI (optional): render_options and request_render_draft (Confirm card). The AI can't start a final.
 - Railway: add ARCH_RENDER_API_KEY to contractor-ops-app (ARCH_RENDER_URL optional; defaults to https://arch-render-plugin-production.up.railway.app). Without the key the tab says so and nothing renders.
 - The render service can't (so the tab doesn't): upload plans / drawings, render commercial buildings, cancel a running render, report a progress percentage or a cost.
+
+## Phase 36 (v8.20.0): On-Screen Takeoff (PlanSwift-style)
+
+New Takeoff tab (after Rendering). Open any PDF plan from the Plan Room or a PDF on the job's files; pages draw in the browser with pdf.js (vendored in frontend/vendor/pdfjs, loaded only when the tab opens; thumbnails render as they scroll into view).
+
+- Scale per sheet: a standard architectural (1/16" to 3") or engineering (1" = 10' to 100') scale, or calibrate from a known dimension (pick 2 points, type feet and inches). The scale shows on the toolbar and on each page thumbnail. Changing a scale re-figures that page's measurements.
+- Tools: Draw (linear polyline, area polygon, count markers, wall = length x wall height), Cut-out (holes in an area), Select (drag points), Pan, zoom (wheel, buttons, two-finger pinch), Snap to points, Ortho (or hold Shift), Undo / Redo, Delete. Mouse, pen and touch.
+- Items / layers: name, color, show / hide, CSI division (blank = Auto-CSI rules), cost code, unit, waste %, wall height, unit cost. Costs are never invented: blank unless typed, or the same description + unit has a price on an earlier estimate line of the company (the source is shown).
+- Assemblies: one measurement drives several items (quantity = measured LF / SF / EA x factor + waste %). Starter library: wood stud wall, 4 in. slab on grade, roofing, paint walls, flooring, doors, windows. Factors marked DEFAULT are plain starting points; the office edits the library. No prices are stored in assemblies.
+- Send to Estimate: lines go to the job's estimate (the one that already has takeoff lines, else the newest draft, else a new one) with CSI division, quantity and unit. Re-sending updates the same lines (takeoff key) instead of duplicating, keeps a price typed on the estimate when the takeoff has none, and removes lines for deleted items. Mississippi contractor's tax stays with the estimate's own rules (commercial over $10,000 only).
+- Export: CSV, and PDF (summary + each measured sheet with the takeoff drawn on it; rotated pages are included without markup).
+- Rights: takeoff.view (owner, PM, superintendent, bookkeeper) and takeoff.edit (owner, PM; needs the Save right). Field crews don't see it. Send to Estimate also needs estimates.manage.
+- API: /v1/takeoff, /v1/takeoff/sources, /v1/takeoff/source/{plan|file}/{id}/file, PUT /v1/takeoff/sheets, /v1/takeoff/items, /v1/takeoff/measures, /v1/takeoff/assemblies, POST /v1/takeoff/send-to-estimate, /v1/takeoff/export.csv, /v1/takeoff/export.pdf.

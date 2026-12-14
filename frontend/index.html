@@ -52,6 +52,7 @@
   <button data-tab="plans" data-perm="plans.view"><span>&#128208;</span>Plan Room</button>
   <button data-tab="estimating" data-perm="estimates.manage"><span>&#128209;</span>Estimating</button>
   <button data-tab="rendering" data-perm="renders.view"><span>&#127968;</span>Rendering</button>
+  <button data-tab="takeoff" data-perm="takeoff.view"><span>&#128208;</span>Takeoff</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage|gl.view"><span>&#128202;</span>Accounting</button>
   <button data-tab="reports" data-perm="reports.financial|reports.jobcost|reports.vendor|payroll.view"><span>&#128196;</span>Reports</button>
@@ -251,6 +252,93 @@
       </div>
       <div id="phGrid" class="phgrid"></div>
     </div>
+  </section>
+
+  <section id="tab-takeoff" class="tab">
+    <div class="card tkbar">
+      <h2>&#128208; On-Screen Takeoff</h2>
+      <div class="tkrow">
+        <label class="rnfield"><span>Job</span><select id="tkJob" aria-label="Job"></select></label>
+        <label class="rnfield tkgrow"><span>Plan</span><select id="tkSource" aria-label="Plan"></select></label>
+        <button type="button" id="tkScale" class="ghost tkscale" data-tk="scale" title="Set scale">Scale not set</button>
+        <span id="tkStatus" class="fine"></span>
+      </div>
+      <div class="tkrow tktools" role="toolbar" aria-label="Takeoff tools">
+        <button type="button" data-tool="select" class="on" title="Select / move points">&#10146; Select</button>
+        <button type="button" data-tool="pan" title="Pan">&#9995; Pan</button>
+        <button type="button" data-tool="draw" class="tkedit-only" title="Draw with the selected item">&#9998; Draw</button>
+        <button type="button" data-tool="cutout" class="tkedit-only" title="Cut a hole out of the selected area">&#9634; Cut-out</button>
+        <button type="button" data-tk="finish" class="tkedit-only" title="Finish (Enter or double-click)">&#10003; Finish</button>
+        <button type="button" data-tk="snap" class="on" title="Snap to points">Snap</button>
+        <button type="button" data-tk="ortho" title="Straight lines only (or hold Shift)">Ortho</button>
+        <button type="button" data-tk="undo" class="tkedit-only" title="Undo (Ctrl+Z)">&#8630; Undo</button>
+        <button type="button" data-tk="redo" class="tkedit-only" title="Redo (Ctrl+Y)">&#8631; Redo</button>
+        <button type="button" data-tk="del" class="tkedit-only" title="Delete selected (Del)">&#128465; Delete</button>
+        <button type="button" data-tk="zout" title="Zoom out">&minus;</button><span id="tkZoom" class="fine">100%</span><button type="button" data-tk="zin" title="Zoom in">+</button>
+        <button type="button" data-tk="fit" title="Fit page">Fit</button>
+        <span id="tkDraftInfo" class="fine tkdraft"></span>
+      </div>
+    </div>
+    <div class="tkwrap">
+      <div id="tkThumbs" class="tkthumbs" aria-label="Pages"></div>
+      <div id="tkView" class="tkview" data-tool="select"><div id="tkStage" class="tkstage"><canvas id="tkCanvas"></canvas><svg id="tkSvg" class="tksvg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+      <div class="card tkside">
+        <div class="tkrow"><h3>Layers</h3><button type="button" class="tkedit-only" data-tk="newitem">+ New item</button><button type="button" class="ghost" data-tk="asm">Assemblies</button></div>
+        <div id="tkLayers" class="tklayers"></div>
+        <p id="tkTotals" class="fine"></p>
+        <div class="tkrow">
+          <button type="button" class="tksend-only" data-tk="send">Send to Estimate</button>
+          <button type="button" class="ghost" data-tk="csv">Export CSV</button>
+          <button type="button" class="ghost" data-tk="pdf">Export PDF</button>
+        </div>
+        <p class="fine">Costs stay blank unless you type a price or one is found on an earlier estimate line. Contractor's tax is added on the estimate (commercial over $10,000 only).</p>
+      </div>
+    </div>
+    <div id="tkScaleDlg" class="tkdlg" hidden><div class="card">
+      <h3>Set scale</h3>
+      <label class="rnfield"><span>Standard scale</span><select id="tkStd"></select></label>
+      <div class="tkrow"><button type="button" data-tk="std">Use this scale</button></div>
+      <hr>
+      <p id="tkKnownMsg" class="fine"></p>
+      <div class="tkrow"><button type="button" class="ghost" data-tk="pick2">Pick 2 points</button></div>
+      <div id="tkKnownBox" class="tkrow" hidden>
+        <label class="rnfield"><span>Feet</span><input id="tkFt" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="rnfield"><span>Inches</span><input id="tkIn" type="number" min="0" step="any" inputmode="decimal"></label>
+        <button type="button" data-tk="known">Set from dimension</button>
+      </div>
+      <div class="tkrow"><button type="button" class="ghost" data-tk="close">Close</button></div>
+    </div></div>
+    <div id="tkItemDlg" class="tkdlg" hidden><div class="card">
+      <h3>Takeoff item</h3>
+      <form id="tkItemForm" class="rngrid">
+        <label class="rnfield"><span>Name</span><input name="name" required></label>
+        <label class="rnfield"><span>Measure</span><select name="kind"><option value="linear">Linear</option><option value="area">Area</option><option value="count">Count</option><option value="wall">Wall area</option></select></label>
+        <label class="rnfield"><span>CSI division (blank = Auto-CSI)</span><input name="csi_division" maxlength="2" inputmode="numeric"></label>
+        <label class="rnfield"><span>Cost code</span><input name="cost_code"></label>
+        <label class="rnfield"><span>Unit</span><select name="unit"></select></label>
+        <label class="rnfield"><span>Waste %</span><input name="waste_pct" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+        <label class="rnfield" id="tkHeightRow"><span>Wall height (ft)</span><input name="height_ft" type="number" min="0.5" step="any" inputmode="decimal"></label>
+        <label class="rnfield"><span>Unit cost</span><input name="unit_cost" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="rnfield"><span>Color</span><input name="color" type="color"></label>
+        <label class="rnfield"><span>Assembly</span><select name="assembly_id"></select></label>
+        <p id="tkPriceSrc" class="fine"></p>
+        <div class="tkrow"><button type="submit">Save</button><button type="button" class="ghost" data-tk="close">Cancel</button><button type="button" id="tkItemDel" class="ghost danger">Delete item</button></div>
+      </form>
+    </div></div>
+    <div id="tkAsmDlg" class="tkdlg" hidden><div class="card tkasm">
+      <h3>Assemblies</h3>
+      <p class="fine">One measurement drives several estimate items: quantity = measured LF / SF / EA x factor + waste %. Factors marked DEFAULT are starting points - set your own. No prices are stored here.</p>
+      <label class="rnfield"><span>Assembly</span><select id="tkAsmList"></select></label>
+      <form id="tkAsmForm">
+        <div class="rngrid">
+          <label class="rnfield"><span>Name</span><input name="name" required></label>
+          <label class="rnfield"><span>Measure</span><select name="measure_kind"><option value="linear">Linear</option><option value="area">Area</option><option value="count">Count</option><option value="wall">Wall area</option></select></label>
+          <label class="rnfield tkgrow"><span>Description</span><input name="description"></label>
+        </div>
+        <div class="tkscroll"><table class="tktable"><thead><tr><th>Item</th><th>CSI</th><th>Cost type</th><th>Unit</th><th>Per</th><th>Factor</th><th>Waste %</th><th>Note</th><th></th></tr></thead><tbody id="tkAsmRows"></tbody></table></div>
+        <div class="tkrow"><button type="button" id="tkAsmAdd" class="ghost">+ Add row</button><button type="submit" id="tkAsmSave">Save assembly</button><button type="button" id="tkAsmDel" class="ghost danger">Delete assembly</button><button type="button" class="ghost" data-tk="close">Close</button></div>
+      </form>
+    </div></div>
   </section>
 
   <section id="tab-rendering" class="tab">
@@ -1749,5 +1837,6 @@
 <script src="/plans.js"></script>
 <script src="/reports.js"></script>
 <script src="/rendering.js"></script>
+<script src="/takeoff.js"></script>
 </body>
 </html>

@@ -44,6 +44,7 @@ from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
 from ..services import ai_assistant, drilldown, ocr, timeclock
 from ..services import rendering
+from ..services import takeoff
 from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
@@ -2853,6 +2854,101 @@ def get_report_csv(key: str, request: Request, db: DB, cid: CID, p: P):
         raise PermissionError(rep_svc.PRINT_DENIED)
     doc = _rep_doc(key, request, db, cid, p)
     return _download(rep_svc.to_csv(doc), rep_svc.file_name(doc, "csv"), "text/csv")
+
+
+# ----------------------------------------------------------------------------- Phase 36 (v8.20.0): On-Screen Takeoff
+_TVIEW, _TEDIT = need("takeoff.view"), need("takeoff.edit")
+
+
+@v1.get("/takeoff", tags=["takeoff"], dependencies=[_TVIEW], summary="A job's takeoff: sheets + scales, items with measurements and totals, assembly library")
+def takeoff_job(job_id: int, p: P, db: DB):
+    return takeoff.job_takeoff(db, p.company_id, job_id)
+
+
+@v1.get("/takeoff/sources", tags=["takeoff"], dependencies=[_TVIEW], summary="Plan PDFs the job's takeoff can open (Plan Room sheets + job PDF files)")
+def takeoff_sources(job_id: int, p: P, db: DB):
+    return takeoff.sources(db, p.company_id, job_id)
+
+
+@v1.get("/takeoff/source/{kind}/{source_id}/file", tags=["takeoff"], dependencies=[_TVIEW], summary="The plan PDF bytes (for pdf.js)")
+def takeoff_source_file(kind: str, source_id: int, p: P, db: DB):
+    data, name = takeoff.source_bytes(db, p.company_id, kind, source_id)
+    return Response(data, media_type="application/pdf", headers={"Cache-Control": "private, max-age=3600",
+                    "Content-Disposition": f'inline; filename="{name.replace(chr(34), "")}"'})
+
+
+@v1.put("/takeoff/sheets", tags=["takeoff"], dependencies=[_TEDIT], summary="Open / calibrate a sheet page: scale {standard} or {p1, p2, feet, inches}")
+def takeoff_sheet_put(body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_sheet(db, p.company_id, body or {}, actor[0])
+
+
+@v1.post("/takeoff/items", status_code=201, tags=["takeoff"], dependencies=[_TEDIT], summary="New takeoff item / layer")
+def takeoff_item_post(body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_item(db, p.company_id, body or {}, actor[0])
+
+
+@v1.patch("/takeoff/items/{item_id}", tags=["takeoff"], dependencies=[_TEDIT], summary="Edit a takeoff item")
+def takeoff_item_patch(item_id: int, body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_item(db, p.company_id, body or {}, actor[0], item_id)
+
+
+@v1.delete("/takeoff/items/{item_id}", tags=["takeoff"], dependencies=[_TEDIT], summary="Delete a takeoff item and its measurements")
+def takeoff_item_delete(item_id: int, p: P, db: DB, actor: ACTOR):
+    return takeoff.delete_item(db, p.company_id, item_id, actor[0])
+
+
+@v1.post("/takeoff/measures", status_code=201, tags=["takeoff"], dependencies=[_TEDIT], summary="Add a measurement (item_id, sheet_id, points, holes)")
+def takeoff_measure_post(body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_measure(db, p.company_id, body or {}, actor[0])
+
+
+@v1.patch("/takeoff/measures/{measure_id}", tags=["takeoff"], dependencies=[_TEDIT], summary="Move a measurement's points")
+def takeoff_measure_patch(measure_id: int, body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_measure(db, p.company_id, body or {}, actor[0], measure_id)
+
+
+@v1.delete("/takeoff/measures/{measure_id}", tags=["takeoff"], dependencies=[_TEDIT], summary="Delete a measurement")
+def takeoff_measure_delete(measure_id: int, p: P, db: DB, actor: ACTOR):
+    return takeoff.delete_measure(db, p.company_id, measure_id, actor[0])
+
+
+@v1.get("/takeoff/assemblies", tags=["takeoff"], dependencies=[_TVIEW], summary="The company's assembly library (starter set seeded once)")
+def takeoff_asm_list(p: P, db: DB):
+    return takeoff.list_assemblies(db, p.company_id)
+
+
+@v1.post("/takeoff/assemblies", status_code=201, tags=["takeoff"], dependencies=[_TEDIT], summary="New assembly")
+def takeoff_asm_post(body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_assembly(db, p.company_id, body or {}, actor[0])
+
+
+@v1.patch("/takeoff/assemblies/{asm_id}", tags=["takeoff"], dependencies=[_TEDIT], summary="Edit an assembly")
+def takeoff_asm_patch(asm_id: int, body: dict, p: P, db: DB, actor: ACTOR):
+    return takeoff.save_assembly(db, p.company_id, body or {}, actor[0], asm_id)
+
+
+@v1.delete("/takeoff/assemblies/{asm_id}", tags=["takeoff"], dependencies=[_TEDIT], summary="Delete an assembly (refused while items use it)")
+def takeoff_asm_delete(asm_id: int, p: P, db: DB, actor: ACTOR):
+    return takeoff.delete_assembly(db, p.company_id, asm_id, actor[0])
+
+
+@v1.post("/takeoff/send-to-estimate", tags=["takeoff"], dependencies=[need_all("takeoff.edit", "estimates.manage")],
+         summary="Send to Estimate: upsert the takeoff's lines on the job's estimate (no duplicates; MS tax by the estimate's rules)")
+def takeoff_send(body: dict, p: P, db: DB, actor: ACTOR):
+    b = body or {}
+    return takeoff.send_to_estimate(db, p.company_id, int(b.get("job_id") or 0), actor[0], b.get("estimate_id"))
+
+
+@v1.get("/takeoff/export.csv", tags=["takeoff"], dependencies=[_TVIEW], summary="Takeoff CSV")
+def takeoff_csv(job_id: int, p: P, db: DB):
+    return Response(takeoff.export_csv(db, p.company_id, job_id), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="takeoff-job{job_id}.csv"'})
+
+
+@v1.get("/takeoff/export.pdf", tags=["takeoff"], dependencies=[_TVIEW], summary="Takeoff PDF: summary + marked-up sheets")
+def takeoff_pdf(job_id: int, p: P, db: DB):
+    return Response(takeoff.export_pdf(db, p.company_id, job_id), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="takeoff-job{job_id}.pdf"'})
 
 
 app.include_router(auth_router)
