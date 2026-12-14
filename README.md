@@ -577,3 +577,21 @@ into job cost (direct expense) lines for one job. The Print right is this app's 
 
 Mississippi contractor's tax: commercial contracts over $10,000 only, pre-tax x 1.0362694 (job cost and WIP reports); revenue,
 earned revenue and over / under billing are pre-tax.
+
+## v8.17.0: Calhoun Field - one big "Add to Home Screen" button, own manifest identity, new field icon
+
+- Field manifest (/field/manifest.webmanifest): name "Calhoun Field", short_name "Time Clock", id "/field", start_url "/field",
+  scope "/field". Icons: field-192.png and field-512.png (purpose any), field-maskable-512.png (purpose maskable).
+  The main manifest and the main icons are unchanged.
+- Field icon: built from the main Contractor Ops icon (dark background, orange rounded square, bold "CO" and underline) with a
+  small clock badge at the bottom right. The maskable version shrinks the design so it sits inside the maskable safe zone
+  (circle of radius 40%), so Android's circle crop no longer cuts the logo. apple-touch-icon: field-apple-touch.png (180x180).
+- Big orange "Add to Home Screen" button on the field sign-in screen and home screen (English and Spanish).
+  Android / Chrome: the tap opens the browser's Install dialog (saved beforeinstallprompt). If the browser offers no
+  dialog, the tap shows the browser-menu instructions. iPhone / iPad Safari: the tap opens picture steps
+  (Share, then Add to Home Screen, then Add). Other iPhone browsers: the steps also say to open the page in Safari.
+  The button is hidden when the page already runs as an installed app, and after the app is installed.
+- Known limit: the main app's manifest scope is "/". On Android Chrome versions that decide "already installed" by origin,
+  or that treat scope "/" as covering every path, /field can still be reported as already installed while the main
+  Contractor Ops app is installed. A manifest scope is one path prefix, and there is no shipped way to exclude /field from "/".
+- Field app cache: co-field-v8.17.0; main app cache: co-shell-v8.17.0. Tests: tests/test_phase33_field_install.py.

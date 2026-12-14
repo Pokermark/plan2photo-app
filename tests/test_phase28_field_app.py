@@ -358,7 +358,7 @@ def test_field_page_manifest_icons_and_worker(anon):
     man = anon.get("/field/manifest.webmanifest")
     assert man.status_code == 200 and man.headers["content-type"].startswith("application/manifest+json")
     j = man.json()
-    assert j["name"] == "Calhoun Field" and j["short_name"] == "Field" and j["start_url"] == "/field" and j["scope"] == "/field"
+    assert j["name"] == "Calhoun Field" and j["short_name"] == "Time Clock" and j["start_url"] == "/field" and j["scope"] == "/field"
     assert j["display"] == "standalone" and j["theme_color"] == "#002366" and j["background_color"] == "#F6F2EA"
     assert any(i["sizes"] == "192x192" for i in j["icons"]) and any(i["sizes"] == "512x512" for i in j["icons"])
     for i in j["icons"]:
@@ -368,7 +368,7 @@ def test_field_page_manifest_icons_and_worker(anon):
     sw = anon.get("/field-sw.js")
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
     assert sw.headers["service-worker-allowed"] == "/field" and sw.headers["cache-control"] == "no-cache"
-    assert 'const VERSION = "co-field-v8.15.0"' in sw.text
+    assert 'const VERSION = "co-field-v8.17.0"' in sw.text
     # a field-only login with no session can't read anything: the page itself holds no data
     assert anon.get("/v1/field/jobs").status_code == 401
 
@@ -383,7 +383,7 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
     js = (FRONTEND / "field.js").read_text()
     assert 'register("/field-sw.js", { scope: "/field", updateViaCache: "none" })' in js and "controllerchange" in js
     main = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.16.0"' in main
+    assert 'const VERSION = "co-shell-v8.17.0"' in main
     assert 'startsWith("co-field-")' in main                                            # the main worker never wipes the field caches
     assert '"/field"' in main and '"/tabbar.js"' in main
 
@@ -391,11 +391,11 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
 def test_field_html_has_the_big_buttons_toggle_install_link_and_scripts():
     h = (FRONTEND / "field.html").read_text()
     for needle in ('id="btnClock"', 'id="btnReceipt"', 'id="btnPhoto"', 'id="btnNote"', 'data-lang="en"', 'data-lang="es"', "English", "Espa&ntilde;ol",
-                   'class="installLink"', "Install Calhoun Field app", 'id="recentList"', 'id="ckPin"', 'id="ckGps"', 'capture="environment"',
-                   'rel="manifest" href="/field/manifest.webmanifest"', "apple-mobile-web-app-title\" content=\"Field\""):
+                   'installBtn', "Add to Home Screen", 'id="recentList"', 'id="ckPin"', 'id="ckGps"', 'capture="environment"',
+                   'rel="manifest" href="/field/manifest.webmanifest"', "apple-mobile-web-app-title\" content=\"Time Clock\""):
         assert needle in h, needle
     js = (FRONTEND / "field.js").read_text()
-    for needle in ("beforeinstallprompt", "installIos", "installAndroid", "indexedDB", "/v1/timeclock/clock-in", "/v1/receipts/scan", "/v1/job-photos",
+    for needle in ("beforeinstallprompt", "sheetInstall", "installAndroid", "indexedDB", "/v1/timeclock/clock-in", "/v1/receipts/scan", "/v1/job-photos",
                    "/v1/field/notes", "/v1/field/recent", "X-Offline-Queued-At"):
         assert needle in js, needle
     css = (FRONTEND / "field.css").read_text()

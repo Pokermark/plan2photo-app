@@ -97,7 +97,7 @@
  "offlineNote": "No signal. Note saved on this phone. It sends by itself.",
  "notePh": "Example: Delivery came short 4 sheets of 5/8 drywall.",
  "installIos": "To install: tap the Share button, then tap Add to Home Screen.",
- "installAndroid": "To install: tap the Chrome menu (⋮), then tap Install app or Add to Home screen."
+ "installAndroid": "To install: tap the browser menu (⋮), then tap Install app or Add to Home screen. If the menu says the app is already installed, look for Install app in the menu, or ask the office."
 };
   var ES = {
  "codeAuto": "Automático: {c}",
@@ -194,9 +194,21 @@
  "offlineNote": "Sin señal. Nota guardada en este teléfono. Se envía sola.",
  "notePh": "Ejemplo: Faltaron 4 láminas de tablaroca de 5/8 en la entrega.",
  "installIos": "Para instalar: toque el botón Compartir y luego Agregar a inicio.",
- "installAndroid": "Para instalar: toque el menú de Chrome (⋮) y luego Instalar app o Agregar a la pantalla principal."
+ "installAndroid": "Para instalar: toque el menú del navegador (⋮) y luego Instalar app o Agregar a la pantalla principal. Si el menú dice que la app ya está instalada, busque Instalar app en el menú o pregunte a la oficina."
 };
   var PH = {
+ "Safari": "Safari",
+ "Add to Home Screen": "Agregar a inicio",
+ "One tap puts Calhoun Field on your phone": "Un toque pone Calhoun Field en su teléfono",
+ "This page is open in another app's browser. To add Calhoun Field, open this page in": "Esta página está abierta en el navegador de otra app. Para agregar Calhoun Field, abra esta página en",
+ ": copy the address, open Safari, paste it and go.": ": copie la dirección, abra Safari, péguela y entre.",
+ "Tap the": "Toque el botón",
+ "Share": "Compartir",
+ "button (the square with an arrow pointing up) at the bottom of Safari, or at the top on iPad.": "(el cuadro con una flecha hacia arriba) en la parte de abajo de Safari, o arriba en iPad.",
+ "Scroll down and tap": "Baje y toque",
+ "Tap": "Toque",
+ "in the top right corner. The Time Clock icon is now on your home screen.": "en la esquina superior derecha. El ícono Time Clock ya está en su pantalla de inicio.",
+ "Done": "Listo",
  "What are you doing? (say it in plain words)": "¿Qué está haciendo? (dígalo con palabras simples)",
  "Example: framing the walls, hanging drywall, cleanup": "Ejemplo: armando las paredes, colgando tablaroca, limpieza",
  "Cost code (change it only if it is wrong)": "Código de costo (cámbielo solo si está mal)",

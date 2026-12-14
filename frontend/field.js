@@ -568,23 +568,42 @@ if ("serviceWorker" in navigator) {
   });
 }
 (function () {
+  /* v8.17.0: one big "Add to Home Screen" button.
+     Android / Chrome / Edge: beforeinstallprompt is saved and the tap opens the browser's Install dialog.
+     iPhone / iPad Safari: no install prompt exists, so the tap opens picture steps (Share > Add to Home Screen > Add).
+     Other iPhone browsers (Chrome, Firefox, Edge...): the steps say to open the page in Safari.
+     Hidden when the page already runs as an installed app. If the browser never offers the prompt (for example desktop
+     Firefox), the button shows the menu instructions instead. */
   let deferred = null;
   const standalone = () => (window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches ||
     window.matchMedia("(display-mode: minimal-ui)").matches)) || window.navigator.standalone === true;
-  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const ua = navigator.userAgent || "";
+  const isIOS = () => /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isIOSOtherBrowser = () => isIOS() && /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\/|FBAN|FBAV|Instagram/i.test(ua);
   const rows = () => ["#installRowLogin", "#installRowHome"].map(s => $(s));
   const helps = () => ["#installHelpLogin", "#installHelpHome"].map(s => $(s));
   const refresh = () => rows().forEach(r => r && (r.hidden = standalone()));
-  window.addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); deferred = ev; });
-  window.addEventListener("appinstalled", () => { deferred = null; rows().concat(helps()).forEach(e => e && (e.hidden = true)); });
+  window.addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); deferred = ev; window.__fieldInstallReady = true; if (!isIOS()) document.body.classList.add("can-install"); });
+  window.addEventListener("appinstalled", () => { deferred = null; document.body.classList.remove("can-install"); rows().concat(helps()).forEach(e => e && (e.hidden = true)); });
+  function openSteps() {
+    closeSheets();
+    const other = isIOSOtherBrowser();
+    $("#inSafari").hidden = !other;
+    $("#sheetInstall").hidden = false;
+    document.body.style.overflow = "hidden";
+    $("#sheetInstall").scrollTop = 0;
+  }
   document.addEventListener("click", async ev => {
-    const a = ev.target.closest && ev.target.closest(".installLink");
+    const a = ev.target.closest && ev.target.closest(".installBtn");
     if (!a) return;
     ev.preventDefault();
-    if (deferred) { const dp = deferred; deferred = null; try { dp.prompt(); await dp.userChoice; } catch (e) {} return; }
-    const msg = isIOS() ? tt("installIos") : tt("installAndroid");
+    if (deferred && !isIOS()) { const dp = deferred; deferred = null; try { dp.prompt(); await dp.userChoice; } catch (e) {} refresh(); return; }
+    if (isIOS()) { openSteps(); return; }
+    const msg = tt("installAndroid");
     helps().forEach(h => { if (h) { h.textContent = msg; h.hidden = false; } });
   });
+  window.addEventListener("co:lang", () => { helps().forEach(h => { if (h && !h.hidden) h.textContent = tt("installAndroid"); }); });
   window.addEventListener("DOMContentLoaded", refresh);
   window.addEventListener("load", refresh);
+  if (window.matchMedia) { try { window.matchMedia("(display-mode: standalone)").addEventListener("change", refresh); } catch (e) {} }
 })();

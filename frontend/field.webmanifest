@@ -1,6 +1,6 @@
 {
   "name": "Calhoun Field",
-  "short_name": "Field",
+  "short_name": "Time Clock",
   "description": "Calhoun & Co field crew app: clock in and out, receipts, photos and notes",
   "id": "/field",
   "start_url": "/field",
@@ -24,7 +24,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/field-512.png",
+      "src": "/icons/field-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
