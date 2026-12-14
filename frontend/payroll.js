@@ -11,6 +11,11 @@
   const money = v => usd(Number(v || 0));
   const kpi = (label, value, cls) => "<div class='acct-kpi " + (cls || "") + "'><small>" + esc(label) + "</small><b>" + value + "</b></div>";
   const span = t => "<span>" + esc(t) + "</span>";
+  const FEDST = { single: L("Single or married filing separately"), mfj: L("Married filing jointly"), hoh: L("Head of household") };
+  /* report field names -> readable labels (line5a_ss_wages -> Line 5a ss wages) */
+  const nice = k => { const t = String(k).replace(/^line(\d+[a-z]?)_/, "Line $1 - ").replace(/^box(\d+[a-z]?)_/, "Box $1 - ").replace(/_/g, " ")
+    .replace(/\bss\b/g, "Social Security").replace(/\bfit\b/g, "federal income tax").replace(/\baddl\b/g, "additional").replace(/\bms\b/gi, "MS"); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const val = v => v && typeof v === "object" ? Object.entries(v).map(([a, b]) => a + ": " + b).join(" | ") : v;
   const paneOn = () => { const b = $("[data-acct-sub='payroll']"); return document.body.dataset.tab === "accounting" && b && b.classList.contains("active"); };
   const FREQ = { weekly: L("Weekly"), biweekly: L("Every two weeks"), semimonthly: L("Twice a month"), monthly: L("Monthly") };
   const STATUS = { draft: L("Draft"), final: L("Final"), void: L("Void") };
@@ -30,7 +35,7 @@
 
   async function render() {
     if (!paneOn() || !can("payroll.view")) return;
-    if (!$("#prRepYear").value) $("#prRepYear").value = new Date().getFullYear();
+    if (!$("#prRepYear").value) { $("#prRepYear").value = new Date().getFullYear(); $("#prRepQ").value = String(Math.floor(new Date().getMonth() / 3) + 1); }
     const [runs, emps, set] = await Promise.all([api("/v1/payroll/runs"), api("/v1/payroll/employees"), api("/v1/payroll/settings")]);
     R.runs = runs; R.emps = emps; R.settings = set;
     drawRuns(); drawEmps(); drawSetup();
@@ -54,7 +59,7 @@
   function drawRun() {
     const r = R.run, draft = r.status === "draft";
     $("#prRunPanel").hidden = false;
-    $("#prRunTitle").textContent = L("Payroll Records") + " - " + r.period_start + " / " + r.period_end + " (" + L("check date") + " " + r.check_date + ")";
+    $("#prRunTitle").innerHTML = span(L("Payroll Records")) + " - " + esc(r.period_start) + " / " + esc(r.period_end) + " (" + span(L("Check date")) + " " + esc(r.check_date) + ")";
     const t = r.totals;
     const taxes = t.fit + t.ss_ee + t.medicare_ee + t.ms_wh;
     $("#prKpis").innerHTML = kpi(L("Paychecks"), r.count + "") + kpi(L("Gross"), money(t.gross)) + kpi(L("Employee taxes"), money(taxes)) + kpi(L("Net"), money(t.net)) +
@@ -140,7 +145,7 @@
       const pay = !e.setup ? "" : e.pay_type === "salary" ? money(e.salary_per_period) + " / " + esc(L("period")) : (e.hourly_rate != null ? money(e.hourly_rate) + " / " + esc(L("hr")) : "<span class='acct-neg'>" + esc(L("No rate")) + "</span>");
       html += "<tr" + (e.active ? "" : " class='gl-off'") + "><td>" + esc(e.name) + "<small class='fine'>" + esc(L("Job-cost rate")) + " " + money(e.job_cost_rate) + "</small></td><td>" +
         (e.on_payroll ? "<span class='tag approved'>" + esc(L("Yes")) + "</span>" : "") + "</td><td>" + pay + "</td><td>" + (e.setup ? span(FREQ[e.frequency]) : "") + "</td><td>" +
-        (e.setup ? esc(e.fed_exempt ? L("Exempt") : e.fed_filing_status.toUpperCase()) : "") + "</td><td>" + (e.setup ? esc(e.ms_exempt ? L("Exempt") : money(e.ms_exemption)) : "") + "</td><td>" +
+        (e.setup ? esc(e.fed_exempt ? L("Exempt") : FEDST[e.fed_filing_status] || e.fed_filing_status) : "") + "</td><td>" + (e.setup ? esc(e.ms_exempt ? L("Exempt") : money(e.ms_exemption)) : "") + "</td><td>" +
         (e.dd_enabled ? esc(e.dd_account) : "") + "</td><td class='acts'>" + (can("payroll.setup") ? "<button type='button' class='ghost sm' data-premp='" + e.employee_id + "'>" + esc(L("Edit")) + "</button>" : "") + "</td></tr>";
     }
     $("#prEmps").innerHTML = html + "</tbody>";
@@ -227,9 +232,9 @@
     let html = "";
     if (d.rows && d.rows.length) {
       const cols = Object.keys(d.rows[0]).filter(c => c !== "employee_id");
-      html = "<thead><tr>" + cols.map(c => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + d.rows.map(r => "<tr>" + cols.map(c => "<td" + (typeof r[c] === "number" ? " class='num'" : "") + ">" + esc(r[c] ?? "") + "</td>").join("") + "</tr>").join("") + "</tbody>";
+      html = "<thead><tr>" + cols.map(c => "<th>" + esc(nice(c)) + "</th>").join("") + "</tr></thead><tbody>" + d.rows.map(r => "<tr>" + cols.map(c => "<td" + (typeof r[c] === "number" ? " class='num'" : "") + ">" + esc(r[c] ?? "") + "</td>").join("") + "</tr>").join("") + "</tbody>";
     } else {
-      html = "<tbody>" + Object.entries(d).filter(([k, v]) => k !== "rows").map(([k, v]) => "<tr><td>" + esc(k) + "</td><td class='num'>" + esc(typeof v === "object" ? JSON.stringify(v) : v) + "</td></tr>").join("") + "</tbody>";
+      html = "<tbody>" + Object.entries(d).filter(([k, v]) => k !== "rows").map(([k, v]) => "<tr><td>" + esc(nice(k)) + "</td><td class='num'>" + esc(val(v)) + "</td></tr>").join("") + "</tbody>";
     }
     $("#prRep").innerHTML = "<caption>" + esc(d.form || kind) + "</caption>" + html;
     $("#prRepCsv").hidden = false;

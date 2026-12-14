@@ -527,3 +527,5 @@ There is a new **Payroll** tab under Accounting (owner and bookkeeper; PMs get n
 Each report can be viewed or downloaded as CSV.
 
 **Rights:** payroll.view, payroll.enter, and the new payroll.setup (Save). Printing needs Print Checks; voiding needs Void.
+
+v8.14.1: payroll screen polish - the report quarter defaults to the current quarter, 941/W-2 report fields show readable labels, the payroll title and filing statuses translate to Spanish.
