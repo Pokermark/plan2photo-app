@@ -1,0 +1,72 @@
+/* v8.16.0 (Phase 32): Reports tab - Sage-style numbered report menu + print-friendly report viewer. Theme colors from themes.css. */
+.rp-wrap{display:grid;grid-template-columns:280px 1fr;gap:12px;align-items:start}
+.rp-wrap>*{min-width:0}
+.rp-view .tablewrap{overflow-x:auto;max-width:100%}
+.rp-menu h2{margin:0 0 8px}
+.rp-grp h3{margin:12px 0 4px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.rp-gnum{display:inline-block;min-width:20px;color:var(--text)}
+.rp-grp ul{list-style:none;margin:0;padding:0}
+.rp-item{display:flex;gap:6px;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-radius:var(--r);padding:7px 8px;color:var(--text);font:inherit;cursor:pointer}
+.rp-item:hover,.rp-item:focus{background:var(--panel2)}
+.rp-item.active{background:var(--panel2);font-weight:700;box-shadow:inset 3px 0 0 var(--accent,#c8102e)}
+.rp-num{font-variant-numeric:tabular-nums;min-width:30px;color:var(--muted)}
+.rp-ext{color:var(--muted)}
+.rp-numnote{margin-top:14px}
+.rp-head{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.rp-title h2{margin:2px 0}
+.rp-title small{color:var(--muted)}
+.rp-title p{margin:2px 0}
+.rp-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:10px 0}
+.rp-filters label{display:flex;flex-direction:column;gap:3px;font-size:13px;min-width:140px}
+.rp-filters label.rp-chk{flex-direction:row;align-items:center;min-width:0;gap:6px;padding-bottom:8px}
+.rp-table{font-variant-numeric:tabular-nums}
+.rp-table th,.rp-table td{text-align:left;vertical-align:top}
+.rp-table td.num,.rp-table th.num{text-align:right;white-space:nowrap}
+.rp-table tr.rp-group td{background:var(--panel2);font-weight:700;text-transform:uppercase;font-size:12px;letter-spacing:.03em;color:var(--muted)}
+.rp-table tr.rp-group2 td{font-weight:700;font-style:italic;padding-top:8px}
+.rp-table tr.rp-sub td{font-weight:700;border-top:1px solid var(--line)}
+.rp-table tr.rp-total td{font-weight:700;border-top:2px solid var(--line)}
+.rp-table tr.rp-grand td{font-weight:800;border-top:3px double var(--text)}
+.rp-table td.rp-ind{padding-left:22px;color:var(--muted)}
+.rp-table tr.rp-drill{cursor:pointer}
+.rp-table tr.rp-drill:hover td,.rp-table tr.rp-drill:focus td{background:var(--panel2)}
+.rp-link{background:none;border:0;padding:0;margin:0;min-height:0;height:auto;min-width:0;line-height:inherit;font:inherit;color:inherit;text-decoration:underline dotted;cursor:pointer;box-shadow:none}
+.rp-notes{margin:10px 0 0;padding-left:18px}
+.rp-print-only{display:none}
+.rp-lbl{display:none}
+@media (max-width:759px){
+  .rp-wrap{grid-template-columns:1fr}
+  .rp-wrap.rp-open .rp-menu{display:none}
+  .rp-wrap:not(.rp-open) .rp-view{display:none}
+  .rp-filters label{min-width:0;flex:1 1 calc(50% - 12px)}
+  .rp-filters input,.rp-filters select{width:100%;min-width:0}
+  .rp-head{flex-direction:column}
+  /* phone: each report line becomes a small card - name first, then every amount with its column label */
+  .rp-table thead{display:none}
+  table.costing.rp-table,.rp-table tbody{display:block;width:100%;min-width:0}
+  .rp-table tr{display:flex;flex-wrap:wrap;gap:0 8px;padding:6px 2px;border-bottom:1px solid var(--line)}
+  .rp-table td{display:block;border:0!important;padding:1px 4px;text-align:left}
+  .rp-table td:empty{display:none}
+  .rp-table td:not(.num){flex:0 1 auto;font-weight:600}
+  .rp-table td.num{flex:1 1 100%;display:flex;justify-content:space-between;gap:8px;font-weight:inherit}
+  .rp-table tr.rp-group td,.rp-table tr.rp-group2 td{flex:1 1 100%}
+  .rp-table tr.rp-total,.rp-table tr.rp-sub{border-top:1px solid var(--line)}
+  .rp-table tr.rp-grand{border-top:3px double var(--text)}
+  .rp-table td.rp-ind{padding-left:18px}
+  .rp-lbl{display:inline;color:var(--muted);font-weight:400}
+  .rp-acts{width:100%}
+}
+@media print{
+  body *{visibility:hidden}
+  #rpReport,#rpReport *{visibility:visible}
+  #rpReport{position:absolute;left:0;top:0;width:100%}
+  #rpReport .rp-acts,#rpReport .rp-back,#rpReport .rp-filters,#rpNoPrint{display:none!important}
+  .rp-print-only{display:block}
+  .rp-table{font-size:9pt;width:100%;border-collapse:collapse}
+  .rp-table tr{break-inside:avoid}
+  .rp-table thead{display:table-header-group}
+  .rp-link{text-decoration:none}
+  .tablewrap{overflow:visible!important;max-height:none!important}
+  .acct-kpi{border:1px solid #999}
+  @page{size:landscape;margin:.4in}
+}

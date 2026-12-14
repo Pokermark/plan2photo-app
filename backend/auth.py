@@ -92,21 +92,27 @@ PERMISSIONS = {
     "payroll.view": "Payroll: see payroll records",
     "payroll.enter": "Payroll: enter timecards and run payroll",
     "payroll.setup": "Payroll: 5-6 Payroll Setup - employee pay, W-4 / MS 89-350, direct deposit, tax tables; SSN exports",
+    # Phase 32 (v8.16.0): Reports menu (numbers are this app's labels, not checked against Sage's report numbers)
+    "reports.financial": "Reports: 1 General Ledger - balance sheet, income statement, trial balance and GL detail (owner, bookkeeper)",
+    "reports.vendor": "Reports: 2 / 3 Receivables & Payables - AR / AP aging, vendor payment history, 1099 summary (owner, PM, bookkeeper)",
+    "reports.jobcost": "Reports: 4 Job Cost - budget / actual / committed by job and CSI division, WIP schedule (owner, PM, bookkeeper)",
+    "reports.print": "Reports: print and export PDF / CSV (needs the Print right)",
     "security.manage": "Security: 7-2-1 Security Groups, 7-2-2 User List groups and window / menu access (company administrators = owners only)",
 }
 _ALL = set(PERMISSIONS)
 _GL_BOOKS = {"gl.view", "gl.journal", "gl.accounts", "gl.periods", "gl.void", "checks.view", "checks.print",
              "checks.void", "bankrec.manage", "payroll.view", "payroll.enter", "payroll.setup"}
 _AP_AR = {"ap.view", "ap.enter", "ar.view", "ar.enter"}
+_REPORTS = {"reports.financial", "reports.vendor", "reports.jobcost", "reports.print"}
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": _ALL - {"companies.manage", "subportal.use"},
-    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage", "quickbooks.manage", "security.manage"} - _GL_BOOKS,
+    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage", "quickbooks.manage", "security.manage"} - _GL_BOOKS - {"reports.financial"},
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
                    "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage", "accounting.manage",
                    "dailylogs.view", "schedule.view", "rfis.view", "submittals.view", "punch.view",
-                   "plans.view", "estimates.import", "estimates.manage", "estimates.convert"} | _AP_AR | _GL_BOOKS,
+                   "plans.view", "estimates.import", "estimates.manage", "estimates.convert"} | _AP_AR | _GL_BOOKS | _REPORTS,
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
                        "photos.upload", "photos.view", "photos.view_all",

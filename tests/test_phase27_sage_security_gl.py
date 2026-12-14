@@ -85,7 +85,7 @@ def test_new_accounting_areas_only_go_to_owner_bookkeeper_and_pm_ap_ar():
 def test_six_default_groups_with_sage_rights(login):
     owner = login("owner")
     d = owner.get("/v1/security").json()
-    assert [r["label"] for r in d["rights"]] == ["Save", "Delete", "Void", "Chg Period", "Print Checks"]
+    assert [r["label"] for r in d["rights"]] == ["Save", "Delete", "Void", "Chg Period", "Print Checks", "Print"]   # Print: Phase 32 reports
     g = {x["role_template"]: x for x in d["groups"]}
     assert set(g) == {"owner", "pm", "bookkeeper", "superintendent", "field", "subcontractor"}
     assert [g[r]["group_number"] for r in ("owner", "pm", "bookkeeper", "superintendent", "field", "subcontractor")] == [1, 2, 3, 4, 5, 6]
@@ -420,9 +420,9 @@ def test_spanish_for_every_new_string():
 
 def test_version_is_8_11_0(app_):
     from backend import __version__
-    assert __version__ == "8.15.0"
+    assert __version__ == "8.16.0"
     with TestClient(app_) as c:
-        assert c.get("/health").json()["version"] == "8.15.0"
-    assert 'version = "8.15.0"' in (ROOT / "pyproject.toml").read_text()
+        assert c.get("/health").json()["version"] == "8.16.0"
+    assert 'version = "8.16.0"' in (ROOT / "pyproject.toml").read_text()
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.15.0"' in sw and '"/gl.js"' in sw and '"/security.js"' in sw and '"/gl.css"' in sw
+    assert 'const VERSION = "co-shell-v8.16.0"' in sw and '"/gl.js"' in sw and '"/security.js"' in sw and '"/gl.css"' in sw

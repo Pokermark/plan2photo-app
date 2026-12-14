@@ -120,6 +120,8 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("user_accounts", "security_group_ids", JSON(), None),
     # Phase 28 (v8.12.0): Field App Only (per security group, and a per-login override); NULL = default
     ("security_groups", "field_app_only", Boolean(), None),
+    # Phase 32 (v8.16.0): Print right for reports (NULL = groups made before 8.16.0 keep printing)
+    ("security_groups", "can_print_reports", Boolean(), None),
     ("user_accounts", "field_app_only", Boolean(), None),
     # Phase 29 (v8.13.0): GL posting options (labor burden, AIA pay apps, JobTread payments, contractor's tax)
     ("gl_settings", "options", JSON(), None),

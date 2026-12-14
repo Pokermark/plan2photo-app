@@ -545,3 +545,35 @@ v8.14.1: payroll screen polish - the report quarter defaults to the current quar
 **Outside the job's geofence.** The phone compares the fix with the job's site circle (the job's saved coordinates and radius, cached for offline use). Outside it shows a warning with the distance and requires a short excuse note before the punch can be saved. The server enforces it too (HTTP 422 without a note). Those punches are flagged: the note is saved on the punch and written into the timesheet line, a "Location review" badge with the note shows in the timesheet approvals and the crew map table, GET /v1/timeclock/punches?needs_review=true lists them, and the office clears a flag with POST /v1/timeclock/punches/{id}/review (Mark reviewed button; needs timesheets.approve; audited). Jobs with no site coordinates have no circle: GPS is still recorded and required.
 
 Database: six new nullable columns on time_punches (clock_in_excuse, clock_out_excuse, needs_review, review_reason, reviewed_by, reviewed_at), added safely at startup. Field app cache: co-field-v8.15.0; main app cache: co-shell-v8.15.0.
+
+## Phase 32 (v8.16.0): Sage 100 Contractor-style Reports menu
+
+A new **Reports** tab with a numbered menu grouped like Sage 100 Contractor's menus. **The numbers (1.1, 3.2, 4.3 ...) are this
+app's labels only - they have not been checked against Sage's own report numbers.**
+
+| # | Report | Filters | Drilldown |
+|---|--------|---------|-----------|
+| 1.1 | Trial Balance (same figures as Accounting > Trial Balance) | as of, show zero balances | account -> GL detail |
+| 1.2 | Balance Sheet with a comparative date (default: prior fiscal year-end) and change | as of, compare with | account -> GL detail; current-year net income -> income statement |
+| 1.3 | Income Statement: period + % of income, prior-year (or prior-period) period, YTD + %, prior YTD, YTD change | from, to, compare | each amount -> GL detail for that column's dates |
+| 1.4 | General Ledger Detail (journal lines, running balance for one account) | dates, account, job, CSI division, cost type, source | line -> journal entry -> source record |
+| 2.1 | AR Aging (by job, with retainage receivable) | as of | |
+| 3.1 | AP Aging (by vendor, with retainage payable) | as of | |
+| 3.2 | Vendor Payment History (by vendor, void checks optional) | dates, vendor, include void | check -> CD journal entry |
+| 3.3 | 1099 Summary (TINs masked) | tax year | vendor -> payment history |
+| 4.1 | Job Cost Summary by Job: contract, MS contractor's tax, budget, committed, actual, posted in period, projected, variance, % used, % complete | dates, active / completed / all | job -> 4.2; posted in period -> GL lines |
+| 4.2 | Job Cost by CSI Division & Cost Type | job, dates | division / cost type -> GL lines |
+| 4.3 | WIP Schedule (over / under billing); a back-dated as-of uses GL cost + billings through that date | as of, jobs | job -> 4.2; cost -> GL lines |
+| 5.1 | Payroll Register; 5.2 links to the 941 / 940 / MS withholding / MS UI / W-2 reports | dates | |
+
+Every report: print-friendly layout (print CSS), PDF (GET /v1/reports/{key}/pdf) and CSV (/csv), JSON at GET /v1/reports/{key},
+menu at GET /v1/reports. Phone: each line becomes a small card with labelled amounts.
+
+Security: four new window items under Reports in 7-2-1 Security Groups - reports.financial (owner, bookkeeper), reports.vendor and
+reports.jobcost (owner, PM, bookkeeper) and reports.print - plus a new group right **Print** (security_groups.can_print_reports,
+added at startup; groups made before 8.16.0 have NULL = allowed, new custom groups start with it off). Print, PDF and CSV need
+reports.print + the Print right. Full financial statements need a group that sees every GL source; job-cost-only users can drill
+into job cost (direct expense) lines for one job. The Print right is this app's right, not verified as a Sage right.
+
+Mississippi contractor's tax: commercial contracts over $10,000 only, pre-tax x 1.0362694 (job cost and WIP reports); revenue,
+earned revenue and over / under billing are pre-tax.

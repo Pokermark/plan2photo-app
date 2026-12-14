@@ -1133,6 +1133,8 @@ class SecurityGroup(Base):
     can_void: Mapped[bool] = mapped_column(Boolean, default=False)
     can_change_period: Mapped[bool] = mapped_column(Boolean, default=False)
     can_print_checks: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Phase 32 (v8.16.0): Print right for the Reports menu (print / PDF / CSV). NULL on older groups = allowed.
+    can_print_reports: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     gl_sources: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     role_template: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)

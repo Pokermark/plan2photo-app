@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/drilldown.css">
 <link rel="stylesheet" href="/gl.css">
 <link rel="stylesheet" href="/payables.css">
+<link rel="stylesheet" href="/reports.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -52,6 +53,7 @@
   <button data-tab="estimating" data-perm="estimates.manage"><span>&#128209;</span>Estimating</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage|gl.view"><span>&#128202;</span>Accounting</button>
+  <button data-tab="reports" data-perm="reports.financial|reports.jobcost|reports.vendor|payroll.view"><span>&#128196;</span>Reports</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
   <button data-tab="tools" data-perm="exports|jobs.manage"><span>&#8681;</span>Exports</button>
   <button data-tab="setup" data-perm="jobs.manage|employees.manage|users.manage"><span>&#9881;</span>Setup</button>
@@ -1261,6 +1263,29 @@
       </div>
     </div>
   </section>
+  <section id="tab-reports" class="tab">
+    <div class="rp-wrap" id="rpWrap">
+      <nav class="panel rp-menu" id="rpMenu" aria-label="Reports menu"></nav>
+      <div class="panel rp-view" id="rpView">
+        <div class="rp-empty" id="rpEmpty"><h2>Reports</h2><p class="fine">Pick a report from the menu. Every report has date filters, a print-friendly layout, PDF and CSV export, and you can click a line to see the GL lines behind it.</p></div>
+        <div id="rpReport" hidden>
+          <div class="rp-head">
+            <div class="rp-title"><button type="button" class="ghost sm rp-back" id="rpBack">Back</button>
+              <small id="rpCompany"></small><h2><span id="rpNum"></span> <span id="rpTitle"></span></h2><p class="fine" id="rpSub"></p></div>
+            <span class="acct-toolbar rp-acts"><button type="button" class="ghost sm" id="rpPrint">&#128424; Print</button>
+              <button type="button" class="ghost sm" id="rpPdf">PDF</button><button type="button" class="ghost sm" id="rpCsv">CSV</button></span>
+          </div>
+          <p class="fine" id="rpDesc"></p>
+          <p class="fine" id="rpNoPrint" hidden>Print, PDF and CSV need the Print right (Setup &gt; Security Groups).</p>
+          <form class="rp-filters" id="rpFilters" autocomplete="off"></form>
+          <div class="acct-kpis" id="rpKpis" role="status"></div>
+          <div class="tablewrap"><table class="costing rp-table" id="rpTable"></table></div>
+          <ul class="rp-notes fine" id="rpNotes"></ul>
+          <p class="fine rp-print-only">Printed <span id="rpPrinted"></span></p>
+        </div>
+      </div>
+    </div>
+  </section>
   <section id="tab-chat" class="tab">
     <div class="chat" id="chatRoot" data-view="list">
       <aside class="chat-side" aria-label="Chat channels">
@@ -1700,5 +1725,6 @@
 <script src="/field_ops.js"></script>
 <script src="/closeout.js"></script>
 <script src="/plans.js"></script>
+<script src="/reports.js"></script>
 </body>
 </html>

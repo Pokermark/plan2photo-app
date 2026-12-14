@@ -7,8 +7,8 @@
   const JSONH = { "Content-Type": "application/json" };
   const L = s => s;
   const X = { d: null, sub: "groups" };
-  const RIGHTS = [["save", L("Save")], ["delete", L("Delete")], ["void", L("Void")], ["chg_period", L("Chg Period")], ["print_checks", L("Print Checks")]];
-  const RIGHT_NAME = { null: L("Open"), save: L("Save"), delete: L("Delete"), void: L("Void"), chg_period: L("Chg Period"), print_checks: L("Print Checks") };
+  const RIGHTS = [["save", L("Save")], ["delete", L("Delete")], ["void", L("Void")], ["chg_period", L("Chg Period")], ["print_checks", L("Print Checks")], ["print", L("Print")]];
+  const RIGHT_NAME = { null: L("Open"), save: L("Save"), delete: L("Delete"), void: L("Void"), chg_period: L("Chg Period"), print_checks: L("Print Checks"), print: L("Print") };
   const span = t => "<span>" + esc(t) + "</span>";
   const yes = b => "<span class='tag " + (b ? "approved" : "rejected") + "'>" + esc(b ? L("Yes") : L("No")) + "</span>";
   const allowed = () => S.me && can("security.manage") && S.me.role === "owner";

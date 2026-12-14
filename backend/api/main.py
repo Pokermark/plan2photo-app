@@ -2243,6 +2243,7 @@ class _GroupBody(_PinBase):
     void: Optional[bool] = None
     chg_period: Optional[bool] = None
     print_checks: Optional[bool] = None
+    print: Optional[bool] = None
     gl_sources: Optional[list[str]] = None
     notes: Optional[str] = None
     field_app_only: Optional[bool] = None
@@ -2719,6 +2720,47 @@ def get_payroll_report(kind: str, db: DB, cid: CID, p: P, actor: ACTOR, year: in
         ops.audit(db, cid, "payroll.export", "payroll_report", None, actor[0], actor[1], {"kind": kind, "year": year, "quarter": quarter})
     body = pr_svc.to_csv(d["rows"]) if d.get("rows") else pr_svc.summary_csv(d)
     return Response(body, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="payroll-{kind}-{year}.csv"'})
+
+
+# ============================================================================= Phase 32 (v8.16.0): Reports menu
+from ..services import reports as rep_svc  # noqa: E402
+
+
+def _rep_query(request: Request) -> dict:
+    return {k: v for k, v in request.query_params.items()}
+
+
+def _rep_doc(key: str, request: Request, db, cid: int, p: Principal) -> dict:
+    rep_svc.check(p, key)
+    _gl_sync(db, cid)
+    return rep_svc.run(db, cid, p, key, _rep_query(request))
+
+
+@v1.get("/reports", tags=["reports"],
+        summary="Reports menu: Sage-style numbered groups this login may open (numbers are this app's labels only)")
+def get_reports_menu(p: P):
+    return rep_svc.menu(p)
+
+
+@v1.get("/reports/{key}", tags=["reports"], summary="Run a report: date / period filters as query parameters; JSON table")
+def get_report(key: str, request: Request, db: DB, cid: CID, p: P):
+    return _rep_doc(key, request, db, cid, p)
+
+
+@v1.get("/reports/{key}/pdf", tags=["reports"], summary="Report as a print-ready PDF (needs the Print right)")
+def get_report_pdf(key: str, request: Request, db: DB, cid: CID, p: P):
+    if not p.can("reports.print"):
+        raise PermissionError(rep_svc.PRINT_DENIED)
+    doc = _rep_doc(key, request, db, cid, p)
+    return _pdf_resp(rep_svc.to_pdf(doc), rep_svc.file_name(doc, "pdf"))
+
+
+@v1.get("/reports/{key}/csv", tags=["reports"], summary="Report as CSV (needs the Print right)")
+def get_report_csv(key: str, request: Request, db: DB, cid: CID, p: P):
+    if not p.can("reports.print"):
+        raise PermissionError(rep_svc.PRINT_DENIED)
+    doc = _rep_doc(key, request, db, cid, p)
+    return _download(rep_svc.to_csv(doc), rep_svc.file_name(doc, "csv"), "text/csv")
 
 
 app.include_router(auth_router)

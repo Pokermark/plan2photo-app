@@ -29,11 +29,11 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from .operations import ConflictError, NotFoundError, ValidationError, audit
 
-RIGHTS = ("save", "delete", "void", "chg_period", "print_checks")
+RIGHTS = ("save", "delete", "void", "chg_period", "print_checks", "print")
 RIGHT_COL = {"save": "can_save", "delete": "can_delete", "void": "can_void", "chg_period": "can_change_period",
-             "print_checks": "can_print_checks"}
+             "print_checks": "can_print_checks", "print": "can_print_reports"}
 RIGHT_LABEL = {None: "Open", "save": "Save", "delete": "Delete", "void": "Void", "chg_period": "Chg Period",
-               "print_checks": "Print Checks"}
+               "print_checks": "Print Checks", "print": "Print"}
 MAX_USER_GROUPS = 5
 ROLE_GROUPS = (  # group#, Sage-style group name, app role it reproduces
     (1, "Owners / Administrators", "owner"), (2, "Project Managers", "pm"), (3, "Bookkeeping / Accounting", "bookkeeper"),
@@ -122,6 +122,11 @@ ITEMS: tuple[tuple[str, str, str, Optional[str]], ...] = (
     ("Company Setup", "users.manage", "User logins (Users & Roles)", "save"),
     ("Company Setup", "security.manage", "7-2-1 Security Groups / User List groups / window access", "save"),
     ("Company Setup", "integrations.manage", "JobTread connection and sync", "save"),
+    # Phase 32 (v8.16.0): Reports menu windows. Numbers are this app's labels (not checked against Sage's report numbers).
+    ("Reports", "reports.financial", "Reports - 1 General Ledger: balance sheet, income statement, trial balance, GL detail", None),
+    ("Reports", "reports.vendor", "Reports - 2 / 3 Receivables & Payables: AR / AP aging, vendor payments, 1099 summary", None),
+    ("Reports", "reports.jobcost", "Reports - 4 Job Cost: budget / actual / committed by job and CSI division, WIP schedule", None),
+    ("Reports", "reports.print", "Reports - print and export PDF / CSV", "print"),
     ("Subcontractor Portal", "subportal.use", "Subcontractor portal (own jobs, COI / W-9 / invoices / photos)", None),
 )
 ITEM_RIGHT = {k: r for _, k, _, r in ITEMS}
@@ -129,6 +134,14 @@ ITEM_RIGHT = {k: r for _, k, _, r in ITEMS}
 
 def catalog() -> list[dict]:
     return [{"area": a, "key": k, "label": lbl, "right": r, "right_label": RIGHT_LABEL[r]} for a, k, lbl, r in ITEMS]
+
+
+def has_right(g: m.SecurityGroup, right: str) -> bool:
+    """A group's right. Phase 32's Print right is NULL on groups made before v8.16.0 - they keep printing reports."""
+    v = getattr(g, RIGHT_COL[right], None)
+    if v is None and right == "print":
+        return True
+    return bool(v)
 
 
 def _role_perms(role: str) -> set[str]:
@@ -218,7 +231,7 @@ def effective_permissions(session: Session, u: m.UserAccount) -> set[str]:
         if key == "subportal.use" and u.role != "subcontractor":
             continue                                    # the portal is only for subcontractor logins
         ok_groups = mine if allowed[key] is None else [g for g in mine if g.id in allowed[key]]
-        if any(right is None or getattr(g, RIGHT_COL[right]) for g in ok_groups):
+        if any(right is None or has_right(g, right) for g in ok_groups):
             perms.add(key)
     if u.role == "subcontractor":                        # outside logins can never get internal screens
         perms &= {"subportal.use", "chat.use"}
@@ -266,7 +279,7 @@ def gl_sources_for(session: Session, u: m.UserAccount) -> Optional[set[str]]:
 # ----------------------------------------------------------------------------- 7-2-1 Security Groups
 def serialize_group(g: m.SecurityGroup, members: int = 0) -> dict:
     return {"id": g.id, "group_number": g.group_number, "name": g.name, "save": g.can_save, "delete": g.can_delete,
-            "void": g.can_void, "chg_period": g.can_change_period, "print_checks": g.can_print_checks,
+            "void": g.can_void, "chg_period": g.can_change_period, "print_checks": g.can_print_checks, "print": has_right(g, "print"),
             "gl_sources": g.gl_sources, "notes": g.notes or "", "role_template": g.role_template, "members": members,
             "field_app_only": group_field_only(g)}
 
@@ -329,7 +342,8 @@ def create_group(session: Session, company_id: int, data: dict, actor: str, chan
     if session.scalar(select(m.SecurityGroup.id).where(m.SecurityGroup.company_id == company_id, m.SecurityGroup.group_number == num)):
         raise ConflictError(f"Group# {num} already exists")
     g = m.SecurityGroup(company_id=company_id, group_number=num, name="", gl_sources=None,
-                        can_save=False, can_delete=False, can_void=False, can_change_period=False, can_print_checks=False)
+                        can_save=False, can_delete=False, can_void=False, can_change_period=False, can_print_checks=False,
+                        can_print_reports=False)
     _apply_group(g, {"name": data.get("name") or f"Group {num}", **{k: v for k, v in data.items() if k != "name"}})
     session.add(g)
     session.flush()
