@@ -90,6 +90,12 @@ async def lifespan(_app: FastAPI):
     with SessionLocal() as s:
         ops.ensure_default_company(s)
         s.commit()
+    try:                                                 # v8.23.0: one-time temporary-login rollout (existing active logins)
+        from ..services import temp_login
+        temp_login.run_rollout_at_startup()
+    except Exception:                                    # noqa: BLE001 - never stop the app from starting
+        import logging
+        logging.getLogger(__name__).exception("temporary-login rollout failed")
     from mcp_server.server import mcp as mcp_instance
     _mcp_mount.starlette_app = _build_mcp_http_app()
     try:
@@ -260,6 +266,32 @@ def _own_receipt(p: Principal, r: m.Receipt) -> None:
         raise ops.NotFoundError(f"Receipt {r.id} not found")
 
 
+# v8.23.0: while a login is on the temporary credentials, the server refuses everything except these.
+_MUST_CHANGE_ALLOWED = {("/v1/auth/me", "GET"), ("/v1/auth/logout", "POST"), ("/v1/auth/change-credentials", "POST"),
+                        ("/v1/auth/credentials-status", "GET"), ("/v1/auth/login", "POST"), ("/v1/auth/config", "GET")}
+MUST_CHANGE_DETAIL = "Set your own password and PIN before continuing"
+
+
+@app.middleware("http")
+async def must_change_guard(request: Request, call_next):
+    path = request.url.path.rstrip("/") or "/"
+    if (path.startswith("/v1/") or path.startswith("/mcp")) and (path, request.method) not in _MUST_CHANGE_ALLOWED \
+            and request.method != "OPTIONS":
+        expected = os.environ.get("CONTRACTOR_OPS_API_KEY")
+        bearer = _bearer(request.headers.get("authorization"))
+        supplied = request.headers.get("x-api-key") or bearer
+        is_service = bool(expected and supplied and secrets.compare_digest(supplied, expected))
+        token = request.cookies.get(SESSION_COOKIE) or bearer
+        if not is_service and token:
+            get_engine()
+            with SessionLocal() as s:
+                pr = auth.principal_from_token(s, token)
+            if pr is not None and pr.kind == "user" and pr.must_change_credentials:
+                return JSONResponse({"detail": MUST_CHANGE_DETAIL, "code": "must_change_credentials",
+                                     "must_change_credentials": True}, status_code=403)
+    return await call_next(request)
+
+
 # ----------------------------------------------------------------------------- system + PWA
 @app.get("/health", tags=["system"])
 def health():
@@ -389,6 +421,45 @@ def post_user(body: UserCreate, p: P, db: DB, actor: Annotated[tuple, Depends(ac
 @auth_router.patch("/users/{user_id}", dependencies=[need("users.manage")])
 def patch_user(user_id: int, body: UserUpdate, p: P, db: DB):
     return auth.serialize_user(auth.update_user(db, p.company_id, user_id, body.model_dump(exclude_unset=True), p))
+
+
+# ----------------------------------------------------------------------------- v8.23.0: temporary login -> own password + PIN
+class _OwnCredentialsBody(_PinBase):
+    new_password: str
+    confirm_password: Optional[str] = None
+    new_pin: Optional[str] = None
+    confirm_pin: Optional[str] = None
+
+
+def _session_token(request: Request, authorization: Optional[str]) -> Optional[str]:
+    return request.cookies.get(SESSION_COOKIE) or _bearer(authorization)
+
+
+@auth_router.get("/credentials-status", summary="v8.23.0: is the signed-in login still on the temporary login?")
+def get_credentials_status(p: P, db: DB):
+    from ..services import temp_login
+    return temp_login.status_for(db, p)
+
+
+@auth_router.post("/change-credentials",
+                  summary="v8.23.0: first sign-in with the temporary login - set your own password (min 8, not the temporary one) "
+                          "and your own 4-digit PIN (not the temporary PIN / 1111).")
+def post_change_credentials(body: _OwnCredentialsBody, request: Request, p: P, db: DB,
+                            authorization: Annotated[Optional[str], Header()] = None):
+    from ..services import temp_login
+    if p.kind != "user" or p.user_id is None:
+        raise HTTPException(400, "Only a signed-in person can change their own password and PIN")
+    u = temp_login.change_own_credentials(db, p.user_id, new_password=body.new_password, new_pin=body.new_pin,
+                                          confirm_password=body.confirm_password, confirm_pin=body.confirm_pin,
+                                          keep_token=_session_token(request, authorization))
+    return {"ok": True, "user": auth.serialize_user(u), "must_change_credentials": False}
+
+
+@auth_router.post("/users/{user_id}/reset-temporary", dependencies=[need("users.manage")],
+                  summary="v8.23.0: admin - put a login back on the temporary password + PIN; they must set their own next time.")
+def post_reset_temporary(user_id: int, p: P, db: DB, actor: ACTOR):
+    from ..services import temp_login
+    return auth.serialize_user(temp_login.reset_to_temporary(db, p.company_id, user_id, p, actor[1]))
 
 
 # ----------------------------------------------------------------------------- Phase 8: invite + reset links

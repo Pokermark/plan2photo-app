@@ -178,6 +178,7 @@ def accept(db: Session, token: str, password: str, user_agent: str = "") -> tupl
         if u is None or not u.active:
             raise GoneError("This login no longer exists or was turned off. Ask your office.")
         u.password_hash = auth.hash_password(password)
+        u.must_change_credentials = False              # v8.23.0: they chose their own password
         auth.revoke_all(db, u.id)                      # every old session (e.g. a lost phone) is signed out
         db.flush()
         audit(db, cid, "auth.password_reset", "user_account", u.id, u.display_name, "web", {"via": "reset link"})
@@ -187,6 +188,7 @@ def accept(db: Session, token: str, password: str, user_agent: str = "") -> tupl
                                  display_name=inv.display_name, employee_id=inv.employee_id, actor=inv.email, channel="web")
         else:
             u.password_hash = auth.hash_password(password)
+            u.must_change_credentials = False
             u.role, u.active = inv.role, True
             u.display_name = inv.display_name or u.display_name
             u.employee_id = inv.employee_id if inv.role != "subcontractor" else None

@@ -215,6 +215,8 @@ class UserAccount(Base):
     field_app_only: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # v8.23.0: temporary login (Calhoun1 / PIN 1111) - the user must set their own password AND PIN on first sign-in
+    must_change_credentials: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     employee: Mapped[Optional[Employee]] = relationship()
 
 
@@ -1684,3 +1686,11 @@ class TakeoffMeasure(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     item: Mapped[TakeoffItem] = relationship()
     sheet: Mapped[TakeoffSheet] = relationship()
+
+
+class AppMeta(Base):
+    """v8.23.0: small key/value table for one-time startup data steps (e.g. the temporary-login rollout ran once)."""
+    __tablename__ = "app_meta"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -866,7 +866,7 @@
           <label>Name<input name="display_name" placeholder="Shown on approvals"></label>
           <label>Role<select name="role"></select></label>
           <label>Crew link<select name="employee_id"></select></label>
-          <label>Temp password<input name="password" type="text" minlength="8" required autocomplete="new-password" placeholder="min 8 characters"></label>
+          <label>Password <small class="fine">(optional)</small><input name="password" type="text" minlength="8" autocomplete="new-password" placeholder="Leave blank for the temporary login"></label>
           <button class="ok" type="submit">+ Add Login</button>
         </form>
         <p class="fine" id="roleHelp"></p>
@@ -1811,6 +1811,7 @@
 <script src="/i18n_dict.js"></script>
 <script src="/i18n.js"></script>
 <script src="/themes.js"></script>
+<script src="/first_login.js"></script>
 <script src="/app.js"></script>
 <script src="/offline.js"></script>
 <script src="/setup.js"></script>

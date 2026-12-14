@@ -28,7 +28,8 @@ async function api(path, opts = {}) {
   if (res.status === 401) { if (path !== "/v1/auth/me") showLogin(L("Your session ended. Please sign in again.")); const e = new Error("401"); e.auth = true; throw e; }
   if (!res.ok) {
     let msg = res.statusText;
-    try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
+    try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
+      if (res.status === 403 && window.FirstLogin) window.FirstLogin.onForbidden(j); } catch (_) {}
     const e = new Error(msg); e.status = res.status; throw e;
   }
   return (res.headers.get("content-type") || "").includes("json") ? res.json() : res;
@@ -534,6 +535,7 @@ async function boot() {
   try { F.me = await api("/v1/auth/me"); }
   catch (e) { if (e.auth) { showLogin(""); return; } F.me = jget("field.me", null); if (!F.me) { showLogin(tt("offlineSignin")); return; } }
   if (!F.me || F.me.kind !== "user") { showLogin(""); return; }
+  if (window.FirstLogin && window.FirstLogin.check(F.me)) { showView(""); return; }   /* v8.23.0: temporary login - set own password + PIN first */
   lsSet("field.me", JSON.stringify({ kind: F.me.kind, username: F.me.username, display_name: F.me.display_name, permissions: F.me.permissions, role: F.me.role, field_app_only: F.me.field_app_only }));
   $("#fUser").textContent = F.me.display_name || F.me.username;
   if (!can("timeclock.use", "receipts.submit", "photos.upload", "dailylogs.write")) { showView("noAccessView"); return; }

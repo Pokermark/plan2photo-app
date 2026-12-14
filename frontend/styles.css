@@ -869,3 +869,20 @@ body[data-tab=takeoff] .jobbar{display:none}
 .tktable td:first-child input{min-width:180px}
 .danger{color:var(--bad)}
 @media (max-width:1100px){.tkwrap{grid-template-columns:96px 1fr;height:auto}.tkview{height:62vh}.tkside{grid-column:1 / -1}.tkthumbs{max-height:62vh}.tkthumb canvas{width:80px}}
+
+/* v8.23.0: first sign-in - set your own password and PIN */
+.firstlogin{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;overflow:auto;background:radial-gradient(circle at 30% 10%,var(--login-glow),var(--bg) 60%)}
+.firstlogin[hidden]{display:none}
+.firstloginbox{width:min(440px,100%);background:var(--panel);color:var(--text);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 40px rgba(0,0,0,.18)}
+.firstloginbox .fl-brand{display:flex;align-items:center;gap:10px}
+.firstloginbox h2{margin:0;font-size:20px}
+.firstloginbox .fl-intro{margin:0;font-size:14px}
+.firstloginbox label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+.firstloginbox label small{font-weight:400;opacity:.75}
+.firstloginbox input{font-size:17px;padding:10px;border-radius:8px;border:1px solid var(--line)}
+.firstloginbox #flPinWrap{display:flex;flex-direction:column;gap:12px}
+.firstloginbox #flPinWrap[hidden]{display:none}
+.firstloginbox .fl-msg{color:var(--bad-fg);min-height:1em;font-size:14px}
+.firstloginbox button{font-size:16px;padding:11px;border-radius:9px;cursor:pointer}
+.firstloginbox .fl-save{background:var(--accent);color:var(--on-accent);border:0;font-weight:700}
+.firstloginbox .fl-out{background:transparent;border:1px solid var(--line);color:inherit}

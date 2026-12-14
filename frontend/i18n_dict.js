@@ -141,6 +141,11 @@ window.I18N_DICT = {
 "toast.pickJob": "Elija primero una obra"
 },
 "phrases": {
+ "Reset to temporary login": "Restablecer al acceso temporal",
+ "Temporary login": "Acceso temporal",
+ "Leave blank for the temporary login": "Deje en blanco para usar el acceso temporal",
+ "Put this login back on the temporary password and PIN; they must choose their own the next time they sign in": "Vuelve a poner este acceso con la contraseña y el PIN temporales; la persona debe elegir los suyos la próxima vez que entre",
+ "Set your own password and PIN before continuing": "Cree su propia contraseña y PIN antes de continuar",
 "Read receipts & bills": "Leer recibos y facturas",
 "On-Screen Takeoff": "Medición en pantalla",
 "Plan": "Plano",

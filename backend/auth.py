@@ -145,6 +145,7 @@ class Principal:
     permissions: set[str] = field(default_factory=set)
     gl_sources: Optional[set[str]] = None          # Phase 27: Sage GL Transaction Source Security (None = every source)
     field_only: bool = False                       # Phase 28: Field App Only login - may only use the /field app routes
+    must_change_credentials: bool = False          # v8.23.0: still on the temporary login - must set own password + PIN
 
     def can(self, *perms: str) -> bool:
         return any(p in self.permissions for p in perms)
@@ -263,10 +264,11 @@ def serialize_user(u: m.UserAccount) -> dict:
             "role": u.role, "employee_id": u.employee_id, "employee_name": u.employee.name if u.employee else None,
             "active": u.active, "is_demo": u.is_demo, "has_clock_pin": bool(u.clock_pin_hash),
             "security_group_ids": u.security_group_ids, "field_app_override": u.field_app_only,
+            "must_change_credentials": bool(getattr(u, "must_change_credentials", False)),
             "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
 
 
-def create_user(session: Session, company_id: int, *, username: str, password: str, role: str,
+def create_user(session: Session, company_id: int, *, username: str, password: Optional[str], role: str,
                 display_name: str = "", employee_id: Optional[int] = None, is_demo: bool = False,
                 actor: str = "system", channel: str = "api") -> m.UserAccount:
     uname = (username or "").strip().lower()
@@ -274,7 +276,9 @@ def create_user(session: Session, company_id: int, *, username: str, password: s
         raise ValidationError("Username must be an email address")
     if role not in m.USER_ROLES:
         raise ValidationError(f"role must be one of {', '.join(m.USER_ROLES)}")
-    _check_password(password)
+    temporary = password is None or str(password).strip() == ""      # v8.23.0: blank = shared temporary login
+    if not temporary:
+        _check_password(password)
     if session.scalar(select(m.UserAccount.id).where(m.UserAccount.username == uname)):
         raise ConflictError(f"A login for {uname} already exists")
     emp = None
@@ -283,10 +287,14 @@ def create_user(session: Session, company_id: int, *, username: str, password: s
     if role == "field" and emp is None:
         raise ValidationError("Field logins must be linked to a crew member (employee_id) so they log their own hours")
     u = m.UserAccount(company_id=company_id, username=uname, display_name=(display_name or (emp.name if emp else uname)).strip()[:120],
-                      password_hash=hash_password(password), role=role, employee_id=emp.id if emp else None,
+                      password_hash=hash_password(password if not temporary else "x"), role=role, employee_id=emp.id if emp else None,
                       active=True, is_demo=is_demo)
     session.add(u)
     session.flush()
+    if temporary:
+        from .services import temp_login
+        temp_login.apply_temporary(session, u)
+        session.flush()
     audit(session, company_id, "user.create", "user_account", u.id, actor, channel,
           {"username": uname, "role": role, "employee_id": u.employee_id})
     return u
@@ -334,6 +342,9 @@ def update_user(session: Session, company_id: int, user_id: int, changes: dict, 
     if "password" in changes:
         _check_password(changes["password"])
         u.password_hash = hash_password(changes["password"])
+        from .services import temp_login
+        # v8.23.0: an admin-chosen password ends a pending temporary login (unless it IS the temporary password)
+        u.must_change_credentials = changes["password"] == temp_login.temp_password()
         revoke_all(session, u.id)
     session.flush()
     logged = {k: v for k, v in changes.items() if k != "password"}
@@ -398,6 +409,7 @@ def principal_for_user(u: m.UserAccount) -> Principal:
     if sess is not None:
         p.gl_sources = security.gl_sources_for(sess, u)
         p.field_only = security.is_field_only(sess, u)
+    p.must_change_credentials = bool(getattr(u, "must_change_credentials", False))
     return p
 
 
@@ -433,7 +445,8 @@ def describe(p: Principal) -> dict:
             "employee_id": p.employee_id, "display_name": p.display_name, "username": p.username,
             "permissions": sorted(p.permissions), "is_company_admin": p.kind != "user" or p.role == "owner",
             "gl_sources": sorted(p.gl_sources) if p.gl_sources is not None else None,
-            "field_app_only": bool(p.field_only)}
+            "field_app_only": bool(p.field_only),
+            "must_change_credentials": bool(getattr(p, "must_change_credentials", False))}
 
 
 # ----------------------------------------------------------------------------- CLI

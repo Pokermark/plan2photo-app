@@ -378,7 +378,7 @@ def test_frontend_cost_entry_ui_wiring():
         assert frag in js, frag
     assert "Add Another" in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.22.0"' in sw and '"/accounting.js"' in sw
+    assert 'const VERSION = "co-shell-v8.23.0"' in sw and '"/accounting.js"' in sw
 
 
 def test_phase16_styles_use_theme_variables_and_every_theme_defines_them():
@@ -397,5 +397,5 @@ def test_phase16_styles_use_theme_variables_and_every_theme_defines_them():
 
 def test_version_810(client):
     from backend import __version__
-    assert __version__ == "8.22.0" and client.get("/health").json()["version"] == "8.22.0"
-    assert 'version = "8.22.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.23.0" and client.get("/health").json()["version"] == "8.23.0"
+    assert 'version = "8.23.0"' in (ROOT / "pyproject.toml").read_text()

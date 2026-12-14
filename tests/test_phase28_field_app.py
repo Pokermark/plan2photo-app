@@ -160,7 +160,8 @@ ALLOWED = {("GET", "/v1/field/jobs"), ("GET", "/v1/field/recent"), ("GET", "/v1/
            ("POST", "/v1/receipts/scan"), ("POST", "/v1/job-photos")}
 
 
-PUBLIC_AUTH = {"/v1/auth/login", "/v1/auth/config", "/v1/auth/logout", "/v1/auth/me", "/v1/auth/invite-info", "/v1/auth/accept-invite"}
+PUBLIC_AUTH = {"/v1/auth/login", "/v1/auth/config", "/v1/auth/logout", "/v1/auth/me", "/v1/auth/invite-info", "/v1/auth/accept-invite",
+                     "/v1/auth/credentials-status", "/v1/auth/change-credentials"}
 
 
 def test_field_only_is_refused_on_every_other_v1_route(fieldonly):
@@ -383,7 +384,7 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
     js = (FRONTEND / "field.js").read_text()
     assert 'register("/field-sw.js", { scope: "/field", updateViaCache: "none" })' in js and "controllerchange" in js
     main = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.22.0"' in main
+    assert 'const VERSION = "co-shell-v8.23.0"' in main
     assert 'startsWith("co-field-")' in main                                            # the main worker never wipes the field caches
     assert '"/field"' in main and '"/tabbar.js"' in main
 

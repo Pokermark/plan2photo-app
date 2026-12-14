@@ -125,7 +125,8 @@ class LoginRequest(_Base):
 
 class UserCreate(_Base):
     username: str = Field(min_length=5, max_length=200)
-    password: str = Field(min_length=8, max_length=200)
+    password: Optional[str] = Field(default=None, max_length=200,
+                                    description="Omit or leave blank to use the shared temporary login (must change on first sign-in)")
     role: UserRole
     display_name: str = ""
     employee_id: Optional[int] = None

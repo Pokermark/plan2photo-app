@@ -559,12 +559,12 @@ def test_frontend_quickbooks_card():
                  "/logs", "skip_jobtread_bills", "auto_sync", "account_mappings", "Ready to Connect", "Not Configured", "Connected to "):
         assert frag in js, frag
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.22.0" in sw and '"/quickbooks.js"' in sw
+    assert "co-shell-v8.23.0" in sw and '"/quickbooks.js"' in sw
 
 
 def test_version_750(client):
     from backend import __version__
-    assert __version__ == "8.22.0" and client.get("/health").json()["version"] == "8.22.0"
+    assert __version__ == "8.23.0" and client.get("/health").json()["version"] == "8.23.0"
 
 
 

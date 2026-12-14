@@ -23,7 +23,8 @@ async function api(path, opts = {}) {
   if (res.status === 401) { showLogin(path === "/v1/auth/me" ? "" : i18n.t("auth.sessionEnded")); throw new Error("401"); }
   if (!res.ok) {
     let msg = res.statusText;
-    try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
+    try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
+      if (res.status === 403 && window.FirstLogin) window.FirstLogin.onForbidden(j); } catch (_) {}
     throw new Error(msg);
   }
   const ct = res.headers.get("content-type") || "";
@@ -80,7 +81,9 @@ $("#useKeyLink").addEventListener("click", e => { e.preventDefault(); openSettin
 async function ensureMe() {
   try { S.me = await api("/v1/auth/me"); } catch (e) { if (e.message === "401") return false; throw e; }
   if (S.me.field_app_only) { location.replace("/field"); return false; }       /* v8.12.0: Field App Only logins (Field Crew by default) only ever use the Calhoun Field app */
-  hideLogin(); applyRole(); return true;
+  hideLogin();
+  if (window.FirstLogin && window.FirstLogin.check(S.me)) return false;   /* v8.23.0: temporary login - set own password + PIN first */
+  applyRole(); return true;
 }
 function applyRole() {
   const me = S.me;

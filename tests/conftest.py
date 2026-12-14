@@ -23,6 +23,9 @@ def env(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     # Phase 1/2 tests exercise business logic as the local-dev owner; Phase 3 tests turn auth back on.
     monkeypatch.setenv("CONTRACTOR_OPS_AUTH_REQUIRED", "false")
+    # v8.23.0: the one-time temporary-login rollout would reset the seeded demo passwords when TestClient starts the app
+    # AFTER the seed. Off by default here; tests/test_temp_login.py turns it on explicitly.
+    monkeypatch.setenv("CONTRACTOR_OPS_TEMP_LOGIN_ROLLOUT", "false")
     from backend import auth
     auth._FAILS.clear()
     from backend.database import init_engine

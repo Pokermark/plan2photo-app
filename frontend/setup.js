@@ -174,7 +174,7 @@ async function renderUsers() {
       <td><label class="switch"><input type="checkbox" name="active" ${u.active ? "checked" : ""}><span></span></label></td>
       <td>${u.role === "subcontractor" ? '<small class="fine">n/a</small>' : (u.has_clock_pin ? '<span class="tag approved">PIN set</span>' : '<span class="tag flagged">No PIN</span>') + ' <button class="ghost sm" data-userpin="' + u.id + '" data-name="' + esc(u.display_name) + '">Set PIN</button>'}</td>
       <td><small>${u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "never"}</small></td>
-      <td class="acts"><button class="ok sm" data-usersave="${u.id}">Save</button><button class="ghost sm" data-userreset="${u.id}" title="Make a one-time link so they can set a new password">Reset Link</button><button class="ghost sm" data-userpw="${u.id}">Set PW</button></td></tr>`).join("")}</tbody>`;
+      <td class="acts"><button class="ok sm" data-usersave="${u.id}">Save</button><button class="ghost sm" data-userreset="${u.id}" title="Make a one-time link so they can set a new password">Reset Link</button><button class="ghost sm" data-userpw="${u.id}">Set PW</button><button class="ghost sm" data-usertemp="${u.id}" data-name="${esc(u.display_name)}" title="Put this login back on the temporary password and PIN; they must choose their own the next time they sign in">Reset to temporary login</button>${u.must_change_credentials ? ' <span class="tag flagged">Temporary login</span>' : ''}</td></tr>`).join("")}</tbody>`;
   $("#newUserForm").elements.employee_id.innerHTML = empOpts(null);
   $("#newUserForm").elements.role.innerHTML = roleOpts("field");
   $("#roleHelp").innerHTML = Object.entries(ROLE_HELP).map(([r, h]) => `<b>${r}</b>: ${h}`).join(" &middot; ");
@@ -199,10 +199,10 @@ $("#newUserForm").addEventListener("submit", async e => {
   e.preventDefault();
   const el = e.target.elements;
   const body = { username: el.username.value.trim(), display_name: el.display_name.value.trim(), role: el.role.value,
-    password: el.password.value, employee_id: el.employee_id.value ? +el.employee_id.value : null };
+    password: el.password.value.trim() || null, employee_id: el.employee_id.value ? +el.employee_id.value : null };
   try {
     const u = await api("/v1/auth/users", { method: "POST", headers: JSONH, body: JSON.stringify(body) });
-    toast(`Login created for ${u.display_name} (${u.role})`); e.target.reset(); renderUsers();
+    toast(`Login created for ${u.display_name} (${u.role})` + (u.must_change_credentials ? " - temporary login; they set their own password and PIN the first time they sign in" : "")); e.target.reset(); renderUsers();
   } catch (err) { fail(err); }
 });
 
@@ -218,5 +218,16 @@ document.addEventListener("click", async ev => {
   try {
     await api("/v1/auth/users/" + b.dataset.userpin + "/clock-pin", { method: "POST", headers: JSONH, body: JSON.stringify({ pin: v || null }) });
     toast(v ? "Clock PIN set for " + b.dataset.name : "Clock PIN removed"); renderUsers();
+  } catch (e) { fail(e); }
+});
+
+/* v8.23.0: owner / PM put a login back on the shared temporary password + PIN (must change on next sign-in) */
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-usertemp]");
+  if (!b) return;
+  if (!confirm("Reset " + b.dataset.name + " to the temporary login? Their password and PIN go back to the temporary ones, they are signed out, and they must choose their own password and PIN the next time they sign in.")) return;
+  try {
+    await api("/v1/auth/users/" + b.dataset.usertemp + "/reset-temporary", { method: "POST", headers: JSONH, body: "{}" });
+    toast(b.dataset.name + " is back on the temporary login"); renderUsers();
   } catch (e) { fail(e); }
 });
