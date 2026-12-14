@@ -51,12 +51,20 @@ GROUP_OF = {"camera_preset": "Camera & light", "time_of_day": "Camera & light", 
             "pool_shape": "Pool", "pool_feature": "Pool", "interior_finish": "Pool", "waterline_tile": "Pool", "coping": "Pool",
             "pool_length_ft": "Pool", "pool_width_ft": "Pool",
             "deck_material": "Hardscape & rocks", "deck_width_ft": "Hardscape & rocks", "rock_feature": "Hardscape & rocks", "retaining_wall": "Hardscape & rocks",
-            "landscaping_density": "Landscaping", "bed_cover": "Landscaping", "landscape_lighting": "Landscaping",
-            "lawn_style": "Landscaping", "grass_density": "Landscaping"}
-GROUP_ORDER = {"Pool": 0, "Hardscape & rocks": 1, "Landscaping": 2, "Style & materials": 3, "Camera & light": 4, "Size": 5}
+            "landscaping_density": "Landscaping", "bed_cover": "Landscaping",
+            "lawn_style": "Landscaping", "grass_density": "Landscaping",
+            # v8.22.0 lighting + fire / water features (render service v0.5.1)
+            "landscape_lighting": "Lighting", "pool_led": "Lighting", "lit_water_feature": "Lighting", "step_bench_lights": "Lighting",
+            "deck_path_lights": "Lighting", "tree_uplights": "Lighting", "string_lights": "Lighting",
+            "fire_feature": "Fire & water features", "water_feature": "Fire & water features", "spa_spillover": "Fire & water features"}
+GROUP_ORDER = {"Pool": 0, "Hardscape & rocks": 1, "Fire & water features": 2, "Landscaping": 3, "Lighting": 4, "Style & materials": 5,
+               "Camera & light": 6, "Size": 7}
 FIELD_LABELS = {"pool_feature": "Spa / tanning ledge", "rock_feature": "Rocks / grotto", "interior_finish": "Pool interior finish",
                 "landscaping_density": "Landscaping density", "bed_cover": "Bed cover (pine straw, mulch, river rock)",
-                "landscape_lighting": "Landscape lighting", "deck_material": "Deck material", "deck_width_ft": "Deck width (ft)"}
+                "landscape_lighting": "Landscape lighting (master switch)", "pool_led": "In-pool LED light color",
+                "lit_water_feature": "Lit waterfall / grotto", "step_bench_lights": "Step & bench lights", "deck_path_lights": "Deck & path lights",
+                "tree_uplights": "Palm & tree uplights", "string_lights": "String / cafe lights", "fire_feature": "Fire feature",
+                "water_feature": "Water feature (arcs, jets, descents)", "spa_spillover": "Spa spills over into the pool", "deck_material": "Deck material", "deck_width_ft": "Deck width (ft)"}
 NOT_SUPPORTED = ("Plan / drawing upload (the service builds each scene from the options and sizes below)",
                  "Commercial buildings (the service has a Gulf Coast home exterior, a backyard pool scene and three interior rooms)",
                  "Cancel a render once it starts", "A progress percentage or a cost per render")
@@ -194,7 +202,7 @@ def _fields(scene: dict, raw: dict) -> list[dict]:
         if name == "seed":
             f.update(label="Variation number", help="Change it for a different landscaping / prop arrangement", group="Camera & light")
         out.append(f)
-    return sorted(out, key=lambda f: GROUP_ORDER.get(f["group"], 3))
+    return sorted(out, key=lambda f: GROUP_ORDER.get(f["group"], 5))
 
 
 def options() -> dict:
