@@ -1410,6 +1410,8 @@ from ..schemas import (CommitmentCreate, CommitmentUpdate, CostEntryCreate, Cost
 from ..services import accounting as acct  # noqa: E402
 
 ACCT = need("accounting.manage")
+AP_VIEW, AP_ENTER = need("ap.view"), need("ap.enter")
+AR_VIEW, AR_ENTER = need("ar.view"), need("ar.enter")
 CostTypeQ = Optional[Literal["material", "labor", "subcontract", "equipment", "other"]]
 
 
@@ -1437,7 +1439,7 @@ def delete_subcode(subcode_id: int, db: DB, cid: CID, actor: ACTOR):
     return acct.delete_subcode(db, cid, subcode_id, *actor)
 
 
-@v1.get("/jobs/{job_id}/commitments", tags=["accounting"], dependencies=[ACCT], summary="Purchase orders & subcontracts")
+@v1.get("/jobs/{job_id}/commitments", tags=["accounting"], dependencies=[ACCT, AP_VIEW], summary="Purchase orders & subcontracts")
 def get_commitments(job_id: int, db: DB, cid: CID, kind: Optional[Literal["po", "subcontract"]] = None,
                     status: Optional[Literal["draft", "open", "closed", "void"]] = None):
     return acct.list_commitments(db, cid, job_id, kind, status)
@@ -1448,37 +1450,37 @@ def _commitment_out(db, cid, c):
     return acct.serialize_commitment(c, sc)
 
 
-@v1.post("/jobs/{job_id}/commitments", status_code=201, tags=["accounting"], dependencies=[ACCT])
+@v1.post("/jobs/{job_id}/commitments", status_code=201, tags=["accounting"], dependencies=[ACCT, AP_ENTER])
 def post_commitment(job_id: int, body: CommitmentCreate, db: DB, cid: CID, actor: ACTOR):
     return _commitment_out(db, cid, acct.create_commitment(db, cid, job_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.patch("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT])
+@v1.patch("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT, AP_ENTER])
 def patch_commitment(commitment_id: int, body: CommitmentUpdate, db: DB, cid: CID, actor: ACTOR):
     return _commitment_out(db, cid, acct.update_commitment(db, cid, commitment_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.delete("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT])
+@v1.delete("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT, AP_ENTER])
 def delete_commitment(commitment_id: int, db: DB, cid: CID, actor: ACTOR):
     return acct.delete_commitment(db, cid, commitment_id, *actor)
 
 
-@v1.get("/jobs/{job_id}/invoices", tags=["accounting"], dependencies=[ACCT], summary="Customer progress billing (draws)")
+@v1.get("/jobs/{job_id}/invoices", tags=["accounting"], dependencies=[ACCT, AR_VIEW], summary="Customer progress billing (draws)")
 def get_invoices(job_id: int, db: DB, cid: CID):
     return acct.list_invoices(db, cid, job_id)
 
 
-@v1.post("/jobs/{job_id}/invoices", status_code=201, tags=["accounting"], dependencies=[ACCT])
+@v1.post("/jobs/{job_id}/invoices", status_code=201, tags=["accounting"], dependencies=[ACCT, AR_ENTER])
 def post_invoice(job_id: int, body: InvoiceCreate, db: DB, cid: CID, actor: ACTOR):
     return acct.invoice_json(db, acct.create_invoice(db, cid, job_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.patch("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT])
+@v1.patch("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT, AR_ENTER])
 def patch_invoice(invoice_id: int, body: InvoiceUpdate, db: DB, cid: CID, actor: ACTOR):
     return acct.invoice_json(db, acct.update_invoice(db, cid, invoice_id, body.model_dump(exclude_unset=True), *actor))
 
 
-@v1.delete("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT])
+@v1.delete("/invoices/{invoice_id}", tags=["accounting"], dependencies=[ACCT, AR_ENTER])
 def delete_invoice(invoice_id: int, db: DB, cid: CID, actor: ACTOR):
     return acct.delete_invoice(db, cid, invoice_id, *actor)
 
@@ -2125,6 +2127,190 @@ async def post_estimate_import(request: Request, db: DB, cid: CID, actor: ACTOR,
     else:
         kw["estimate_id"] = None
     return takeoff_import.run_import(db, cid, actor=actor[0], channel=actor[1], **kw)
+
+
+
+# ----------------------------------------------------------------------------- Phase 27 (v8.11.0): Sage-style security + GL
+from ..services import gl as gl_svc  # noqa: E402
+from ..services import security as sec  # noqa: E402
+
+
+def need_all(*perms: str) -> Callable:
+    def _check(p: P) -> Principal:
+        if not all(p.can(x) for x in perms):
+            raise HTTPException(403, f"Your security groups do not allow this ({', '.join(perms)})")
+        return p
+    return Depends(_check)
+
+
+def _company_admin(p: P) -> Principal:
+    """Sage: only company administrators set up security. Here: owners (or the API service key)."""
+    if p.kind == "user" and (p.role != "owner" or not p.can("security.manage")):
+        raise HTTPException(403, "Only a company administrator (owner) can change security")
+    return p
+
+
+ADMIN = Depends(_company_admin)
+
+
+class _GroupBody(_PinBase):
+    group_number: Optional[int] = None
+    name: Optional[str] = None
+    save: Optional[bool] = None
+    delete: Optional[bool] = None
+    void: Optional[bool] = None
+    chg_period: Optional[bool] = None
+    print_checks: Optional[bool] = None
+    gl_sources: Optional[list[str]] = None
+    notes: Optional[str] = None
+
+
+class _IdsBody(_PinBase):
+    group_ids: Optional[list[int]] = None
+
+
+@v1.get("/security", tags=["security"], dependencies=[ADMIN],
+        summary="Sage-style security: 7-2-1 Security Groups, window / menu / command access and the User List groups")
+def get_security(db: DB, cid: CID):
+    return sec.overview(db, cid)
+
+
+@v1.post("/security/groups", status_code=201, tags=["security"], dependencies=[ADMIN], summary="Add a security group")
+def post_security_group(body: _GroupBody, db: DB, cid: CID, actor: ACTOR):
+    return sec.create_group(db, cid, body.model_dump(exclude_unset=True), actor[0], actor[1])
+
+
+@v1.patch("/security/groups/{group_id}", tags=["security"], dependencies=[ADMIN],
+          summary="Edit a security group (name, Save / Delete / Void / Chg Period / Print Checks, GL sources, notes)")
+def patch_security_group(group_id: int, body: _GroupBody, db: DB, cid: CID, actor: ACTOR):
+    return sec.update_group(db, cid, group_id, body.model_dump(exclude_unset=True), actor[0], actor[1])
+
+
+@v1.delete("/security/groups/{group_id}", tags=["security"], dependencies=[ADMIN], summary="Delete an empty custom group")
+def delete_security_group(group_id: int, db: DB, cid: CID, actor: ACTOR):
+    return sec.delete_group(db, cid, group_id, actor[0], actor[1])
+
+
+@v1.put("/security/menu/{item_key}", tags=["security"], dependencies=[ADMIN],
+        summary="Permit Access to: the groups allowed to use one window / menu / command (empty = every group, Sage rule)")
+def put_menu_security(item_key: str, body: _IdsBody, db: DB, cid: CID, actor: ACTOR):
+    return sec.set_menu_access(db, cid, item_key, body.group_ids, actor[0], actor[1])
+
+
+@v1.put("/security/users/{user_id}/groups", tags=["security"], dependencies=[ADMIN],
+        summary="User List: put a login in up to five security groups (null = back to the default group for its role)")
+def put_user_groups(user_id: int, body: _IdsBody, db: DB, cid: CID, p: P, actor: ACTOR):
+    return sec.set_user_groups(db, cid, user_id, body.group_ids, p.user_id, actor[0], actor[1])
+
+
+@v1.get("/security/users/{user_id}", tags=["security"], dependencies=[ADMIN],
+        summary="What one login can do: its groups and the resulting access, grouped by area")
+def get_user_security(user_id: int, db: DB, cid: CID):
+    return sec.user_security(db, cid, user_id)
+
+
+GL_VIEW = need("gl.view")
+
+
+def _gl_sync(db, cid) -> Optional[str]:
+    try:
+        with db.begin_nested():
+            gl_svc.sync_postings(db, cid)
+        return None
+    except ops.ValidationError as exc:
+        return str(exc)
+
+
+def _d_or_none(v: Optional[str]) -> Optional[date]:
+    if not v:
+        return None
+    try:
+        return date.fromisoformat(v)
+    except ValueError:
+        raise HTTPException(422, f"Not a date: {v}")
+
+
+@v1.get("/gl/accounts", tags=["general ledger"], dependencies=[GL_VIEW],
+        summary="Numbered chart of accounts (Sage 100 Contractor-style ranges) with balances and posting accounts")
+def get_gl_accounts(db: DB, cid: CID):
+    warn = _gl_sync(db, cid)
+    out = gl_svc.chart_of_accounts(db, cid)
+    out["warning"] = warn
+    return out
+
+
+@v1.post("/gl/accounts", status_code=201, tags=["general ledger"], dependencies=[need("gl.accounts")])
+def post_gl_account(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.create_account(db, cid, body, actor[0], actor[1])
+
+
+@v1.patch("/gl/accounts/{number}", tags=["general ledger"], dependencies=[need("gl.accounts")])
+def patch_gl_account(number: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.update_account(db, cid, number, body, actor[0], actor[1])
+
+
+@v1.patch("/gl/setup", tags=["general ledger"], dependencies=[need("gl.accounts")],
+          summary="General Ledger Setup: posting accounts, fiscal year-end, account ranges (before posting), auto-post")
+def patch_gl_setup(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.update_setup(db, cid, body, actor[0], actor[1])
+
+
+@v1.post("/gl/post", tags=["general ledger"], dependencies=[need("gl.journal", "gl.accounts")],
+         summary="Post now: bring the GL up to date with invoices, receipts, bills, sub pay apps and labor")
+def post_gl_sync(db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.sync_postings(db, cid, actor[0])
+
+
+@v1.get("/gl/periods", tags=["general ledger"], dependencies=[GL_VIEW])
+def get_gl_periods(db: DB, cid: CID, fiscal_year: Optional[int] = None):
+    return gl_svc.list_periods(db, cid, fiscal_year)
+
+
+@v1.post("/gl/periods", tags=["general ledger"], dependencies=[need("gl.periods")],
+         summary="Close or reopen a posting period (needs the Chg Period right)")
+def post_gl_period(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.set_period(db, cid, int(body.get("fiscal_year")), int(body.get("period")), bool(body.get("closed", True)),
+                             actor[0], actor[1])
+
+
+@v1.get("/gl/trial-balance", tags=["general ledger"], dependencies=[GL_VIEW])
+def get_trial_balance(db: DB, cid: CID, as_of: Optional[str] = None, include_zero: bool = False):
+    warn = _gl_sync(db, cid)
+    out = gl_svc.trial_balance(db, cid, _d_or_none(as_of), include_zero)
+    out["warning"] = warn
+    return out
+
+
+@v1.get("/gl/accounts/{number}/inquiry", tags=["general ledger"], dependencies=[GL_VIEW],
+        summary="Account inquiry: beginning balance, every posting with running balance, ending balance")
+def get_account_inquiry(number: int, db: DB, cid: CID, p: P, start: Optional[str] = None, end: Optional[str] = None,
+                        job_id: Optional[int] = None):
+    _gl_sync(db, cid)
+    return gl_svc.account_inquiry(db, cid, number, _d_or_none(start), _d_or_none(end), p.gl_sources, job_id)
+
+
+@v1.get("/gl/journal", tags=["general ledger"], dependencies=[GL_VIEW], summary="Journal list (newest first)")
+def get_journal(db: DB, cid: CID, p: P, start: Optional[str] = None, end: Optional[str] = None, source: Optional[str] = None,
+                q: Optional[str] = None, job_id: Optional[int] = None, limit: int = Query(200, ge=1, le=1000), offset: int = 0):
+    _gl_sync(db, cid)
+    return gl_svc.journal_list(db, cid, _d_or_none(start), _d_or_none(end), source, q, job_id, p.gl_sources, limit, offset)
+
+
+@v1.get("/gl/journal/{entry_id}", tags=["general ledger"], dependencies=[GL_VIEW])
+def get_journal_entry(entry_id: int, db: DB, cid: CID, p: P):
+    return gl_svc.entry_detail(db, cid, entry_id, p.gl_sources)
+
+
+@v1.post("/gl/journal", status_code=201, tags=["general ledger"], dependencies=[need("gl.journal")],
+         summary="1-3 Journal Transactions: post a balanced journal entry")
+def post_journal_entry(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.create_journal_entry(db, cid, body, actor[0], actor[1])
+
+
+@v1.post("/gl/journal/{entry_id}/void", tags=["general ledger"], dependencies=[need("gl.void")],
+         summary="Void a journal transaction (posts a reversing entry; needs the Void right)")
+def post_void_journal(entry_id: int, db: DB, cid: CID, actor: ACTOR):
+    return gl_svc.void_entry(db, cid, entry_id, actor[0], actor[1])
 
 
 app.include_router(auth_router)

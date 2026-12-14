@@ -204,6 +204,8 @@ class UserAccount(Base):
     clock_pin_hash: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     # Phase 11 (v7.3.0): JobTread user id (read-only employee sync links logins to JobTread team members by it)
     jobtread_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Phase 27 (v8.11.0): Sage 7-2-2 User List Group 1-5 (security_groups ids). NULL = the default group for the role.
+    security_group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     employee: Mapped[Optional[Employee]] = relationship()
@@ -1102,3 +1104,149 @@ class StoredFile(Base):
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     external_created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ============================================================================= Phase 27 (v8.11.0): Sage 100 Contractor-style
+# security (7-2-1 Security Groups, 7-2-2 User List group assignment, F7 window / menu / command "Permit Access to") and a
+# Sage-style numbered general ledger (chart of accounts with account ranges, double-entry journal, posting periods 0-12).
+class SecurityGroup(Base):
+    """Sage 7-2-1 Security Groups row: Group#, Group Name, Save / Delete / Void / Chg Period / Print Checks rights,
+    GL Transaction Source Security (NULL = every source) and Notes. role_template marks the default group made for an app role."""
+    __tablename__ = "security_groups"
+    __table_args__ = (UniqueConstraint("company_id", "group_number", name="uq_security_groups_company_number"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    group_number: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(60))
+    can_save: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_delete: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_void: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_change_period: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_print_checks: Mapped[bool] = mapped_column(Boolean, default=False)
+    gl_sources: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    role_template: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MenuSecurity(Base):
+    """Sage F7 'Permit Access to' for one window / menu / command item: the security groups allowed to use it.
+    No row = the default (the role groups that had it before v8.11.0). An explicit EMPTY list = every group (Sage rule)."""
+    __tablename__ = "menu_security"
+    __table_args__ = (UniqueConstraint("company_id", "item_key", name="uq_menu_security_company_item"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    item_key: Mapped[str] = mapped_column(String(60))
+    group_ids: Mapped[list] = mapped_column(JSON, default=list)
+    updated_by: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+GL_ACCOUNT_TYPES = ("cash", "current_asset", "wip_asset", "fixed_asset", "accum_depreciation", "other_asset",
+                    "current_liability", "long_term_liability", "equity", "operating_income", "direct_expense",
+                    "equipment_expense", "overhead_expense", "admin_expense", "other_income", "other_expense", "income_tax")
+
+
+class GlAccountRange(Base):
+    """Sage 1-8 General Ledger Setup > account ranges: every ledger account number must fall inside its type's range."""
+    __tablename__ = "gl_account_ranges"
+    __table_args__ = (UniqueConstraint("company_id", "account_type", name="uq_gl_ranges_company_type"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    account_type: Mapped[str] = mapped_column(String(30))
+    low: Mapped[int] = mapped_column(Integer)
+    high: Mapped[int] = mapped_column(Integer)
+
+
+class GlAccount(Base):
+    """Sage 1-7 General Ledger Accounts: whole-number account (no decimals, up to 10 digits), short / long name, type from
+    its range, debit / credit normal balance, cost type for direct / equipment expense, subsidiary (job / vendor /
+    employee), dedicated controlling accounts (AR / AP) that journal entries cannot post to directly, summary account."""
+    __tablename__ = "gl_accounts"
+    __table_args__ = (UniqueConstraint("company_id", "number", name="uq_gl_accounts_company_number"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer, index=True)
+    short_name: Mapped[str] = mapped_column(String(60))
+    long_name: Mapped[str] = mapped_column(String(200), default="")
+    account_type: Mapped[str] = mapped_column(String(30))
+    normal_balance: Mapped[str] = mapped_column(String(6), default="debit")
+    cost_type: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    subsidiary: Mapped[str] = mapped_column(String(10), default="none")
+    dedicated: Mapped[bool] = mapped_column(Boolean, default=False)
+    summary_account: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GlSettings(Base):
+    """Per-company GL setup: fiscal year-end month and the posting (controlling) accounts the app posts to automatically."""
+    __tablename__ = "gl_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), unique=True, index=True)
+    fiscal_year_end_month: Mapped[int] = mapped_column(Integer, default=12)
+    posting_accounts: Mapped[dict] = mapped_column(JSON, default=dict)
+    auto_post: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class GlPeriod(Base):
+    """A closed posting period (Sage 1-6 Period / Fiscal Year Management). No row = open."""
+    __tablename__ = "gl_periods"
+    __table_args__ = (UniqueConstraint("company_id", "fiscal_year", "period", name="uq_gl_periods"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    fiscal_year: Mapped[int] = mapped_column(Integer)
+    period: Mapped[int] = mapped_column(Integer)
+    closed: Mapped[bool] = mapped_column(Boolean, default=True)
+    closed_by: Mapped[str] = mapped_column(String(120), default="")
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JournalEntry(Base):
+    """Double-entry journal transaction (Sage 1-3 Journal Transactions). Auto entries carry source_type / source_id of the
+    record that made them (receipt, invoice, draw, timesheet, ...) and a hash of their lines; a changed or deleted source
+    gets a reversing entry plus a new entry, never an edit, so the audit trail stays intact."""
+    __tablename__ = "journal_entries"
+    __table_args__ = (UniqueConstraint("company_id", "entry_number", name="uq_journal_entries_company_number"),
+                      Index("ix_journal_entries_src_doc", "company_id", "source_type", "source_id"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    entry_number: Mapped[int] = mapped_column(Integer)
+    entry_date: Mapped[date] = mapped_column(Date, index=True)
+    fiscal_year: Mapped[int] = mapped_column(Integer, index=True)
+    period: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(4), default="JE", index=True)
+    source_type: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    source_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    source_ref: Mapped[str] = mapped_column(String(120), default="")
+    job_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    description: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="posted")
+    reverses_entry_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    reversed_by_entry_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    lines_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    lines: Mapped[list["JournalLine"]] = relationship(back_populates="entry", cascade="all, delete-orphan",
+                                                      order_by="JournalLine.line_no")
+
+
+class JournalLine(Base):
+    __tablename__ = "journal_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True)
+    line_no: Mapped[int] = mapped_column(Integer, default=1)
+    account_id: Mapped[int] = mapped_column(ForeignKey("gl_accounts.id"), index=True)
+    debit: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    credit: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    job_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    csi_code: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    cost_type: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    subaccount: Mapped[str] = mapped_column(String(120), default="")
+    memo: Mapped[str] = mapped_column(String(300), default="")
+    entry: Mapped[JournalEntry] = relationship(back_populates="lines")
+    account: Mapped[GlAccount] = relationship()
+

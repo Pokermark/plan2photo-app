@@ -75,17 +75,35 @@ PERMISSIONS = {
     "estimates.manage": "Estimating tab: create / edit estimates and CSI takeoff lines, branded proposal PDFs (owner, PM, superintendent, bookkeeper) - no Accounting or QuickBooks access",
     "estimates.convert": "Estimating: convert an approved estimate into a live job budget (owner, PM, bookkeeper)",
     "estimates.import": "Estimate Import: import Claude JSON / CSV, PlanSwift CSV and DXF CAD takeoffs into estimates (owner, PM, superintendent, bookkeeper)",
+    # Phase 27 (v8.11.0): Sage 100 Contractor-style accounting areas + security
+    "ap.view": "Accounts Payable: see commitments (POs / subcontracts) and payables",
+    "ap.enter": "Accounts Payable: enter / edit commitments (POs / subcontracts) and payables",
+    "ar.view": "Accounts Receivable: see progress billing (customer invoices / draws)",
+    "ar.enter": "Accounts Receivable: enter / edit progress billing invoices",
+    "gl.view": "General Ledger: chart of accounts, account inquiry, trial balance and journal list (read only)",
+    "gl.journal": "General Ledger: 1-3 Journal Transactions - enter and post journal entries",
+    "gl.accounts": "General Ledger: 1-7 Ledger Accounts and 1-8 General Ledger Setup - add / edit numbered accounts, ranges and posting accounts",
+    "gl.periods": "General Ledger: 1-6 Period / Fiscal Year Management - close and reopen posting periods",
+    "gl.void": "General Ledger: void (reverse) a journal transaction",
+    "checks.view": "Checks (phase 2): see checks and the check register",
+    "checks.print": "Checks (phase 2): write and print checks",
+    "payroll.view": "Payroll (phase 2): see payroll records",
+    "payroll.enter": "Payroll (phase 2): enter timecards and run payroll",
+    "security.manage": "Security: 7-2-1 Security Groups, 7-2-2 User List groups and window / menu access (company administrators = owners only)",
 }
 _ALL = set(PERMISSIONS)
+_GL_BOOKS = {"gl.view", "gl.journal", "gl.accounts", "gl.periods", "gl.void", "checks.view", "checks.print",
+             "payroll.view", "payroll.enter"}
+_AP_AR = {"ap.view", "ap.enter", "ar.view", "ar.enter"}
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": _ALL - {"companies.manage", "subportal.use"},
-    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage", "quickbooks.manage"},
+    "pm": _ALL - {"companies.manage", "subportal.use", "integrations.manage", "quickbooks.manage", "security.manage"} - _GL_BOOKS,
     "bookkeeper": {"costing.full", "costing.budget", "jobs.view", "crew.view", "employees.rates", "receipts.submit",
                    "receipts.view_all", "receipts.approve", "timesheets.view_all", "labor_cost.view", "approvals.view",
                    "exports", "change_orders.view", "subs.view", "draws.submit", "draws.approve", "timeclock.view_all", "chat.use",
                    "photos.upload", "photos.view", "photos.view_all", "quickbooks.manage", "accounting.manage",
                    "dailylogs.view", "schedule.view", "rfis.view", "submittals.view", "punch.view",
-                   "plans.view", "estimates.import", "estimates.manage", "estimates.convert"},
+                   "plans.view", "estimates.import", "estimates.manage", "estimates.convert"} | _AP_AR | _GL_BOOKS,
     "superintendent": {"costing.budget", "jobs.view", "crew.view", "receipts.submit", "receipts.view_all",
                        "timesheets.submit", "timesheets.submit_any", "timesheets.view_all", "subs.view", "draws.submit", "timeclock.use", "timeclock.view_all", "chat.use",
                        "photos.upload", "photos.view", "photos.view_all",
@@ -112,6 +130,7 @@ class Principal:
     display_name: str = ""
     username: str = ""
     permissions: set[str] = field(default_factory=set)
+    gl_sources: Optional[set[str]] = None          # Phase 27: Sage GL Transaction Source Security (None = every source)
 
     def can(self, *perms: str) -> bool:
         return any(p in self.permissions for p in perms)
@@ -229,6 +248,7 @@ def serialize_user(u: m.UserAccount) -> dict:
     return {"id": u.id, "company_id": u.company_id, "username": u.username, "display_name": u.display_name,
             "role": u.role, "employee_id": u.employee_id, "employee_name": u.employee.name if u.employee else None,
             "active": u.active, "is_demo": u.is_demo, "has_clock_pin": bool(u.clock_pin_hash),
+            "security_group_ids": u.security_group_ids,
             "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
 
 
@@ -281,6 +301,8 @@ def update_user(session: Session, company_id: int, user_id: int, changes: dict, 
             raise ValidationError("invalid role")
         if by.user_id == u.id and changes["role"] != u.role:
             raise ValidationError("You cannot change your own role")
+        if changes["role"] != u.role:
+            u.security_group_ids = None       # Phase 27: the role is the template - back to its default security group
         u.role = changes["role"]
     if "employee_id" in changes:
         u.employee_id = get_employee(session, company_id, changes["employee_id"]).id
@@ -350,8 +372,17 @@ def _aware(dt: datetime) -> datetime:
 
 
 def principal_for_user(u: m.UserAccount) -> Principal:
-    return Principal(kind="user", role=u.role, company_id=u.company_id, user_id=u.id, employee_id=u.employee_id,
-                     display_name=u.display_name, username=u.username, permissions=set(ROLE_PERMISSIONS[u.role]))
+    """Phase 27: permissions come from the login's Sage-style security groups (Group 1-5) and the window / menu / command
+    access table (services/security.py). Defaults reproduce ROLE_PERMISSIONS exactly, so nobody's access changes."""
+    from sqlalchemy.orm import object_session
+    from .services import security
+    sess = object_session(u)
+    perms = security.effective_permissions(sess, u) if sess is not None else set(ROLE_PERMISSIONS[u.role])
+    p = Principal(kind="user", role=u.role, company_id=u.company_id, user_id=u.id, employee_id=u.employee_id,
+                  display_name=u.display_name, username=u.username, permissions=perms)
+    if sess is not None:
+        p.gl_sources = security.gl_sources_for(sess, u)
+    return p
 
 
 def principal_from_token(session: Session, token: str) -> Optional[Principal]:
@@ -384,7 +415,8 @@ def revoke_all(session: Session, user_id: int) -> None:
 def describe(p: Principal) -> dict:
     return {"kind": p.kind, "role": p.role, "company_id": p.company_id, "user_id": p.user_id,
             "employee_id": p.employee_id, "display_name": p.display_name, "username": p.username,
-            "permissions": sorted(p.permissions)}
+            "permissions": sorted(p.permissions), "is_company_admin": p.kind != "user" or p.role == "owner",
+            "gl_sources": sorted(p.gl_sources) if p.gl_sources is not None else None}
 
 
 # ----------------------------------------------------------------------------- CLI

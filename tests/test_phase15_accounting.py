@@ -438,7 +438,7 @@ def test_postgres_migration_statements_are_additive():
 # ----------------------------------------------------------------------------- frontend
 def test_frontend_accounting_tab_wiring():
     html = (FRONTEND / "index.html").read_text()
-    assert 'data-tab="accounting" data-perm="accounting.manage"' in html and 'id="tab-accounting"' in html
+    assert 'data-tab="accounting" data-perm="accounting.manage|gl.view"' in html and 'id="tab-accounting"' in html
     assert '<script src="/accounting.js"></script>' in html
     for sub in ("ledger", "commitments", "billing", "subcodes"):
         assert f'data-acct-sub="{sub}"' in html, sub
@@ -450,7 +450,7 @@ def test_frontend_accounting_tab_wiring():
                  "/invoices", "/subcodes", "accounting.manage", "Material", "Labor", "Subcontract", "Equipment", "Other"):
         assert frag in js, frag
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.10.0"' in sw and '"/accounting.js"' in sw
+    assert 'const VERSION = "co-shell-v8.11.0"' in sw and '"/accounting.js"' in sw
 
 
 def test_accounting_styles_use_theme_variables():
@@ -469,5 +469,5 @@ def test_chatgpt_still_hidden_from_ask_ai():
 
 def test_version_800(client):
     from backend import __version__
-    assert __version__ == "8.10.0" and client.get("/health").json()["version"] == "8.10.0"
-    assert 'version = "8.10.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.11.0" and client.get("/health").json()["version"] == "8.11.0"
+    assert 'version = "8.11.0"' in (ROOT / "pyproject.toml").read_text()

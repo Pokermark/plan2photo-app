@@ -1,0 +1,55 @@
+/* v8.11.0 (Phase 27): General Ledger + Sage-style security screens. Theme colors from themes.css. */
+.gl-table .gl-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.gl-table tr.gl-grp td{background:var(--panel2);color:var(--muted);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.gl-table tr.gl-row{cursor:pointer}
+.gl-table tr.gl-row:hover td,.gl-table tr.gl-row:focus td{background:var(--panel2)}
+.gl-table tr.gl-off td{opacity:.6}
+.gl-table td small.fine{display:block}
+.gl-table tfoot th{border-top:2px solid var(--line)}
+.gl-ranges{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.gl-range{border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--muted)}
+.gl-range b{color:var(--text)}
+.gl-warn{border:1px solid var(--line);background:var(--panel2);padding:8px 10px;border-radius:var(--r);margin:6px 0}
+.gl-inline{display:inline-flex;align-items:center;gap:6px;font-size:14px}
+.gl-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gl-periods{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.gl-per{border:1px solid var(--line);border-radius:var(--r);padding:8px;display:flex;flex-direction:column;gap:4px}
+.gl-per.closed{background:var(--panel2)}
+.gl-dlg-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.gl-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:6px 0 10px}
+.gl-dl dt{color:var(--muted);font-weight:700}
+.gl-dl dd{margin:0}
+.gl-h3{margin:14px 0 6px;font-size:15px}
+.gl-jehead{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gl-jehead .gl-wide{grid-column:1/-1}
+.gl-jeline{display:grid;grid-template-columns:2fr 1.6fr .6fr 1fr 1fr 1.6fr auto;gap:6px;margin:6px 0;align-items:center}
+.gl-jetot{margin:8px 0}
+.gl-postgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sec-chk label{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.sec-src summary{cursor:pointer;white-space:nowrap}
+.sec-src label{display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap}
+.sec-item{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start;border-bottom:1px solid var(--line);padding:8px 0}
+.sec-lbl{flex:1 1 260px}
+.sec-lbl small{display:block}
+.sec-gs{display:flex;flex-wrap:wrap;gap:6px;flex:2 1 360px}
+.sec-g{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:13px;min-height:36px}
+.sec-acc{list-style:none;padding:0;margin:0;columns:2}
+.sec-acc li{padding:2px 0;font-size:14px}
+.sec-acc li.off{color:var(--muted)}
+.gl-table th,.gl-table td{text-align:left}
+.gl-table th.num,.gl-table td.num{text-align:right}
+.gl-inline{white-space:nowrap}
+.gl-inline input[type=checkbox],.sec-chk input[type=checkbox],.sec-src input[type=checkbox],.sec-g input[type=checkbox]{width:18px;height:18px;min-height:0;flex:none;margin:0;padding:0}
+.sec-g{white-space:nowrap}
+#glEntryDlg,#glJeDlg,dialog.acct-dlg.gl-dlg{width:min(940px,96vw);max-width:96vw}
+@media (max-width:760px){
+  table.costing.gl-table{min-width:0}
+  .gl-table th,.gl-table td{padding:6px 4px;font-size:13px;white-space:normal}
+  .gl-table td.num,.gl-table th.num,.gl-table .gl-num{white-space:nowrap}
+  .gl-ranges{max-height:96px;overflow:auto}
+  .gl-jeline{grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:var(--r);padding:8px}
+  .gl-jeline [data-f='memo']{grid-column:1/-1}
+  .gl-jehead,.gl-postgrid{grid-template-columns:1fr}
+  .sec-acc{columns:1}
+  .gl-dl{grid-template-columns:1fr}
+}

@@ -387,3 +387,20 @@ Every money number on **Job Costing** (the Budget vs Actual by CSI Division tabl
 - Spanish: keyed strings drill.* (en/es) plus phrases and patterns for the labels the server sends; tests/test_phase26_drilldown.py checks the sums, permissions and the dictionary.
 - Not drillable yet: AIA pay apps / schedule of values, AR / AP aging buckets, WIP computed columns (earned revenue, over / under billed, margin) and the all-jobs WIP totals row, the Crew Hours card, Estimating totals.
 
+## Phase 27 (v8.11.0): Sage 100 Contractor-style security + numbered general ledger
+
+**Security (Setup > Security, owners / company administrators only)** follows Sage 100 Contractor's model:
+- **Security Groups** (Sage 7-2-1): Group #, Group Name, and the Sage rights columns **Save, Delete, Void, Chg Period, Print Checks**, plus **GL Transaction Source Security** (JE, AR, CR, AP, CD, SC, PR) and Notes. A group with every right set to No is a read-only group.
+- **User List** (Sage 7-2-2): each login belongs to **Group 1-5**. Leaving them unset = the default group for the login's role.
+- **Window & Menu Access** (Sage F7 "Permit Access to"): every screen / command is a securable item; tick the groups allowed to open it. Like Sage, **no group ticked = every group has access**. A command that saves, deletes, voids, changes periods or prints checks also needs that right on one of the user's permitted groups.
+- Default groups 1-6 (Owners / Administrators, Project Managers, Bookkeeping / Accounting, Superintendents, Field Crew, Subcontractor Portal) are built from the old roles, so every existing login keeps exactly the access it had. Changing a login's role re-applies the role's default group.
+- Enforced on the server for every route. Owners always keep Users and Security, so the last owner can't be locked out. Subcontractor logins stay limited to the portal and chat.
+
+**General ledger (Accounting > Chart of Accounts / Trial Balance / GL Inquiry / Journal)**:
+- Whole-number accounts in Sage-style ranges (1000s cash/assets, 2000s liabilities, 3000s equity, 4000s operating income, 5000s direct job expense with Sage cost types 1 Material, 2 Labor, 3 Equipment, 4 Subcontract, 5 Other, 6000s equipment/shop, 7000s overhead, 8000s administrative, 9000s other). Ranges and accounts are editable; numbers lock after posting. AR (1110) and AP (2000) are dedicated controlling accounts (no direct journal entries).
+- Double-entry journal with 12 posting periods + period 0 (starting balances), period close/reopen, void = reversing entry.
+- Existing invoices (AR/CR), approved receipts and bills (AP/CD), subcontractor draws (SC/CD), approved timesheets (PR) and actual cost entries post automatically; a changed source is reversed and re-posted. Every journal line drills down to its source record. **The QuickBooks Online sync is unchanged.** Mississippi contractor's tax stays in tax.py (x1.0362694, commercial over $10K) and is not posted.
+
+**Sources**: help-sage100contractor.na.sage.com (About account ranges, Prebuilt chart of accounts, Ledger and subsidiary accounts, About controlling accounts, About security groups, Setting up window and menu-level security, About setting command security, Setting up user names and passwords); sage100contractorhelp.sagecre.com (1-8 General Ledger Setup, Setting up cost types, Setting up security groups, access rights for window/menu security); Sage 100 Contractor 19.5 User's Guide; Sage KB 223924550037507.
+
+**Not confirmed / not built yet**: exact account numbers in Sage's prebuilt General Contractor chart (ours is a standard layout in Sage's ranges); exact Sage GL source codes; how Sage combines rights across several groups (we grant a right if any permitted group has it); job-level security, exclusive access and field-level security; trial balance ignores GL source security; labor burden, AIA pay apps and JobTread payments are not posted to the GL.

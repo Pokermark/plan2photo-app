@@ -23,7 +23,7 @@ def test_estimating_tab_is_right_after_plan_room_in_nav():
     order = [t for t, _ in nav]
     assert order.index("estimating") == order.index("plans") + 1
     assert dict(nav)["estimating"] == "estimates.manage"
-    assert dict(nav)["accounting"] == "accounting.manage"        # Accounting keeps its own, stricter permission
+    assert dict(nav)["accounting"] == "accounting.manage|gl.view"   # stricter accounting permission (v8.11.0: or GL view)
     assert "Estimating</button>" in HTML
 
 

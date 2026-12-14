@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/i18n.css">
 <link rel="stylesheet" href="/drilldown.css">
+<link rel="stylesheet" href="/gl.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -49,7 +50,7 @@
   <button data-tab="plans" data-perm="plans.view"><span>&#128208;</span>Plan Room</button>
   <button data-tab="estimating" data-perm="estimates.manage"><span>&#128209;</span>Estimating</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
-  <button data-tab="accounting" data-perm="accounting.manage"><span>&#128202;</span>Accounting</button>
+  <button data-tab="accounting" data-perm="accounting.manage|gl.view"><span>&#128202;</span>Accounting</button>
   <button data-tab="chat" data-perm="chat.use"><span>&#128172;</span>Team Chat <b class="pill" id="chatBadge"></b></button>
   <button data-tab="tools" data-perm="exports|jobs.manage"><span>&#8681;</span>Exports</button>
   <button data-tab="setup" data-perm="jobs.manage|employees.manage|users.manage"><span>&#9881;</span>Setup</button>
@@ -759,6 +760,32 @@
         <div class="tablewrap"><table class="edit" id="usersTable"></table></div>
         <p class="fine">Field logins must be linked to a crew member (they log their own hours). Only an owner can create or change owner logins. Deactivating a login or resetting its password signs it out everywhere.</p>
       </div>
+
+      <div class="panel span-all" data-perm="security.manage" id="secPanel">
+        <h2>Security <small class="fine">(Sage 100 Contractor-style)</small></h2>
+        <p class="fine">Same setup as Sage 100 Contractor: make Security Groups with the rights Save, Delete, Void, Chg Period and Print Checks, put each user in up to five groups, then choose which groups may use each window, menu and command. A group with every right set to No is read only. Only owners (company administrators) can change security.</p>
+        <div class="acct-subtabs sec-subtabs" role="tablist" aria-label="Security views">
+          <button type="button" class="active" role="tab" data-sec-sub="groups">Security Groups</button>
+          <button type="button" role="tab" data-sec-sub="users">User List</button>
+          <button type="button" role="tab" data-sec-sub="menus">Window &amp; Menu Access</button>
+        </div>
+        <div data-sec-pane="groups">
+          <div class="tablewrap"><table class="edit sec-groups" id="secGroupsTable"></table></div>
+          <button type="button" class="ghost sm" id="secAddGroup">+ Add Security Group</button>
+        </div>
+        <div data-sec-pane="users" hidden>
+          <div class="tablewrap"><table class="edit sec-users" id="secUsersTable"></table></div>
+          <p class="fine">Group 1 is required. Changing a login's role puts it back in that role's default group.</p>
+        </div>
+        <div data-sec-pane="menus" hidden>
+          <div class="acct-filters gl-filters">
+            <select id="secArea" aria-label="Area"></select>
+            <input type="search" id="secSearch" placeholder="Search windows and commands" aria-label="Search windows and commands" autocomplete="off">
+          </div>
+          <div id="secMenus" class="sec-menus"></div>
+          <p class="fine">Permit Access to: tick the groups that may use each item. If no group is ticked, every group can use it (Sage rule). The right shown (Save, Delete, Void, Chg Period, Print Checks) must also be Yes on the group.</p>
+        </div>
+      </div>
       <div class="panel span-all" data-perm="users.manage">
         <h2>&#128279; Create Invite Link</h2>
         <p class="fine">No passwords to send: the person opens the one-time link (valid 7 days), picks their own password and lands in the app. Use <b>Reset Link</b> next to a login above when someone forgets their password.</p>
@@ -826,14 +853,74 @@
   </section>
   <section id="tab-accounting" class="tab">
     <div class="acct-subtabs" role="tablist" aria-label="Accounting views">
-      <button type="button" class="active" role="tab" data-acct-sub="ledger">&#128203; Job Cost Ledger</button>
-      <button type="button" role="tab" data-acct-sub="commitments">&#128221; Commitments (POs &amp; Subs)</button>
-      <button type="button" role="tab" data-acct-sub="billing">&#128200; Progress Billing &amp; WIP</button>
-      <button type="button" role="tab" data-acct-sub="subcodes">&#127991; CSI Sub-Codes</button>
-      <button type="button" role="tab" data-acct-sub="compliance">&#128737; Compliance &amp; Waivers</button>
-      <button type="button" role="tab" data-acct-sub="aia">&#128181; AIA Pay Apps &amp; Aging</button>
+      <button type="button" class="active" role="tab" data-acct-sub="ledger" data-perm="accounting.manage">&#128203; Job Cost Ledger</button>
+      <button type="button" role="tab" data-acct-sub="commitments" data-perm="accounting.manage">&#128221; Commitments (POs &amp; Subs)</button>
+      <button type="button" role="tab" data-acct-sub="billing" data-perm="accounting.manage">&#128200; Progress Billing &amp; WIP</button>
+      <button type="button" role="tab" data-acct-sub="subcodes" data-perm="accounting.manage">&#127991; CSI Sub-Codes</button>
+      <button type="button" role="tab" data-acct-sub="compliance" data-perm="accounting.manage">&#128737; Compliance &amp; Waivers</button>
+      <button type="button" role="tab" data-acct-sub="aia" data-perm="accounting.manage">&#128181; AIA Pay Apps &amp; Aging</button>
+      <button type="button" role="tab" data-acct-sub="gl-coa" data-perm="gl.view">&#128290; Chart of Accounts</button>
+      <button type="button" role="tab" data-acct-sub="gl-tb" data-perm="gl.view">&#9878; Trial Balance</button>
+      <button type="button" role="tab" data-acct-sub="gl-inq" data-perm="gl.view">&#128269; GL Inquiry</button>
+      <button type="button" role="tab" data-acct-sub="gl-je" data-perm="gl.view">&#128210; Journal</button>
     </div>
 
+
+    <!-- Phase 27 (v8.11.0): Sage 100 Contractor-style general ledger -->
+    <div class="acct-pane" data-acct-pane="gl-coa" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Chart of Accounts</h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="glAddAcct" data-perm="gl.accounts">+ Add Account</button>
+          <button type="button" class="ghost sm" id="glSetupBtn" data-perm="gl.accounts">General Ledger Setup</button>
+          <button type="button" class="ghost sm" id="glPostNow" data-perm="gl.journal|gl.accounts">Post now</button></span></div>
+        <p class="fine">Numbered ledger accounts in Sage 100 Contractor-style ranges. Invoices, receipts, vendor bills, sub pay apps and approved labor post here automatically. Tap an account to see every posting.</p>
+        <div class="gl-warn" id="glCoaWarn" hidden></div>
+        <div class="gl-ranges" id="glRanges"></div>
+        <div class="tablewrap"><table class="costing gl-table" id="glCoaTable"></table></div>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="gl-tb" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Trial Balance</h2>
+          <span class="acct-toolbar"><label class="gl-inline">As of <input type="date" id="glTbAsOf"></label>
+          <label class="gl-inline"><input type="checkbox" id="glTbZero"> Show zero balances</label></span></div>
+        <div class="acct-kpis" id="glTbKpis" role="status"></div>
+        <div class="tablewrap"><table class="costing gl-table" id="glTbTable"></table></div>
+        <p class="fine">Balance sheet accounts show everything through the date. Income and expense accounts show this fiscal year only; earlier years are in Retained Earnings. Tap an account to drill into its postings.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Posting Periods</h2><span class="acct-toolbar"><label class="gl-inline">Fiscal year <input type="number" id="glFy" min="2000" max="2100" step="1"></label></span></div>
+        <div class="gl-periods" id="glPeriods"></div>
+        <p class="fine">Closed periods refuse new journal entries. Automatic postings dated in a closed period go into the next open period. Closing and reopening needs the Chg Period right.</p>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="gl-inq" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>GL Account Inquiry</h2></div>
+        <div class="acct-filters gl-filters">
+          <select id="glInqAcct" aria-label="Account"></select>
+          <label class="gl-inline">From <input type="date" id="glInqStart"></label>
+          <label class="gl-inline">To <input type="date" id="glInqEnd"></label>
+        </div>
+        <div class="acct-kpis" id="glInqKpis" role="status"></div>
+        <div class="tablewrap"><table class="costing gl-table" id="glInqTable"></table></div>
+        <p class="fine">Tap a posting to open its journal entry, then its source record and document.</p>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="gl-je" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Journal</h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="glNewJe" data-perm="gl.journal">+ New Journal Entry</button></span></div>
+        <div class="acct-filters gl-filters">
+          <label class="gl-inline">From <input type="date" id="glJeStart"></label>
+          <label class="gl-inline">To <input type="date" id="glJeEnd"></label>
+          <select id="glJeSource" aria-label="Source"></select>
+          <input type="search" id="glJeSearch" placeholder="Search description or reference" aria-label="Search the journal" autocomplete="off">
+        </div>
+        <div class="tablewrap"><table class="costing gl-table" id="glJeTable"></table></div>
+        <p class="fine" id="glJeCount"></p>
+      </div>
+    </div>
     <div class="acct-pane active" data-acct-pane="ledger">
       <div class="panel">
         <div class="panel-h"><h2>Job Cost Ledger <small class="acct-job" data-acct-jobname></small></h2>
@@ -1052,6 +1139,55 @@
 
 </main>
 
+<dialog id="glEntryDlg" class="acct-dlg gl-dlg" aria-labelledby="glEntryTitle">
+  <div class="gl-dlg-h"><h2 id="glEntryTitle">Journal Entry</h2><button type="button" class="ghost sm" id="glEntryClose" aria-label="Close">&times;</button></div>
+  <div id="glEntryBody"></div>
+</dialog>
+<dialog id="glJeDlg" class="acct-dlg gl-dlg" aria-labelledby="glJeTitle">
+  <form id="glJeForm" class="form" autocomplete="off" novalidate>
+    <h2 id="glJeTitle">New Journal Entry</h2>
+    <div class="gl-jehead">
+      <label>Date<input type="date" name="entry_date" required></label>
+      <label>Reference<input name="reference" maxlength="100" placeholder="Optional"></label>
+      <label class="gl-wide">Description<input name="description" maxlength="300" required placeholder="What this entry is for"></label>
+      <label class="gl-inline"><input type="checkbox" name="starting_balance"> Starting balances (period 0)</label>
+    </div>
+    <div class="gl-jelines" id="glJeLines"></div>
+    <button type="button" class="ghost sm" id="glJeAddLine">+ Add Line</button>
+    <p class="gl-jetot" id="glJeTot"></p>
+    <p class="fine">Debits must equal credits. Accounts Receivable and Accounts Payable only take postings from invoices. Direct expense lines need a job.</p>
+    <div class="acts"><button type="submit" class="ok">Post Entry</button><button type="button" class="ghost" id="glJeCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="glAcctDlg" class="acct-dlg gl-dlg" aria-labelledby="glAcctTitle">
+  <form id="glAcctForm" class="form" autocomplete="off" novalidate>
+    <h2 id="glAcctTitle">Ledger Account</h2>
+    <label>Account number<input name="number" inputmode="numeric" maxlength="10" required></label>
+    <label>Short name<input name="short_name" maxlength="60" required></label>
+    <label>Long name<input name="long_name" maxlength="200"></label>
+    <label>Cost type<select name="cost_type"></select></label>
+    <label>Subsidiary<select name="subsidiary"><option value="none">None</option><option value="job">Job</option><option value="vendor">Vendor</option><option value="employee">Employee</option></select></label>
+    <label>Summary account<input name="summary_account" inputmode="numeric" maxlength="10" placeholder="Optional"></label>
+    <label class="gl-inline"><input type="checkbox" name="active" checked> Active</label>
+    <label>Notes<input name="notes" maxlength="500"></label>
+    <p class="fine" id="glAcctHint"></p>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="glAcctCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="glSetupDlg" class="acct-dlg gl-dlg" aria-labelledby="glSetupTitle">
+  <form id="glSetupForm" class="form" autocomplete="off" novalidate>
+    <h2 id="glSetupTitle">General Ledger Setup</h2>
+    <label>Fiscal year ends in month<input name="fiscal_year_end_month" type="number" min="1" max="12"></label>
+    <label class="gl-inline"><input type="checkbox" name="auto_post"> Post invoices, receipts, bills, pay apps and labor automatically</label>
+    <h3 class="gl-h3">Posting Accounts</h3>
+    <div class="gl-postgrid" id="glPostGrid"></div>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="glSetupCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="secAccessDlg" class="acct-dlg gl-dlg" aria-labelledby="secAccessTitle">
+  <div class="gl-dlg-h"><h2 id="secAccessTitle">Access</h2><button type="button" class="ghost sm" id="secAccessClose" aria-label="Close">&times;</button></div>
+  <div id="secAccessBody"></div>
+</dialog>
 <dialog id="acctEntryDlg" class="acct-dlg" aria-labelledby="acctEntryTitle">
   <form id="acctEntryForm" class="form" autocomplete="off" novalidate>
     <h2 id="acctEntryTitle">Add Material / Cost</h2>
@@ -1240,6 +1376,8 @@
 <script src="/photos.js"></script>
 <script src="/quickbooks.js"></script>
 <script src="/accounting.js"></script>
+<script src="/gl.js"></script>
+<script src="/security.js"></script>
 <script src="/drilldown.js"></script>
 <script src="/estimating.js"></script>
 <script src="/compliance.js"></script>
