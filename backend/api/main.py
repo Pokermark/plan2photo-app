@@ -661,6 +661,7 @@ async def post_receipt(db: DB, cid: CID, p: P, actor: ACTOR,
                        receipt_date: Annotated[date, Form()], submitted_by: Annotated[str, Form()] = "",
                        csi_code: Annotated[Optional[str], Form(description="Optional - auto-classified from the description/vendor if omitted")] = None,
                        csi_division: Annotated[Optional[str], Form(description="Alias of csi_code")] = None,
+                       csi_auto: Annotated[Optional[str], Form(description="Field app: Auto-CSI confidence of the suggested code the worker kept")] = None,
                        payment_method: Annotated[str, Form()] = "company_card",
                        description: Annotated[str, Form()] = "",
                        file: Annotated[Optional[UploadFile], File()] = None):
@@ -676,7 +677,7 @@ async def post_receipt(db: DB, cid: CID, p: P, actor: ACTOR,
                            receipt_date=receipt_date, submitted_by=submitted_by, payment_method=payment_method,
                            description=description, file_bytes=data, file_name=fname, content_type=ctype,
                            actor=submitted_by if actor[0] == "API user" else actor[0], channel=actor[1],
-                           submitted_by_user_id=p.user_id)
+                           submitted_by_user_id=p.user_id, csi_auto=csi_auto if csi_auto in ("high", "medium", "low") else None)
     return ops.serialize_receipt(r)
 
 
@@ -820,6 +821,12 @@ _CLOCK_BODY_DOC = {"requestBody": {"content": {
         "photo": {"type": "string", "format": "binary"}, "pin": {"type": "string"}}}}}, "required": True}}
 
 
+def _from_field_app(request: Request, p: Principal) -> bool:
+    """Phase 31: the Calhoun Field app (header X-Client: field-app) and every Field App Only login must send GPS with each punch,
+    and a punch outside the job's geofence needs an excuse note. The full app's time clock keeps GPS optional."""
+    return bool(getattr(p, "field_only", False)) or (request.headers.get("x-client") or "").lower() == "field-app"
+
+
 async def _clock_request(request: Request, model, which: str):
     """JSON (photo_base64) or multipart/form-data (photo file) -> (validated model, pin, (bytes, mime) | None)."""
     from fastapi.exceptions import RequestValidationError
@@ -858,7 +865,7 @@ async def _clock_request(request: Request, model, which: str):
          summary="Clock in: 4-digit PIN (yourself) + REQUIRED photo. JSON with photo_base64, or multipart with a photo file.")
 async def post_clock_in(request: Request, db: DB, p: P, actor: ACTOR):
     body, pin, photo = await _clock_request(request, ClockInRequest, "clock-in")
-    pu = timeclock.clock_in(db, p, actor[0], actor[1], pin=pin, photo=photo, **body.model_dump())
+    pu = timeclock.clock_in(db, p, actor[0], actor[1], pin=pin, photo=photo, require_gps=_from_field_app(request, p), **body.model_dump())
     return {"punch": _punch_json(p, pu)}
 
 
@@ -866,7 +873,7 @@ async def post_clock_in(request: Request, db: DB, p: P, actor: ACTOR):
          summary="Clock out: 4-digit PIN + REQUIRED photo; creates a pending timesheet entry. Pay fields are stripped for field.")
 async def post_clock_out(request: Request, db: DB, p: P, actor: ACTOR):
     body, pin, photo = await _clock_request(request, ClockOutRequest, "clock-out")
-    pu, ts = timeclock.clock_out(db, p, actor[0], actor[1], pin=pin, photo=photo, **body.model_dump())
+    pu, ts = timeclock.clock_out(db, p, actor[0], actor[1], pin=pin, photo=photo, require_gps=_from_field_app(request, p), **body.model_dump())
     return {"punch": _punch_json(p, pu), "timesheet": ts_view(p, ops.serialize_timesheet(ts, timeclock.punch_brief(pu)))}
 
 
@@ -887,9 +894,20 @@ def get_punch_photo(punch_id: int, side: Literal["in", "out"], db: DB, p: P):
 @v1.get("/timeclock/punches", tags=["timeclock"], dependencies=[_CLOCK_ANY],
         summary="Company punches with GPS (owner/PM/super/bookkeeper) or only your own (field). Never any pay data.")
 def get_timeclock_punches(db: DB, p: P, status: Optional[Literal["active", "completed", "cancelled"]] = None,
-                          job_id: Optional[int] = None, crew_member_id: Optional[int] = None, limit: int = 100):
+                          job_id: Optional[int] = None, crew_member_id: Optional[int] = None, limit: int = 100,
+                          needs_review: Optional[bool] = None):
     return [_punch_json(p, x) for x in timeclock.list_punches(db, p, status=status, job_id=job_id, limit=limit,
-                                                              crew_member_id=crew_member_id)]
+                                                              crew_member_id=crew_member_id, needs_review=needs_review)]
+
+
+class _PunchReviewBody(_PinBase):
+    note: Optional[str] = None
+
+
+@v1.post("/timeclock/punches/{punch_id}/review", tags=["timeclock"], dependencies=[need("timesheets.approve")],
+         summary="Office: mark a flagged punch (outside the geofence, with the worker's excuse) as reviewed")
+def post_punch_review(punch_id: int, body: _PunchReviewBody, db: DB, p: P, actor: ACTOR):
+    return {"punch": _punch_json(p, timeclock.review_punch(db, p, actor[0], actor[1], punch_id, body.note))}
 
 
 # ----------------------------------------------------------------------------- Phase 28: Calhoun Field app
@@ -912,6 +930,12 @@ def get_field_jobs(db: DB, p: P):
         summary="Calhoun Field app: your OWN latest punches, receipts, photos and notes (read only)")
 def get_field_recent(db: DB, p: P, limit: int = Query(12, ge=1, le=50)):
     return field_app_svc.recent(db, p, limit)
+
+
+@v1.get("/field/csi-suggest", tags=["field-app"], dependencies=[_FIELD_ANY],
+        summary="Plain-English work description -> suggested CSI code from the job's budget (rules only, instant) + the job's codes")
+def get_field_csi_suggest(db: DB, p: P, job_id: int, text: str = Query("", max_length=300), vendor: str = Query("", max_length=200)):
+    return field_app_svc.csi_suggest(db, p, job_id, text, vendor)
 
 
 @v1.post("/field/notes", status_code=201, tags=["field-app"], dependencies=[need("dailylogs.write")],

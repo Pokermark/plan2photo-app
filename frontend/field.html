@@ -56,6 +56,7 @@
     <div class="stbadge off" id="stBadge">Off the clock</div>
     <div class="stjob" id="stJob">Pick a job when you clock in</div>
     <div class="sttimer" id="stTimer" translate="no" aria-label="Time on the clock">00:00:00</div>
+    <div class="stcode" id="stCode" data-no-i18n></div>
     <div class="stsub" id="stSub"></div>
   </section>
   <div class="bigbtns">
@@ -84,7 +85,11 @@
   <form id="clockForm" class="sbody" autocomplete="off">
     <label id="ckJobWrap">Job<select id="ckJob"></select></label>
     <div id="ckJobShown" class="jobshown" hidden></div>
-    <label id="ckWhatWrap">What are you working on? (optional)<input id="ckWhat" maxlength="300" placeholder="Example: framing, drywall, cleanup"></label>
+    <label id="ckWhatWrap">What are you doing? (say it in plain words)<input id="ckWhat" maxlength="300" placeholder="Example: framing the walls, hanging drywall, cleanup"></label>
+    <div id="ckCsiWrap" class="csibox" hidden>
+      <div id="ckCsiPill" class="csipill" data-no-i18n aria-live="polite"></div>
+      <label>Cost code (change it only if it is wrong)<select id="ckCode" data-no-i18n></select></label>
+    </div>
     <div id="ckBreakWrap" hidden>
       <div class="lbl">Break (minutes)</div>
       <div class="chips" id="ckBreakChips" role="group" aria-label="Break (minutes)">
@@ -94,8 +99,15 @@
     <label>4-digit PIN<input id="ckPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="pin"></label>
     <label class="photobtn" id="ckPhotoBtn"><input id="ckPhoto" type="file" accept="image/*" capture="user"><span id="ckPhotoLbl">&#128247; Take a photo (required)</span></label>
     <img id="ckPrev" class="prev" alt="Your photo" hidden>
-    <label class="check"><input id="ckGps" type="checkbox" checked> <span>Use my location (GPS)</span></label>
-    <div id="ckGpsNote" class="fine"></div>
+    <div id="ckGps" class="gpsbox wait" role="status">
+      <div id="ckGpsNote" class="gpsline" data-no-i18n></div>
+      <div id="ckGpsHelp" class="gpshelp" data-no-i18n hidden></div>
+      <button type="button" class="btn small" id="ckGpsRetry" hidden>Try location again</button>
+    </div>
+    <div id="ckFence" class="fencebox" role="alert" hidden>
+      <b id="ckFenceMsg" data-no-i18n></b>
+      <label>Why are you clocking here? (required)<textarea id="ckExcuse" rows="3" maxlength="500" placeholder="Example: picking up materials at the supply house"></textarea></label>
+    </div>
     <div id="ckNeed" class="need"></div>
     <button type="submit" class="btn primary huge" id="ckSubmit">Clock In</button>
   </form>
@@ -114,6 +126,10 @@
     <label>Date<input id="rcDate" type="date" required></label>
     <label>Paid with<select id="rcPay"><option value="company_card">Company card</option><option value="personal_reimbursable">My own money (pay me back)</option><option value="cash">Cash</option><option value="vendor_account">Store account</option><option value="check">Check</option><option value="other">Other</option></select></label>
     <label>What was it for? (optional)<input id="rcDesc" maxlength="300"></label>
+    <div id="rcCsiWrap" class="csibox" hidden>
+      <div id="rcCsiPill" class="csipill" data-no-i18n aria-live="polite"></div>
+      <label>Cost code (change it only if it is wrong)<select id="rcCode" data-no-i18n></select></label>
+    </div>
     <button type="submit" class="btn primary huge" id="rcSubmit">Send Receipt</button>
   </form>
 </section>

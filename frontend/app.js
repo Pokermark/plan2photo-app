@@ -224,10 +224,18 @@ function geofenceBadge(status, ft) {
   if (status === "no_gps") return '<span class="geo nogps">&#128205; No GPS</span>';
   return "";
 }
+/* v8.15.0: a field-app punch outside the job's geofence waits for the office, with the worker's excuse note */
+function reviewLine(pu) {
+  if (!pu || !(pu.needs_review || pu.reviewed_at)) return "";
+  const why = [pu.clock_in_excuse ? "In: " + pu.clock_in_excuse : "", pu.clock_out_excuse ? "Out: " + pu.clock_out_excuse : ""].filter(Boolean).join(" | ");
+  if (pu.needs_review) return '<div class="geoline reviewline"><span class="geo out">&#9873; Location review</span> <span class="excuse">' + esc(why || pu.review_reason || "") + "</span>" +
+    (can("timesheets.approve") ? ' <button type="button" class="ghost sm" data-punch-review="' + pu.id + '">Mark reviewed</button>' : "") + "</div>";
+  return '<div class="geoline"><span class="geo in">&#10003; Location reviewed</span> <small>' + esc(pu.reviewed_by || "") + (why ? " - " + esc(why) : "") + "</small></div>";
+}
 function geoBadges(pu) {
   if (!pu) return "";
   const a = geofenceBadge(pu.clock_in_geofence_status, pu.clock_in_distance_ft), b = geofenceBadge(pu.clock_out_geofence_status, pu.clock_out_distance_ft);
-  return a || b ? '<div class="geoline">' + (a ? "<small>In</small> " + a : "") + (b ? " <small>Out</small> " + b : "") + "</div>" : "";
+  return (a || b ? '<div class="geoline">' + (a ? "<small>In</small> " + a : "") + (b ? " <small>Out</small> " + b : "") + "</div>" : "") + reviewLine(pu);
 }
 
 /* ---------- queues ---------- */
@@ -276,6 +284,14 @@ function receiptItem(r, actions) {
     (actions ? '<div class="acts">' + csiOverrideSel(r.csi_code) + '<button class="ok" data-act="rc" data-id="' + r.id + '" data-st="approved">Approve</button><button class="flag" data-act="rc" data-id="' + r.id + '" data-st="flagged">Flag</button></div>' : "") + "</div>";
 }
 document.addEventListener("click", async ev => {
+  const rv = ev.target.closest("button[data-punch-review]");
+  if (rv) {
+    const note = prompt("Reviewed. Add a note? (optional)"); if (note === null) return;
+    rv.disabled = true;
+    try { await api("/v1/timeclock/punches/" + rv.dataset.punchReview + "/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: note || null }) });
+      toast("Marked reviewed"); await renderQueues(); } catch (e) { fail(e); rv.disabled = false; }
+    return;
+  }
   const b = ev.target.closest("button[data-act]");
   if (b) {
     let note = null;

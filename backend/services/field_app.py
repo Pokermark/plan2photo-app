@@ -19,11 +19,11 @@ from sqlalchemy.orm import Session, defer
 from .. import models as m
 from ..auth import Principal
 from . import field_ops, operations as ops
-from . import timeclock
+from . import geofence, timeclock
 
 # (HTTP method, path pattern) a Field App Only login may call. Everything else under /v1 is refused with 403.
 FIELD_ONLY_ROUTES: tuple[tuple[str, "re.Pattern[str]"], ...] = tuple((meth, re.compile(rx)) for meth, rx in (
-    ("GET", r"^/v1/field/(jobs|recent)/?$"),
+    ("GET", r"^/v1/field/(jobs|recent|csi-suggest)/?$"),
     ("POST", r"^/v1/field/notes/?$"),
     ("GET", r"^/v1/timeclock/active/?$"),
     ("POST", r"^/v1/timeclock/clock-(in|out)/?$"),
@@ -46,7 +46,25 @@ def field_jobs(session: Session, p: Principal) -> list[dict]:
     if not rows:
         rows = list(session.scalars(select(m.Job).where(m.Job.company_id == p.company_id, m.Job.status != "completed")
                                     .order_by(m.Job.job_number)))
-    return [{"id": j.id, "job_number": j.job_number, "name": j.name, "city_state": j.city_state} for j in rows]
+    all_codes = [{"code": c.code, "title": c.title} for c in session.scalars(
+        select(m.CostCode).where(m.CostCode.company_id == p.company_id, m.CostCode.active.is_(True)).order_by(m.CostCode.code))]
+    out = []
+    for j in rows:
+        mine = [{"code": c["code"], "title": c["title"]} for c in ops.budget_codes(session, p.company_id, j.id)]
+        # site circle (for the "you are outside the job area" warning) + the cost codes a crew member may pick: the job's budget codes
+        # (never any dollar amounts). A job with no budget yet offers every active division, flagged budget=False.
+        out.append({"id": j.id, "job_number": j.job_number, "name": j.name, "city_state": j.city_state,
+                    "site_lat": j.site_lat, "site_lng": j.site_lng, "geofence_radius_ft": geofence.job_radius_ft(j),
+                    "budget": bool(mine), "codes": mine or all_codes})
+    return out
+
+
+def csi_suggest(session: Session, p: Principal, job_id: int, text: str, vendor: str = "") -> dict:
+    """What the Auto-CSI would assign to this plain-English description, taken from the job's budget codes."""
+    job = ops.get_job(session, p.company_id, job_id)
+    r = ops.classify_for_job(session, p.company_id, job.id, text, vendor, use_ai=False) if (text or vendor).strip() else None
+    return {"job_id": job.id, "suggestion": None if r is None else {k: r[k] for k in ("code", "title", "confidence", "in_budget", "reason")},
+            "budget": bool(ops.budget_codes(session, p.company_id, job.id))}
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:

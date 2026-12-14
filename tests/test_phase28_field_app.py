@@ -155,7 +155,7 @@ def test_security_screen_lists_the_setting_per_group_and_per_user(login):
 
 
 # ----------------------------------------------------------------------------- server lock-down
-ALLOWED = {("GET", "/v1/field/jobs"), ("GET", "/v1/field/recent"), ("POST", "/v1/field/notes"), ("GET", "/v1/timeclock/active"),
+ALLOWED = {("GET", "/v1/field/jobs"), ("GET", "/v1/field/recent"), ("GET", "/v1/field/csi-suggest"), ("POST", "/v1/field/notes"), ("GET", "/v1/timeclock/active"),
            ("POST", "/v1/timeclock/clock-in"), ("POST", "/v1/timeclock/clock-out"), ("POST", "/v1/receipts"),
            ("POST", "/v1/receipts/scan"), ("POST", "/v1/job-photos")}
 
@@ -212,7 +212,8 @@ def test_field_only_cannot_use_a_session_to_open_the_full_app_data_via_api_key_s
 def test_field_jobs_are_names_only(fieldonly):
     f, owner = fieldonly
     jobs = f.get("/v1/field/jobs").json()
-    assert jobs and set(jobs[0]) == {"id", "job_number", "name", "city_state"}
+    assert jobs and set(jobs[0]) == {"id", "job_number", "name", "city_state", "site_lat", "site_lng", "geofence_radius_ft", "budget", "codes"}
+    assert "budget_amount" not in json.dumps(jobs) and all(set(c) == {"code", "title"} for c in jobs[0]["codes"])    # still no money
     assert all(j["id"] in {x["id"] for x in owner.get("/v1/jobs").json()} for j in jobs)
 
 
@@ -226,7 +227,8 @@ def test_clock_in_and_out_with_pin_photo_and_gps_use_the_existing_endpoints(fiel
                                                "lat": 30.39, "lng": -88.88, "accuracy_m": 8})
     assert r.status_code == 201, r.text
     assert f.get("/v1/timeclock/active").json()["active_punch"]["job_id"] == jid
-    r = f.post("/v1/timeclock/clock-out", json={"break_minutes": 15, "pin": PIN, "photo_base64": PNG_B64})
+    r = f.post("/v1/timeclock/clock-out", json={"break_minutes": 15, "pin": PIN, "photo_base64": PNG_B64,
+                                                "lat": 30.39, "lng": -88.88, "accuracy_m": 8})
     assert r.status_code == 200, r.text
     assert "labor_cost" not in json.dumps(r.json()) or r.json()["timesheet"].get("labor_cost") is None
     assert f.get("/v1/timeclock/active").json()["active_punch"] is None
@@ -237,7 +239,8 @@ def test_offline_clock_in_with_device_time_is_accepted(fieldonly):
     jid = f.get("/v1/field/jobs").json()[0]["id"]
     from datetime import datetime, timedelta, timezone
     when = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
-    r = f.post("/v1/timeclock/clock-in", json={"job_id": jid, "work_description": "tile", "pin": PIN, "photo_base64": PNG_B64, "clock_in_at": when})
+    r = f.post("/v1/timeclock/clock-in", json={"job_id": jid, "work_description": "tile", "pin": PIN, "photo_base64": PNG_B64, "clock_in_at": when,
+                                               "lat": 30.39, "lng": -88.88, "accuracy_m": 8})
     assert r.status_code == 201, r.text
     p = f.get("/v1/field/recent").json()
     assert p and p[0]["type"] == "punch" and p[0]["status"] == "active"
@@ -365,7 +368,7 @@ def test_field_page_manifest_icons_and_worker(anon):
     sw = anon.get("/field-sw.js")
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
     assert sw.headers["service-worker-allowed"] == "/field" and sw.headers["cache-control"] == "no-cache"
-    assert 'const VERSION = "co-field-v8.12.0"' in sw.text
+    assert 'const VERSION = "co-field-v8.15.0"' in sw.text
     # a field-only login with no session can't read anything: the page itself holds no data
     assert anon.get("/v1/field/jobs").status_code == 401
 
@@ -380,7 +383,7 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
     js = (FRONTEND / "field.js").read_text()
     assert 'register("/field-sw.js", { scope: "/field", updateViaCache: "none" })' in js and "controllerchange" in js
     main = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.14.1"' in main
+    assert 'const VERSION = "co-shell-v8.15.0"' in main
     assert 'startsWith("co-field-")' in main                                            # the main worker never wipes the field caches
     assert '"/field"' in main and '"/tabbar.js"' in main
 

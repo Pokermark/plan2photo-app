@@ -355,7 +355,7 @@ def test_frontend_aging_aia_ui_wired():
         assert frag in js, frag
     assert re.search(r"^\(function\s*\(\)\s*\{", js, re.M) and js.rstrip().endswith("})();")
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.14.1"' in sw and '"/aging_aia.js"' in sw
+    assert 'const VERSION = "co-shell-v8.15.0"' in sw and '"/aging_aia.js"' in sw
 
 
 def test_phase19_styles_use_theme_variables():
@@ -366,5 +366,5 @@ def test_phase19_styles_use_theme_variables():
 
 def test_version_840(client):
     from backend import __version__
-    assert __version__ == "8.14.1" and client.get("/health").json()["version"] == "8.14.1"
-    assert 'version = "8.14.1"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.15.0" and client.get("/health").json()["version"] == "8.15.0"
+    assert 'version = "8.15.0"' in (ROOT / "pyproject.toml").read_text()

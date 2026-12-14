@@ -232,6 +232,48 @@ def auto_classify(session: Session, company_id: int, text: str, vendor: str = ""
         return require_cost_code(session, company_id, "01"), "low"
 
 
+def budget_codes(session: Session, company_id: int, job_id: int) -> list[dict]:
+    """The CSI divisions in this job's budget (active divisions only), with the plain title and the budget total (server use only)."""
+    rows: dict[str, Decimal] = {}
+    for ln in session.scalars(select(m.JobBudgetLine).where(m.JobBudgetLine.company_id == company_id, m.JobBudgetLine.job_id == job_id)):
+        rows[ln.csi_code] = rows.get(ln.csi_code, Decimal("0")) + (ln.budget_amount or Decimal("0"))
+    active = {c.code: c.title for c in session.scalars(select(m.CostCode).where(m.CostCode.company_id == company_id, m.CostCode.active.is_(True)))}
+    return [{"code": c, "title": active[c] if c in active else ALL_CSI_TITLES.get(c, ""), "budget": rows[c]} for c in sorted(rows) if c in active]
+
+
+def classify_for_job(session: Session, company_id: int, job_id: int, text: str, vendor: str = "", use_ai: bool = True) -> dict:
+    """Plain-English text -> a CSI code taken from THIS JOB'S BUDGET (Auto-CSI, then narrowed to the budget).
+    1. run the normal Auto-CSI; if its division is in the budget, use it.
+    2. otherwise use the budgeted division whose trade words match the text best (confidence 'low' so the office checks it).
+    3. otherwise 01 General Requirements when budgeted, else the biggest budget line (confidence 'low').
+    A job with no budget lines keeps the plain Auto-CSI answer (in_budget False)."""
+    codes = budget_codes(session, company_id, job_id)
+    text = (text or "").strip()
+    if use_ai:
+        code, conf = auto_classify(session, company_id, text, vendor)
+    else:
+        res = classify_text(f"{text} {vendor or ''}".strip(), use_ai=False)
+        try:
+            code, conf = require_cost_code(session, company_id, res["csi_division"]), res["confidence"]
+        except ValidationError:
+            code, conf = require_cost_code(session, company_id, "01"), "low"
+    have = {c["code"]: c for c in codes}
+    if not have:
+        return {"code": code, "title": CSI_TITLES.get(code, ALL_CSI_TITLES.get(code, "")), "confidence": conf, "in_budget": False,
+                "reason": "This job has no budget lines yet - assigned from all CSI divisions"}
+    if code in have:
+        return {"code": code, "title": have[code]["title"], "confidence": conf, "in_budget": True, "reason": "Matched the job budget"}
+    scores = classify_text(f"{text} {vendor or ''}".strip(), use_ai=False).get("all_scores") or {}
+    best = sorted(((s, c) for c, s in scores.items() if c in have), key=lambda x: (-x[0], x[1]))
+    if best:
+        pick, why = best[0][1], "Closest budget code for those words (check it)"
+    elif "01" in have:
+        pick, why = "01", "No trade words matched a budget code - General Requirements (check it)"
+    else:
+        pick, why = max(have.values(), key=lambda c: (c["budget"], c["code"]))["code"], "No match in the job budget - biggest budget code used (check it)"
+    return {"code": pick, "title": have[pick]["title"], "confidence": "low", "in_budget": True, "reason": why}
+
+
 # ----------------------------------------------------------------------------- employees
 def serialize_employee(e: m.Employee) -> dict:
     return {"id": e.id, "company_id": e.company_id, "name": e.name, "role": e.role,
@@ -623,7 +665,8 @@ def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: 
                    receipt_date: Any, submitted_by: str, payment_method: str = "company_card",
                    description: str = "", file_bytes: Optional[bytes] = None, file_name: Optional[str] = None,
                    content_type: Optional[str] = None, actor: Optional[str] = None, channel: str = "api",
-                   status: str = "pending", submitted_by_user_id: Optional[int] = None) -> m.Receipt:
+                   status: str = "pending", submitted_by_user_id: Optional[int] = None,
+                   csi_auto: Optional[str] = None) -> m.Receipt:
     job = get_job(session, company_id, job_id)
     if not (vendor or "").strip():
         raise ValidationError("vendor is required")
@@ -632,6 +675,7 @@ def create_receipt(session: Session, company_id: int, *, job_id: int, csi_code: 
         code, auto_conf = auto_classify(session, company_id, description or "", vendor)
     else:
         code = require_cost_code(session, company_id, csi_code)
+        auto_conf = csi_auto                        # field app: the suggested code the worker kept stays tagged Auto-CSI
     amt = money(to_decimal(amount, "amount"))
     if amt == 0:
         raise ValidationError("amount cannot be zero (use a negative amount for returns/credits)")

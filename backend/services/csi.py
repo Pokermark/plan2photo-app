@@ -356,7 +356,7 @@ def rules_classify(text: str) -> dict:
     if conf == "low" and second == top:
         reason += " (tie with another division - please check)"
     return {"csi_division": code, "division_name": CSI_TITLES[code], "confidence": conf, "source": "rules",
-            "reason": reason, "matched": matched, "scores": dict(ranked[:4])}
+            "reason": reason, "matched": matched, "scores": dict(ranked[:4]), "all_scores": dict(ranked)}
 
 
 # ----------------------------------------------------------------------------- optional AI fallback

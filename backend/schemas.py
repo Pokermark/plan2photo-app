@@ -240,6 +240,7 @@ class ClockInRequest(_Gps):
     csi_division: Optional[str] = None
     crew_member_id: Optional[int] = None
     clock_in_at: Optional[datetime] = Field(default=None, description="ISO timestamp from the device (offline sync)")
+    outside_note: Optional[str] = Field(default=None, max_length=500, description="Field app: why the punch is outside the job geofence")
 
 
 class ClockOutRequest(_Gps):
@@ -248,6 +249,7 @@ class ClockOutRequest(_Gps):
     work_description: Optional[str] = Field(default=None, max_length=300)
     break_minutes: int = Field(default=0, ge=0, le=720)
     clock_out_at: Optional[datetime] = Field(default=None, description="ISO timestamp from the device (offline sync)")
+    outside_note: Optional[str] = Field(default=None, max_length=500, description="Field app: why the punch is outside the job geofence")
 
 
 # ----------------------------------------------------------------------------- Phase 6: Team Chat

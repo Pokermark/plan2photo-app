@@ -265,6 +265,7 @@ button.chtr:hover,button.chtr:focus{opacity:1;border-color:var(--line);color:var
 .geo.in{color:var(--ok-fg);border-color:var(--ok-bd);background:var(--ok-bg)}
 .geo.out{color:var(--bad-fg);border-color:var(--bad-bd);background:var(--bad-bg)}
 .geo.nogps{color:var(--warn-fg);border-color:var(--warn-bd);background:var(--warn-bg)}
+.reviewline .excuse{font-size:13px;font-style:italic}
 .geoline{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.geoline small{color:var(--muted);font-weight:700}
 .geobox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:4px 0 12px}.geobox h3{margin:0 0 8px;font-size:15px}
 .geobox button.geoHere{align-self:end;min-height:46px}

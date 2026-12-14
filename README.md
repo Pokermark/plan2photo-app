@@ -529,3 +529,19 @@ Each report can be viewed or downloaded as CSV.
 **Rights:** payroll.view, payroll.enter, and the new payroll.setup (Save). Printing needs Print Checks; voiding needs Void.
 
 v8.14.1: payroll screen polish - the report quarter defaults to the current quarter, 941/W-2 report fields show readable labels, the payroll title and filing statuses translate to Spanish.
+
+
+## Phase 31 (v8.15.0): Calhoun Field app v2 - plain-words cost codes from the job budget, GPS required, outside-the-job excuse note
+
+**Cost codes (Auto-CSI, from the job's budget).** Crews no longer pick a cost code. On Clock In they say what they are doing in plain English or Spanish ("hanging drywall", "colando losa"). The app shows the suggested cost code live (the existing Auto-CSI rules) and the person can change it with a drop-down that lists only that job's budget codes (no dollar amounts are sent to the phone).
+- The code is always one of the job's budget codes. If Auto-CSI picks a division that is not in the budget, the budgeted division whose words match best is used (confidence "low", so the office sees the Auto-CSI tag); if nothing matches, 01 General Requirements when budgeted, else the biggest budget line.
+- A job with no budget lines yet lists every active division, and the app says so.
+- The same suggestion and override appear on the Receipt sheet. A suggested code that the worker keeps is saved tagged as Auto-CSI; a code the worker picks is saved as manual. Notes have no cost code (they go to the daily log).
+- The full Contractor Ops time clock is unchanged: it still allows any division.
+- New: GET /v1/field/csi-suggest?job_id=&text= (rules only, instant). GET /v1/field/jobs now also returns each job's site circle and its codes (still no money).
+
+**GPS required.** Clock in and clock out need a location. The sheet asks for it as soon as it opens. If location is blocked it shows step-by-step instructions (iPhone and Android, English and Spanish) and a Try location again button, and the punch can't be sent. The server refuses a punch with no GPS from the field app (header X-Client: field-app) and from every Field App Only login, so a modified phone can't skip it. GPS is captured with the punch; a punch saved offline keeps its GPS, its exact time and its excuse note.
+
+**Outside the job's geofence.** The phone compares the fix with the job's site circle (the job's saved coordinates and radius, cached for offline use). Outside it shows a warning with the distance and requires a short excuse note before the punch can be saved. The server enforces it too (HTTP 422 without a note). Those punches are flagged: the note is saved on the punch and written into the timesheet line, a "Location review" badge with the note shows in the timesheet approvals and the crew map table, GET /v1/timeclock/punches?needs_review=true lists them, and the office clears a flag with POST /v1/timeclock/punches/{id}/review (Mark reviewed button; needs timesheets.approve; audited). Jobs with no site coordinates have no circle: GPS is still recorded and required.
+
+Database: six new nullable columns on time_punches (clock_in_excuse, clock_out_excuse, needs_review, review_reason, reviewed_by, reviewed_at), added safely at startup. Field app cache: co-field-v8.15.0; main app cache: co-shell-v8.15.0.

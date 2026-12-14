@@ -83,7 +83,7 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
 # Railway PostgreSQL database that already has jobs / time_punches from earlier phases). Every column added after
 # a release goes in this list so existing PostgreSQL and SQLite databases upgrade themselves on startup.
 # (table, column, SQLAlchemy type, SQL DEFAULT or None)  -  all additive, nullable, idempotent.
-from sqlalchemy import JSON, Boolean, Float, Integer, LargeBinary, String  # noqa: E402
+from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, LargeBinary, String, Text  # noqa: E402
 
 STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     # Phase 7: jobsite geofence + punch distances
@@ -94,6 +94,13 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("time_punches", "clock_in_geofence_status", String(20), None),
     ("time_punches", "clock_out_distance_ft", Float(), None),
     ("time_punches", "clock_out_geofence_status", String(20), None),
+    # Phase 31: outside-geofence excuse + office review flag on field-app punches
+    ("time_punches", "clock_in_excuse", Text(), None),
+    ("time_punches", "clock_out_excuse", Text(), None),
+    ("time_punches", "needs_review", Boolean(), None),
+    ("time_punches", "review_reason", String(500), None),
+    ("time_punches", "reviewed_by", String(120), None),
+    ("time_punches", "reviewed_at", DateTime(timezone=True), None),
     # Phase 9: JobTread read-only sync keys
     ("receipts", "jobtread_document_id", String(80), None),
     ("receipts", "external_ref", String(160), None),

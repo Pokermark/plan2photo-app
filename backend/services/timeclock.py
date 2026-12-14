@@ -191,6 +191,12 @@ def _geofence_fields(pu: m.TimePunch) -> dict:
             "geofence_radius_ft": geofence.job_radius_ft(job) if job is not None else geofence.DEFAULT_RADIUS_FT}
 
 
+def _review_fields(pu: m.TimePunch) -> dict:
+    """Phase 31: field-app punches outside the geofence carry the worker's excuse and wait for the office."""
+    return {"clock_in_excuse": pu.clock_in_excuse, "clock_out_excuse": pu.clock_out_excuse, "needs_review": bool(pu.needs_review),
+            "review_reason": pu.review_reason, "reviewed_by": pu.reviewed_by, "reviewed_at": _iso(pu.reviewed_at)}
+
+
 def punch_brief(pu: m.TimePunch) -> dict:
     """The part of a punch shown next to its timesheet entry (approvals queue)."""
     return {"id": pu.id, "work_description": pu.work_description, "clock_in_at": _iso(pu.clock_in_at),
@@ -198,7 +204,7 @@ def punch_brief(pu: m.TimePunch) -> dict:
             "csi_confidence": pu.csi_confidence,
             "gps_in": _gps(pu.clock_in_lat, pu.clock_in_lng, pu.clock_in_accuracy_m),
             "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m),
-            **_geofence_fields(pu), **_photo_fields(pu)}
+            **_geofence_fields(pu), **_photo_fields(pu), **_review_fields(pu)}
 
 
 def worked_hours(pu: m.TimePunch) -> Optional[float]:
@@ -223,7 +229,7 @@ def serialize_punch(pu: m.TimePunch, now: Optional[datetime] = None) -> dict:
             "gps_out": _gps(pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m),
             "status": pu.status, "timesheet_id": pu.timesheet_id, "elapsed_minutes": elapsed,
             "worked_hours": worked_hours(pu), "created_at": _iso(pu.created_at), **_geofence_fields(pu),
-            **_photo_fields(pu)}
+            **_photo_fields(pu), **_review_fields(pu)}
 
 
 def _hours(clock_in: datetime, clock_out: datetime, break_minutes: int) -> Decimal:
@@ -262,8 +268,44 @@ def get_punch(session: Session, company_id: int, punch_id: int) -> m.TimePunch:
     return pu
 
 
-def _classify(session: Session, company_id: int, text: str) -> tuple[str, str]:
-    return ops.auto_classify(session, company_id, text)
+def _classify(session: Session, company_id: int, text: str, job_id: Optional[int] = None) -> tuple[str, str]:
+    """Plain-English description -> CSI code. With a job, the code always comes from that job's budget (when it has one)."""
+    if job_id is None:
+        return ops.auto_classify(session, company_id, text)
+    r = ops.classify_for_job(session, company_id, job_id, text)
+    return r["code"], r["confidence"]
+
+
+def _manual_code(session: Session, company_id: int, job_id: int, raw: Any, budget_only: bool = False) -> str:
+    """A code the worker picked by hand: must be active; in the field app it must also be one of the job's budget codes
+    (when the job has a budget). The office's full time clock may still pick any division."""
+    code = ops.require_cost_code(session, company_id, raw)
+    have = [c["code"] for c in ops.budget_codes(session, company_id, job_id)] if budget_only else []
+    if have and code not in have:
+        raise ops.ValidationError(f"Cost code {code} is not in this job's budget. Pick one of: {', '.join(have)}")
+    return code
+
+
+GPS_NEEDED = ("Location is required to clock {w}. Turn on location (GPS) for this app in your phone settings, "
+              "then try again.")
+NOTE_NEEDED = ("You are outside the job-site area ({dist}). Write a short note saying why you are clocking {w} here - "
+               "the office will review it.")
+
+
+def _geofence_gate(job: m.Job, lat: Optional[float], lng: Optional[float], excuse: Optional[str], word: str,
+                   require_gps: bool) -> tuple[str, Optional[float], Optional[str], Optional[str]]:
+    """Field-app rule: a punch needs GPS, and a punch outside the job's geofence needs an excuse note.
+    -> (status, distance_ft, excuse text to keep, review reason or None)."""
+    note = (excuse or "").strip()[:500]
+    if require_gps and (lat is None or lng is None):
+        raise ops.ValidationError(GPS_NEEDED.format(w=word))
+    status, dist = geofence.evaluate(job, lat, lng)
+    reason = None
+    if require_gps and status == "outside":
+        if len(note) < 3:
+            raise ops.ValidationError(NOTE_NEEDED.format(dist=geofence.format_distance(dist) + " from the job", w=word))
+        reason = f"Clocked {word} outside the geofence ({geofence.format_distance(dist)} away): {note}"
+    return status, dist, (note or None), reason
 
 
 # ----------------------------------------------------------------------------- clock in / out
@@ -271,7 +313,8 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
              csi_division: Any = None, lat: Optional[float] = None, lng: Optional[float] = None,
              accuracy_m: Optional[float] = None, crew_member_id: Optional[int] = None,
              clock_in_at: Any = None, pin: Optional[str] = None,
-             photo: Optional[tuple[bytes, str]] = None) -> m.TimePunch:
+             photo: Optional[tuple[bytes, str]] = None, outside_note: Optional[str] = None,
+             require_gps: bool = False) -> m.TimePunch:
     cid = p.company_id
     emp = resolve_crew(session, p, crew_member_id)
     if not emp.active:
@@ -289,15 +332,20 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
                                 f"(punch #{existing.id}). Clock out first.")
     now = datetime.now(timezone.utc)
     when = _device_time(clock_in_at, "clock_in_at", now)
+    g_status, g_dist, g_note, g_reason = _geofence_gate(job, lat, lng, outside_note, "in", require_gps)
     if manual:
-        code, conf = ops.require_cost_code(session, cid, csi_division), "manual"
+        code, conf = _manual_code(session, cid, job.id, csi_division, require_gps), "manual"
     else:
-        code, conf = _classify(session, cid, desc)
+        code, conf = _classify(session, cid, desc, job.id)
     pu = m.TimePunch(company_id=cid, job_id=job.id, crew_member_id=emp.id, user_id=p.user_id, work_description=desc,
                      csi_division=code, csi_confidence=conf, clock_in_at=when, break_minutes=0,
                      clock_in_lat=lat, clock_in_lng=lng, clock_in_accuracy_m=accuracy_m, status="active",
                      clock_in_photo_bytes=photo[0], clock_in_photo_mime=photo[1])
-    pu.clock_in_geofence_status, pu.clock_in_distance_ft = geofence.evaluate(job, lat, lng)     # recorded, never blocks
+    pu.clock_in_geofence_status, pu.clock_in_distance_ft = g_status, g_dist          # recorded; only the field app blocks (above)
+    if g_note:
+        pu.clock_in_excuse = g_note
+    if g_reason:
+        pu.needs_review, pu.review_reason = True, g_reason
     session.add(pu)
     try:
         session.flush()
@@ -307,7 +355,8 @@ def clock_in(session: Session, p: Principal, actor: str, channel: str, *, job_id
     ops.audit(session, cid, "timeclock.clock_in", "time_punch", pu.id, actor, channel,
               {"job_id": job.id, "crew_member": emp.name, "csi_division": code, "csi_confidence": conf,
                "gps": lat is not None, "clock_in_at": _iso(when), "by_user_id": p.user_id,
-               "geofence": pu.clock_in_geofence_status, "distance_ft": pu.clock_in_distance_ft})
+               "geofence": pu.clock_in_geofence_status, "distance_ft": pu.clock_in_distance_ft,
+               **({"outside_excuse": g_note, "flagged_for_review": True} if g_reason else {})})
     return pu
 
 
@@ -315,7 +364,8 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
               crew_member_id: Optional[int] = None, work_description: Optional[str] = None, break_minutes: int = 0,
               lat: Optional[float] = None, lng: Optional[float] = None, accuracy_m: Optional[float] = None,
               clock_out_at: Any = None, pin: Optional[str] = None,
-              photo: Optional[tuple[bytes, str]] = None) -> tuple[m.TimePunch, m.TimesheetEntry]:
+              photo: Optional[tuple[bytes, str]] = None, outside_note: Optional[str] = None,
+              require_gps: bool = False) -> tuple[m.TimePunch, m.TimesheetEntry]:
     cid = p.company_id
     if punch_id is not None:
         pu = get_punch(session, cid, punch_id)
@@ -330,6 +380,7 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
         raise ops.ConflictError(f"Punch #{pu.id} is already {pu.status}")
     _check_pin(session, p, pu.crew_member, pin)
     photo = _require_photo(photo, "clock-out")
+    g_status, g_dist, g_note, g_reason = _geofence_gate(pu.job, lat, lng, outside_note, "out", require_gps)
     now = datetime.now(timezone.utc)
     out_at = _device_time(clock_out_at, "clock_out_at", now)
     in_at = _aware(pu.clock_in_at)
@@ -339,7 +390,7 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
     if new_desc and new_desc != pu.work_description:
         pu.work_description = new_desc
         if pu.csi_confidence != "manual":                    # re-classify unless somebody chose the division by hand
-            pu.csi_division, pu.csi_confidence = _classify(session, cid, new_desc)
+            pu.csi_division, pu.csi_confidence = _classify(session, cid, new_desc, pu.job_id)
     brk = int(break_minutes or 0)
     hours = _hours(in_at, out_at, brk)
     capped = hours > MAX_SHIFT_HOURS
@@ -359,6 +410,9 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
         parts.append("GPS captured (" + ", ".join(gps_bits) + ")")
     if capped:
         parts.append("capped at 24 h - forgot to clock out? office please check")
+    flags = [x for x in (("IN: " + pu.review_reason) if pu.needs_review and pu.review_reason else None, g_reason) if x]
+    if flags:
+        parts.append("OFFICE REVIEW - " + " | ".join(flags))
     work_date = in_at.astimezone(tz).date()
     ts = ops.create_timesheet(
         session, cid, job_id=pu.job_id, csi_code=pu.csi_division, employee_id=pu.crew_member_id, work_date=work_date,
@@ -368,19 +422,39 @@ def clock_out(session: Session, p: Principal, actor: str, channel: str, *, punch
     pu.clock_out_photo_bytes, pu.clock_out_photo_mime = photo
     if lat is not None:
         pu.clock_out_lat, pu.clock_out_lng, pu.clock_out_accuracy_m = lat, lng, accuracy_m
-    pu.clock_out_geofence_status, pu.clock_out_distance_ft = geofence.evaluate(pu.job, lat, lng)   # recorded, never blocks
+    pu.clock_out_geofence_status, pu.clock_out_distance_ft = g_status, g_dist        # recorded; only the field app blocks (above)
+    if g_note:
+        pu.clock_out_excuse = g_note
+    if g_reason:
+        pu.review_reason = ((pu.review_reason + " | ") if pu.review_reason else "") + g_reason
+        pu.needs_review = True
+        pu.review_reason = pu.review_reason[:500]
     session.flush()
     ops.audit(session, cid, "timeclock.clock_out", "time_punch", pu.id, actor, channel,
               {"job_id": pu.job_id, "crew_member_id": pu.crew_member_id, "hours": str(hours), "break_minutes": brk,
                "csi_division": pu.csi_division, "timesheet_id": ts.id, "gps": lat is not None,
                "clock_out_at": _iso(out_at), "capped": capped, "by_user_id": p.user_id,
-               "geofence": pu.clock_out_geofence_status, "distance_ft": pu.clock_out_distance_ft})
+               "geofence": pu.clock_out_geofence_status, "distance_ft": pu.clock_out_distance_ft,
+               **({"outside_excuse": g_note, "flagged_for_review": True} if g_reason else {})})
     return pu, ts
+
+
+def review_punch(session: Session, p: Principal, actor: str, channel: str, punch_id: int, note: Optional[str] = None) -> m.TimePunch:
+    """The office has looked at a flagged punch (outside the geofence with an excuse): clear the flag and keep who/when."""
+    pu = get_punch(session, p.company_id, punch_id)
+    if not pu.needs_review:
+        raise ops.ConflictError("That punch is not waiting for review")
+    pu.needs_review = False
+    pu.reviewed_by, pu.reviewed_at = (actor or "Office")[:120], datetime.now(timezone.utc)
+    ops.audit(session, p.company_id, "timeclock.review", "time_punch", pu.id, actor, channel,
+              {"reason": pu.review_reason, "note": (note or "")[:300]})
+    session.flush()
+    return pu
 
 
 # ----------------------------------------------------------------------------- queries
 def list_punches(session: Session, p: Principal, *, status: Optional[str] = None, job_id: Optional[int] = None,
-                 limit: int = 100, crew_member_id: Optional[int] = None) -> list[m.TimePunch]:
+                 limit: int = 100, crew_member_id: Optional[int] = None, needs_review: Optional[bool] = None) -> list[m.TimePunch]:
     q = select(m.TimePunch).where(m.TimePunch.company_id == p.company_id)
     if not p.can("timeclock.view_all"):                      # field: only their own crew record
         if p.employee_id is None:
@@ -392,6 +466,8 @@ def list_punches(session: Session, p: Principal, *, status: Optional[str] = None
         q = q.where(m.TimePunch.status == status)
     if job_id is not None:
         q = q.where(m.TimePunch.job_id == job_id)
+    if needs_review:
+        q = q.where(m.TimePunch.needs_review.is_(True))
     q = q.order_by(m.TimePunch.clock_in_at.desc(), m.TimePunch.id.desc()).limit(max(1, min(limit, 1000)))
     return list(session.scalars(q))
 
@@ -432,7 +508,7 @@ def crew_map(session: Session, p: Principal, hours: int = 24) -> dict:
             "clock_out_at": _iso(pu.clock_out_at), "clock_out_lat": pu.clock_out_lat, "clock_out_lng": pu.clock_out_lng,
             "clock_out_distance_ft": pu.clock_out_distance_ft, "clock_out_geofence_status": pu.clock_out_geofence_status,
             "clock_out_geofence_label": geofence.label(pu.clock_out_geofence_status, pu.clock_out_distance_ft),
-            **_photo_fields(pu)})
+            **_photo_fields(pu), "needs_review": bool(pu.needs_review), "review_reason": pu.review_reason})
     return {"hours": hours, "scope": "all" if all_view else "mine", "generated_at": _iso(now), "jobs": jobs,
             "punches": punches, "counts": {"open": sum(1 for x in punches if x["status"] == "open"),
                                            "outside": sum(1 for x in punches if "outside" in (x["clock_in_geofence_status"], x["clock_out_geofence_status"]))}}

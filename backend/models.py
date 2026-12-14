@@ -356,6 +356,13 @@ class TimePunch(Base):
     clock_out_photo_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
     clock_out_photo_mime: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Phase 31 (v8.15.0): field-app punches that were outside the geofence carry the worker's excuse and are flagged for the office
+    clock_in_excuse: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    clock_out_excuse: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    needs_review: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     job: Mapped[Job] = relationship()
     crew_member: Mapped[Employee] = relationship()
 

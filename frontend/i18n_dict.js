@@ -141,6 +141,11 @@ window.I18N_DICT = {
 "toast.pickJob": "Elija primero una obra"
 },
 "phrases": {
+"Location review": "Revisión de ubicación",
+"Location reviewed": "Ubicación revisada",
+"Mark reviewed": "Marcar como revisado",
+"Marked reviewed": "Marcado como revisado",
+"Reviewed. Add a note? (optional)": "Revisado. ¿Agregar una nota? (opcional)",
 "SS / Medicare": "SS / Seguro Medicare",
 "+ Add withholding table": "+ Agregar tabla de retención",
 "+ Start Payroll": "+ Iniciar nómina",

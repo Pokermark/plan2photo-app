@@ -1,4 +1,4 @@
-/* Calhoun Field app (v8.12.0): the small phone app for field crews.
+/* Calhoun Field app (v8.15.0): the small phone app for field crews.
    Clock in / out, receipts, job photos and short notes - and nothing else. It uses the same sign-in and the same server
    endpoints as Contractor Ops (time clock, receipts + OCR, job photos), plus /v1/field/* for the job list, notes and
    "my recent entries". Entries made with no signal are saved on the phone (IndexedDB) and sent when the signal is back. */
@@ -22,7 +22,7 @@ function toast(msg, err = false) {
 }
 async function api(path, opts = {}) {
   let res;
-  const headers = Object.assign({ "X-Channel": "web" }, opts.headers || {});
+  const headers = Object.assign({ "X-Channel": "web", "X-Client": "field-app" }, opts.headers || {});
   try { res = await fetch(path, Object.assign({ credentials: "same-origin" }, opts, { headers })); }
   catch (_) { const e = new Error("offline"); e.offline = true; throw e; }
   if (res.status === 401) { if (path !== "/v1/auth/me") showLogin(L("Your session ended. Please sign in again.")); const e = new Error("401"); e.auth = true; throw e; }
@@ -62,21 +62,6 @@ function shrinkPhoto(file, max, q) {
     img.src = url;
   });
 }
-/* One-shot position, 6 s timeout. Resolves null (never rejects) so clocking in or out always works without GPS. */
-function getGps() {
-  return new Promise(resolve => {
-    if (!navigator.geolocation) return resolve(null);
-    let done = false;
-    const finish = v => { if (!done) { done = true; clearTimeout(guard); resolve(v); } };
-    const guard = setTimeout(() => finish(null), 7000);
-    try {
-      navigator.geolocation.getCurrentPosition(
-        pos => finish({ lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6), accuracy_m: Math.round(pos.coords.accuracy || 0) }),
-        () => finish(null), { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 });
-    } catch (_) { finish(null); }
-  });
-}
-
 /* ---------- offline queue (IndexedDB) ---------- */
 const OQ_DB = "calhoun-field", OQ_STORE = "queue";
 let syncing = false;
@@ -107,7 +92,7 @@ async function queueAdd(item) {
   await updateSyncBar();
 }
 async function sendQueued(item) {
-  const h = { "X-Channel": "web", "X-Offline-Queued-At": item.queued_at };
+  const h = { "X-Channel": "web", "X-Client": "field-app", "X-Offline-Queued-At": item.queued_at };
   const json = { ...h, "Content-Type": "application/json" };
   if (item.kind === "punch_in" || item.kind === "punch_out")
     return fetch(item.kind === "punch_in" ? "/v1/timeclock/clock-in" : "/v1/timeclock/clock-out", { method: "POST", headers: json, body: JSON.stringify(item.body), credentials: "same-origin" });
@@ -223,6 +208,8 @@ async function renderHome() {
   const badge = $("#stBadge"); badge.className = "stbadge " + (on ? "on" : "off"); badge.textContent = on ? tt("onClock") : tt("offClock");
   const job = on ? (jobById(F.punch.job_id) || { job_number: F.punch.job_number, name: F.punch.job_name }) : null;
   $("#stJob").textContent = on ? (jobLabel(job) || ("#" + F.punch.job_id)) : tt("pickJob");
+  const pc = on && F.punch.csi_division ? (jobCodes(F.punch.job_id).find(c => c.code === F.punch.csi_division) || { code: F.punch.csi_division, title: F.punch.csi_title || "" }) : null;
+  $("#stCode").textContent = pc ? tt("costCode", { c: codeText(pc) }) : "";
   $("#stSub").textContent = st.pending ? tt("pendingPunch", { n: st.pending }) : (on && F.punch.clock_in_at ? tt("since", { t: clockTime(F.punch.clock_in_at) }) : "");
   const b = $("#btnClock"); b.classList.toggle("out", on); $("#btnClockLbl").textContent = on ? tt("clockOut") : tt("clockIn");
   clearInterval(F.timer); tick();
@@ -275,10 +262,104 @@ const pickJobDefault = () => (F.punch && jobById(F.punch.job_id) ? String(F.punc
 function setJobSelects() { const v = pickJobDefault(); ["#rcJob", "#phJob", "#ntJob", "#ckJob"].forEach(s => { if ([...$(s).options].some(o => o.value === v)) $(s).value = v; }); }
 
 /* clock in / out */
+/* Cost code (Auto-CSI from plain words, from the job's budget) - used by the clock sheet and the receipt sheet. */
+const codeTitle = t => (window.i18n && window.i18n.tr ? window.i18n.tr(t || "") : t || "");
+const codeText = c => c.code + " " + codeTitle(c.title);
+const jobCodes = id => { const j = jobById(id); return j && j.codes ? j.codes : []; };
+const S_ = { clock: { sug: null, seq: 0, t: 0 }, rc: { sug: null, seq: 0, t: 0 } };
+function paintCodes(kind) {
+  const cfg = kind === "rc" ? { sel: "#rcCode", pill: "#rcCsiPill", job: "#rcJob", wrap: "#rcCsiWrap" } : { sel: "#ckCode", pill: "#ckCsiPill", job: "#ckJob", wrap: "#ckCsiWrap" };
+  const st = S_[kind], sel = $(cfg.sel), keep = sel.value;
+  const jid = kind === "clock" && F.mode === "out" ? (F.punch && F.punch.job_id) : $(cfg.job).value, codes = jobCodes(jid), job = jobById(jid);
+  const auto = st.sug ? tt("codeAuto", { c: codeText(st.sug) }) : tt("codeAutoNone");
+  sel.innerHTML = "<option value=''>" + esc(auto) + "</option>" + codes.map(c => "<option value='" + esc(c.code) + "'>" + esc(codeText(c)) + "</option>").join("");
+  sel.value = codes.some(c => c.code === keep) ? keep : "";
+  const pick = codes.find(c => c.code === sel.value), pill = $(cfg.pill);
+  let msg, cls = "csipill";
+  if (pick) { msg = tt("codeChosen", { c: codeText(pick) }); }
+  else if (st.sug) { msg = tt("codeSuggested", { c: codeText(st.sug) }) + (st.sug.confidence === "low" ? " - " + tt("codeCheck") : ""); if (st.sug.confidence === "low") cls += " low"; }
+  else msg = st.offline ? tt("codeOffline") : tt(kind === "rc" ? "codeHintRc" : "codeHint");
+  pill.className = cls; pill.textContent = msg;
+  if (!(kind === "clock" && F.mode === "out")) $(cfg.wrap).hidden = !job;
+  if (job && !job.budget) pill.textContent += " " + tt("codeNoBudget");
+}
+function suggestCode(kind) {
+  const st = S_[kind], jid = kind === "rc" ? $("#rcJob").value : $("#ckJob").value;
+  const text = kind === "rc" ? ($("#rcDesc").value + " " + $("#rcVendor").value).trim() : $("#ckWhat").value.trim();
+  clearTimeout(st.t); const mine = ++st.seq;
+  if (!jid || !text) { st.sug = null; st.offline = false; paintCodes(kind); ckNeed(); return; }
+  st.t = setTimeout(async () => {
+    try {
+      if (!navigator.onLine) { const e = new Error("offline"); e.offline = true; throw e; }
+      const r = await api("/v1/field/csi-suggest?job_id=" + encodeURIComponent(jid) + "&text=" + encodeURIComponent(text.slice(0, 300)));
+      if (mine !== st.seq) return;
+      st.sug = r.suggestion; st.offline = false;
+    } catch (e) { if (mine !== st.seq) return; st.sug = null; st.offline = !!e.offline; }
+    paintCodes(kind); ckNeed();
+  }, 350);
+}
+/* Location: a punch always carries GPS. States: none | getting | ok | denied | fail */
+const G = { state: "none", gps: null, at: 0, why: "" };
+const distFt = (a, b, c, d) => { const R = 20902231, r = x => x * Math.PI / 180, dl = r(c - a), dg = r(d - b);
+  const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
+const fmtFt = ft => ft >= 2000 ? (ft / 5280).toFixed(1) + " mi" : Math.round(ft).toLocaleString("en-US") + " ft";
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+/* One position fix. Resolves {gps} or {err: denied | unavailable | timeout | unsupported}; never rejects. */
+function readGps() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve({ err: "unsupported" });
+    let done = false;
+    const finish = v => { if (!done) { done = true; clearTimeout(guard); resolve(v); } };
+    const guard = setTimeout(() => finish({ err: "timeout" }), 16000);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        pos => finish({ gps: { lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6), accuracy_m: Math.round(pos.coords.accuracy || 0) } }),
+        e => finish({ err: e && e.code === 1 ? "denied" : e && e.code === 3 ? "timeout" : "unavailable" }),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    } catch (_) { finish({ err: "unsupported" }); }
+  });
+}
+async function getLocation() {
+  G.state = "getting"; paintGps();
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      const p = await navigator.permissions.query({ name: "geolocation" });
+      if (p.state === "denied") { G.state = "denied"; G.gps = null; paintGps(); ckNeed(); return false; }
+    }
+  } catch (_) { /* some phones can't be asked: just try */ }
+  const r = await readGps();
+  if (r.gps) { G.gps = r.gps; G.at = Date.now(); G.state = "ok"; }
+  else { G.gps = null; G.state = r.err === "denied" ? "denied" : "fail"; G.why = r.err; }
+  paintGps(); ckNeed();
+  return G.state === "ok";
+}
+function clockJob() { return F.mode === "out" ? (F.punch && jobById(F.punch.job_id)) : jobById($("#ckJob").value); }
+/* outside the job's circle? -> {ft, radius} or null. Needs a job with site coordinates and a GPS fix. */
+function fenceCheck(gps) {
+  const j = clockJob();
+  if (!gps || !j || j.site_lat == null || j.site_lng == null) return null;
+  const ft = distFt(+j.site_lat, +j.site_lng, gps.lat, gps.lng), radius = j.geofence_radius_ft || 500;
+  return ft > radius ? { ft: ft, radius: radius } : null;
+}
+function paintGps() {
+  const note = $("#ckGpsNote"), help = $("#ckGpsHelp"), retry = $("#ckGpsRetry"), box = $("#ckGps");
+  box.className = "gpsbox " + (G.state === "ok" ? "ok" : G.state === "getting" || G.state === "none" ? "wait" : "bad");
+  retry.hidden = !(G.state === "denied" || G.state === "fail"); help.hidden = true;
+  if (G.state === "getting" || G.state === "none") note.textContent = tt("gettingGps");
+  else if (G.state === "ok") note.textContent = tt("gpsOk", { m: G.gps.accuracy_m || 0 });
+  else if (G.state === "denied") { note.textContent = tt("gpsDeniedTitle"); help.hidden = false; help.textContent = tt(isIOS() ? "gpsHelpIos" : "gpsHelpAndroid"); }
+  else { note.textContent = tt("gpsFail"); help.hidden = false; help.textContent = tt("gpsFailHelp"); }
+  const out = fenceCheck(G.state === "ok" ? G.gps : null), fb = $("#ckFence");
+  fb.hidden = !out;
+  if (out) $("#ckFenceMsg").textContent = tt("fenceWarn", { d: fmtFt(out.ft), r: fmtFt(out.radius), w: F.mode === "out" ? tt("out") : tt("in") });
+}
 function ckNeed() {
   const out = F.mode === "out", pinOk = /^\d{4}$/.test($("#ckPin").value), photoOk = !!F.photos.clock, jobOk = out || !!$("#ckJob").value;
+  const whatOk = out || !!$("#ckWhat").value.trim() || !!$("#ckCode").value;
+  const fence = fenceCheck(G.state === "ok" ? G.gps : null), excuseOk = !fence || $("#ckExcuse").value.trim().length >= 3;
   const msg = [];
-  if (!jobOk) msg.push(tt("needJob")); if (!pinOk) msg.push(tt("needPin")); if (!photoOk) msg.push(tt("needPhoto"));
+  if (!jobOk) msg.push(tt("needJob")); if (!whatOk) msg.push(tt("needWhat")); if (G.state !== "ok") msg.push(tt("needGps"));
+  if (!excuseOk) msg.push(tt("needExcuse")); if (!pinOk) msg.push(tt("needPin")); if (!photoOk) msg.push(tt("needPhoto"));
   const el = $("#ckNeed"); el.textContent = msg.length ? tt("toClock", { w: out ? tt("out") : tt("in"), list: msg.join(" + ") }) : "\u2713 " + tt("ready");
   el.className = "need" + (msg.length ? "" : " ready");
   $("#ckSubmit").disabled = F.busy || msg.length > 0;
@@ -290,14 +371,21 @@ function openClock() {
   if (out) { const j = jobById(F.punch.job_id) || { job_number: F.punch.job_number, name: F.punch.job_name }; $("#ckJobShown").textContent = jobLabel(j) || "#" + F.punch.job_id; }
   setJobSelects();
   $("#ckPin").value = ""; $("#ckPhoto").value = ""; $("#ckPrev").hidden = true; $("#ckPhotoBtn").classList.remove("ok");
-  $("#ckPhotoLbl").textContent = tt("photoReq"); $("#ckWhat").value = ""; $("#ckGpsNote").textContent = "";
+  $("#ckPhotoLbl").textContent = tt("photoReq"); $("#ckWhat").value = ""; $("#ckExcuse").value = "";
+  S_.clock.sug = null; S_.clock.offline = false; $("#ckCode").value = "";
   $$("#ckBreakChips .chip").forEach(c => c.classList.toggle("on", c.dataset.min === "0"));
-  $("#ckGps").checked = lsGet(LS.gps, "1") !== "0" && !!navigator.geolocation; $("#ckGps").disabled = !navigator.geolocation;
+  $("#ckCsiWrap").hidden = out;
+  if (!out) paintCodes("clock");
+  G.state = "none"; G.gps = null; paintGps();
   ckNeed(); openSheet("sheetClock");
+  getLocation();                                        /* ask for the location right away so the person sees any problem before typing */
 }
-$("#ckGps").addEventListener("change", e => lsSet(LS.gps, e.target.checked ? "1" : "0"));
+$("#ckGpsRetry").addEventListener("click", getLocation);
 $("#ckPin").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); ckNeed(); });
-$("#ckJob").addEventListener("change", ckNeed);
+$("#ckJob").addEventListener("change", () => { $("#ckCode").value = ""; suggestCode("clock"); paintGps(); ckNeed(); });
+$("#ckWhat").addEventListener("input", () => { suggestCode("clock"); ckNeed(); });
+$("#ckCode").addEventListener("change", () => { paintCodes("clock"); ckNeed(); });
+$("#ckExcuse").addEventListener("input", ckNeed);
 $("#ckPhoto").addEventListener("change", async e => { const f = e.target.files && e.target.files[0]; if (!f) return;
   await setPhoto("clock", f, "#ckPrev", "#ckPhotoLbl", "#ckPhotoBtn", tt("photoReady"), tt("photoReq")); ckNeed(); });
 $("#ckBreakChips").addEventListener("click", e => { const c = e.target.closest(".chip"); if (!c) return; $$("#ckBreakChips .chip").forEach(x => x.classList.toggle("on", x === c)); });
@@ -306,21 +394,30 @@ $("#clockForm").addEventListener("submit", async ev => {
   const out = F.mode === "out", tapped = new Date().toISOString();
   F.busy = true; ckNeed();
   try {
-    let gps = null;
-    if ($("#ckGps").checked) { $("#ckGpsNote").textContent = tt("gettingGps"); gps = await getGps(); $("#ckGpsNote").textContent = gps ? "" : tt("noGps"); }
+    /* a fresh location for THIS tap; if the phone can't give one right now, a fix from the last 2 minutes is still good */
+    $("#ckGpsNote").textContent = tt("gettingGps");
+    const r = await readGps();
+    let gps = r.gps || (G.gps && Date.now() - G.at < 120000 ? G.gps : null);
+    if (!gps) { G.state = r.err === "denied" ? "denied" : "fail"; G.gps = null; paintGps(); toast(tt("gpsBlocked"), true); return; }
+    G.gps = gps; G.at = Date.now(); G.state = "ok"; paintGps();
+    const fence = fenceCheck(gps), excuse = $("#ckExcuse").value.trim();
+    if (fence && excuse.length < 3) { $("#ckExcuse").focus(); toast(tt("needExcuseToast"), true); return; }
+    const what = $("#ckWhat").value.trim(), pick = $("#ckCode").value, pc = jobCodes($("#ckJob").value).find(c => c.code === pick);
     const body = Object.assign(out ? { break_minutes: +(($("#ckBreakChips .chip.on") || {}).dataset || {}).min || 0 }
-      : { job_id: +$("#ckJob").value, work_description: $("#ckWhat").value.trim() || "General field work" }, gps || {});
+      : { job_id: +$("#ckJob").value, work_description: what || (pc ? codeTitle(pc.title) : ""), ...(pick ? { csi_division: pick } : {}) }, gps);
+    if (fence) body.outside_note = excuse;
     body.pin = $("#ckPin").value.trim(); body.photo_base64 = F.photos.clock.b64; body.photo_mime = F.photos.clock.mime;
     if (!out) lsSet(LS.job, String(body.job_id));
     try {
       if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
-      const r = await api(out ? "/v1/timeclock/clock-out" : "/v1/timeclock/clock-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const pu = r.punch || {}, outside = (out ? pu.clock_out_geofence_status : pu.clock_in_geofence_status) === "outside";
-      if (out) { const t = r.timesheet || {}; toast(tt("clockedOut", { h: ((t.regular_hours || 0) + (t.overtime_hours || 0)).toFixed(2) }) + (outside ? " " + tt("outsideFence") : ""), outside); }
-      else toast(tt("clockedIn") + (outside ? " " + tt("outsideFence") : ""), outside);
+      const res = await api(out ? "/v1/timeclock/clock-out" : "/v1/timeclock/clock-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const pu = res.punch || {}, outside = (out ? pu.clock_out_geofence_status : pu.clock_in_geofence_status) === "outside";
+      const code = !out && pu.csi_division ? " " + tt("codeUsed", { c: pu.csi_division + " " + codeTitle(pu.csi_title) }) : "";
+      if (out) { const t = res.timesheet || {}; toast(tt("clockedOut", { h: ((t.regular_hours || 0) + (t.overtime_hours || 0)).toFixed(2) }) + (outside ? " " + tt("outsideSaved") : ""), outside); }
+      else toast(tt("clockedIn") + code + (outside ? " " + tt("outsideSaved") : ""), outside);
     } catch (err) {
       if (!err.offline) throw err;
-      body[out ? "clock_out_at" : "clock_in_at"] = tapped;
+      body[out ? "clock_out_at" : "clock_in_at"] = tapped;                  /* the queued punch keeps its GPS and any excuse note */
       await queueAdd({ kind: out ? "punch_out" : "punch_in", body });
       toast(out ? tt("offlineOut") : tt("offlineIn"));
     }
@@ -332,7 +429,8 @@ $("#clockForm").addEventListener("submit", async ev => {
 /* receipt */
 function openReceipt() {
   F.photos.receipt = null; $("#receiptForm").reset(); $("#rcPrev").hidden = true; $("#rcScan").hidden = true; $("#rcPhotoBtn").classList.remove("ok");
-  $("#rcPhotoLbl").textContent = tt("snapReceipt"); $("#rcDate").value = today(); setJobSelects(); openSheet("sheetReceipt");
+  $("#rcPhotoLbl").textContent = tt("snapReceipt"); $("#rcDate").value = today(); setJobSelects();
+  S_.rc.sug = null; S_.rc.offline = false; $("#rcCode").value = ""; paintCodes("rc"); openSheet("sheetReceipt");
 }
 $("#rcPhoto").addEventListener("change", async e => {
   const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -348,15 +446,22 @@ $("#rcPhoto").addEventListener("change", async e => {
     if (r.amount != null && !$("#rcAmount").value) $("#rcAmount").value = Number(r.amount).toFixed(2);
     if (r.receipt_date) $("#rcDate").value = r.receipt_date;
     if (r.description && !$("#rcDesc").value) $("#rcDesc").value = String(r.description).slice(0, 300);
-    sc.textContent = tt("scanDone");
+    sc.textContent = tt("scanDone"); suggestCode("rc");
   } catch (err) { if (err.auth) return; sc.className = "scan err"; sc.textContent = err.offline ? tt("scanOffline") : tt("scanFail"); }
 });
+$("#rcJob").addEventListener("change", () => { $("#rcCode").value = ""; suggestCode("rc"); });
+$("#rcDesc").addEventListener("input", () => suggestCode("rc"));
+$("#rcVendor").addEventListener("change", () => suggestCode("rc"));
+$("#rcCode").addEventListener("change", () => paintCodes("rc"));
 $("#receiptForm").addEventListener("submit", async ev => {
   ev.preventDefault(); if (F.busy) return;
   if (!F.photos.receipt) { toast(tt("needReceiptPhoto"), true); return; }
   const fields = { job_id: $("#rcJob").value, vendor: $("#rcVendor").value.trim(), amount: $("#rcAmount").value.replace(/[$,\s]/g, ""),
     receipt_date: $("#rcDate").value, payment_method: $("#rcPay").value, description: $("#rcDesc").value.trim() };
   if (!fields.job_id) { toast(tt("needJob"), true); return; }
+  const rcPick = $("#rcCode").value;                                     /* the cost code: the worker's pick, else the suggestion shown */
+  if (rcPick) fields.csi_code = rcPick;
+  else if (S_.rc.sug) { fields.csi_code = S_.rc.sug.code; fields.csi_auto = S_.rc.sug.confidence; }
   lsSet(LS.job, fields.job_id);
   F.busy = true; $("#rcSubmit").disabled = true;
   try {
@@ -438,7 +543,7 @@ async function boot() {
   if (navigator.onLine) setTimeout(syncQueue, 1200);
 }
 const setPh = () => { $("#ntBody").placeholder = tt("notePh"); };
-window.addEventListener("co:lang", () => { setPh(); setNet(); });
+window.addEventListener("co:lang", () => { setPh(); setNet(); paintCodes("clock"); paintCodes("rc"); paintGps(); if (F.me) renderHome(); });
 window.addEventListener("DOMContentLoaded", () => { setNet(); setPh(); updateSyncBar(); boot(); showVersion(); });
 function showVersion() {
   fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => { if (h && h.version) $("#appVer").textContent = "Calhoun Field v" + h.version; }).catch(() => {});

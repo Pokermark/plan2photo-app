@@ -312,8 +312,8 @@ def test_init_engine_upgrades_old_database_and_app_works(tmp_path, monkeypatch):
 def test_migration_sql_for_postgres_and_sqlite():
     have = {"jobs": {"id", "name"}, "time_punches": {"id"}}
     pg = database.migration_statements("postgresql", have)
-    expected = sum(1 for t, _, _, _ in database.STARTUP_COLUMNS if t in have)     # 7 (Phase 7) + 4 photo columns (Phase 10)
-    assert expected == 11
+    expected = sum(1 for t, _, _, _ in database.STARTUP_COLUMNS if t in have)     # 7 (Phase 7) + 4 photo columns (Phase 10) + 6 review columns (Phase 31)
+    assert expected == 17
     assert len(pg) == expected and all(" ADD COLUMN IF NOT EXISTS " in s for s in pg)
     assert "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS site_lat FLOAT" in pg[0]
     assert any("geofence_radius_ft INTEGER DEFAULT 500" in s for s in pg)
@@ -329,7 +329,7 @@ def test_migration_sql_for_postgres_and_sqlite():
 # ============================================================================= wiring
 def test_version_and_frontend_wiring(login):
     c = login("owner")
-    assert c.get("/health").json()["version"] == "8.14.1"
+    assert c.get("/health").json()["version"] == "8.15.0"
     assert "/v1/timeclock/map" in c.get("/openapi.json").json()["paths"]
     html = (FRONTEND / "index.html").read_text()
     for needle in ('name="site_lat"', 'name="site_lng"', 'name="geofence_radius_ft"', "Use My Current Location", 'id="crewMapPanel"',
@@ -342,4 +342,4 @@ def test_version_and_frontend_wiring(login):
     app = (FRONTEND / "app.js").read_text()
     assert "geolocation" in app and "geoHere" in (FRONTEND / "setup.js").read_text()
     assert "geofenceBadge" in app and "Outside geofence" in app and "No GPS" in app
-    assert "co-shell-v8.14.1" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v8.15.0" in (FRONTEND / "sw.js").read_text() and "/crewmap.js" in (FRONTEND / "sw.js").read_text()

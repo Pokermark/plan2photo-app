@@ -85,6 +85,18 @@ input.pin{letter-spacing:.5em;text-align:center;font-size:30px}
 .check{flex-direction:row;align-items:center;gap:12px;font-size:20px}
 .check input{width:34px;min-height:34px;height:34px;accent-color:var(--navy)}
 .fine{font-size:15px;font-weight:600;min-height:1em}
+/* v8.15.0: cost code, location and outside-the-job-area boxes */
+.csibox{display:flex;flex-direction:column;gap:10px}
+.csipill{background:var(--cream2);border:3px solid var(--navy);border-radius:12px;padding:10px 12px;font-weight:800;color:var(--navy);font-size:17px}
+.csipill.low{background:#fff3cd;border-color:#c98a00;color:#5c3b00}
+.gpsbox{border:3px solid var(--navy);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#fff}
+.gpsbox.ok{border-color:var(--ok);background:#e8f5ec;color:var(--ok)}
+.gpsbox.bad{border-color:var(--bad);background:#fdecea;color:var(--bad)}
+.gpsbox.wait{background:var(--cream2)}
+.gpsline{font-weight:800;font-size:18px}
+.gpshelp{font-weight:700;font-size:16px;line-height:1.4;color:var(--ink)}
+.fencebox{border:3px solid #c98a00;border-radius:12px;padding:12px;background:#fff3cd;display:flex;flex-direction:column;gap:10px;color:#5c3b00}
+.stcode{font-size:15px;font-weight:800;color:var(--navy);margin-top:4px;min-height:1em}
 .need{font-weight:800;font-size:17px;color:var(--warn)}
 .need.ready{color:var(--ok)}
 .jobshown{background:#fff;border:3px solid var(--navy);border-radius:12px;padding:12px;font-weight:800;color:var(--navy)}
