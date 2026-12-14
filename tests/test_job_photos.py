@@ -101,7 +101,8 @@ def second_field_user(clients):
         emp.company_id = cid
         s.add(emp)
         s.flush()
-        auth.create_user(s, cid, username="field2@demo.local", password="Demo-Field2-2026", role="field", employee_id=emp.id)
+        u2 = auth.create_user(s, cid, username="field2@demo.local", password="Demo-Field2-2026", role="field", employee_id=emp.id)
+        u2.field_app_only = False        # v8.12.0: this suite exercises the field ROLE on the full app (see conftest)
         s.commit()
     c = clients()
     assert c.post("/v1/auth/login", json={"username": "field2@demo.local", "password": "Demo-Field2-2026"}).status_code == 200
@@ -450,10 +451,10 @@ def test_photos_survive_restart(login, env):
 # ----------------------------------------------------------------------------- health, OpenAPI, version, frontend
 def test_version_health_and_openapi(app_):
     from backend import __version__
-    assert __version__ == "8.11.0"
-    assert re.search(r'^version = "8\.11\.0"', (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(), re.M)
+    assert __version__ == "8.12.0"
+    assert re.search(r'^version = "8\.12\.0"', (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(), re.M)
     with TestClient(app_) as c:
-        assert c.get("/health").json()["version"] == "8.11.0"
+        assert c.get("/health").json()["version"] == "8.12.0"
         spec = c.get("/openapi.json").json()
         assert {"post", "get"} <= set(spec["paths"]["/v1/job-photos"])
         assert "delete" in spec["paths"]["/v1/job-photos/{photo_id}"]
@@ -485,6 +486,6 @@ def test_frontend_wiring():
     assert "navigator.geolocation.getCurrentPosition(pos" in js and "() => {}" in js     # denied GPS never blocks
     assert ".phbtn" in css and ".phgrid" in css and ".phpill" in css
     # service worker: new cache name, photos.js precached, photo API never cached
-    assert "co-shell-v8.11.0" in sw and '"/photos.js"' in sw
+    assert "co-shell-v8.12.0" in sw and '"/photos.js"' in sw
     assert "job-photos" not in sw
     assert "/photos.js" in html

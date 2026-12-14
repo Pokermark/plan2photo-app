@@ -206,6 +206,9 @@ class UserAccount(Base):
     jobtread_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     # Phase 27 (v8.11.0): Sage 7-2-2 User List Group 1-5 (security_groups ids). NULL = the default group for the role.
     security_group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # Phase 28 (v8.12.0): Field App Only override for this login. NULL = follow the security groups; True = always sent to
+    # the /field app; False = keeps the full app even when its group says field-only.
+    field_app_only: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     employee: Mapped[Optional[Employee]] = relationship()
@@ -1126,7 +1129,27 @@ class SecurityGroup(Base):
     gl_sources: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     role_template: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Phase 28 (v8.12.0): Field App Only - members whose groups are ALL field-app-only only ever see the /field app.
+    # NULL = the default (ON for the Field Crew group, OFF for every other group).
+    field_app_only: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FieldNote(Base):
+    """Phase 28 (v8.12.0): a short note sent in from the Calhoun Field app. Also appended to that day's daily log so the
+    office sees it there; this table lets each crew member read back their own notes and de-duplicates offline re-sends."""
+    __tablename__ = "field_notes"
+    __table_args__ = (UniqueConstraint("company_id", "user_id", "client_id", name="uq_field_notes_client"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True, index=True)
+    author: Mapped[str] = mapped_column(String(120), default="")
+    body: Mapped[str] = mapped_column(Text)
+    client_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    daily_log_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()
 
 
 class MenuSecurity(Base):

@@ -24,10 +24,11 @@
   function renderGroups() {
     const srcs = X.d.gl_sources;
     let html = "<thead><tr><th>" + esc(L("Group#")) + "</th><th>" + esc(L("Group Name")) + "</th>" + RIGHTS.map(r => "<th>" + esc(r[1]) + "</th>").join("") +
-      "<th>" + esc(L("GL Transaction Source Security")) + "</th><th>" + esc(L("Notes")) + "</th><th>" + esc(L("Users")) + "</th><th></th></tr></thead><tbody>";
+      "<th>" + esc(L("Field App Only")) + "</th><th>" + esc(L("GL Transaction Source Security")) + "</th><th>" + esc(L("Notes")) + "</th><th>" + esc(L("Users")) + "</th><th></th></tr></thead><tbody>";
     html += X.d.groups.map(g => "<tr data-sec-group='" + g.id + "'><td><input name='group_number' inputmode='numeric' size='3' value='" + g.group_number + "' aria-label='" + esc(L("Group#")) + "'></td>" +
       "<td><input name='name' maxlength='60' value='" + esc(g.name) + "' aria-label='" + esc(L("Group Name")) + "'></td>" +
       RIGHTS.map(r => "<td class='sec-chk'><label><input type='checkbox' name='" + r[0] + "'" + (g[r[0]] ? " checked" : "") + "> " + span(r[1]) + "</label></td>").join("") +
+      "<td class='sec-chk'><label><input type='checkbox' name='field_app_only'" + (g.field_app_only ? " checked" : "") + "> " + span(L("Field App Only")) + "</label></td>" +
       "<td><details class='sec-src'><summary>" + esc(g.gl_sources ? L("Only selected sources") : L("All sources")) + "</summary>" +
       "<label><input type='checkbox' name='src_all'" + (g.gl_sources ? "" : " checked") + "> " + span(L("All sources")) + "</label>" +
       Object.entries(srcs).map(([k, v]) => "<label><input type='checkbox' name='src' value='" + k + "'" + (g.gl_sources && g.gl_sources.includes(k) ? " checked" : "") + "> " + esc(k) + " " + span(v) + "</label>").join("") +
@@ -38,10 +39,12 @@
   }
   function renderUsers() {
     const opts = sel => "<option value=''>" + esc(L("(none)")) + "</option>" + X.d.groups.map(g => "<option value='" + g.id + "'" + (g.id === sel ? " selected" : "") + ">" + g.group_number + " " + esc(g.name) + "</option>").join("");
-    let html = "<thead><tr><th>" + esc(L("User")) + "</th>" + [1, 2, 3, 4, 5].map(i => "<th>" + span(L("Group")) + " " + i + "</th>").join("") + "<th></th></tr></thead><tbody>";
+    let html = "<thead><tr><th>" + esc(L("User")) + "</th>" + [1, 2, 3, 4, 5].map(i => "<th>" + span(L("Group")) + " " + i + "</th>").join("") + "<th>" + esc(L("Field app")) + "</th><th></th></tr></thead><tbody>";
     html += X.d.users.map(u => "<tr data-sec-user='" + u.id + "'><td class='div'>" + esc(u.display_name) + "<br><small class='useremail'>" + esc(u.username) + "</small>" +
-      "<small class='fine'>" + span(roleName(u.role)) + (u.is_company_admin ? " \u00b7 " + span(L("Company administrator")) : "") + (u.uses_role_default ? " \u00b7 " + span(L("Role default")) : "") + (u.active ? "" : " \u00b7 " + span(L("Inactive"))) + "</small></td>" +
+      "<small class='fine'>" + span(roleName(u.role)) + (u.is_company_admin ? " \u00b7 " + span(L("Company administrator")) : "") + (u.uses_role_default ? " \u00b7 " + span(L("Role default")) : "") + (u.active ? "" : " \u00b7 " + span(L("Inactive"))) + (u.field_app_only ? " \u00b7 <b>" + span(L("Field app only")) + "</b>" : "") + "</small></td>" +
       [0, 1, 2, 3, 4].map(i => "<td><select name='g" + i + "' aria-label='" + esc(L("Group")) + " " + (i + 1) + "'>" + opts(u.group_ids[i]) + "</select></td>").join("") +
+      "<td><select name='fieldapp' data-sec-fieldapp='" + u.id + "' aria-label='" + esc(L("Field app")) + "'" + (u.is_company_admin ? " disabled" : "") + ">" +
+      [["", L("Follow group")], ["1", L("Always field app only")], ["0", L("Full app")]].map(o => "<option value='" + o[0] + "'" + (String(u.field_app_override === null || u.field_app_override === undefined ? "" : (u.field_app_override ? "1" : "0")) === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") + "</select></td>" +
       "<td class='acts'><button type='button' class='ok sm' data-sec-usave='" + u.id + "'>" + esc(L("Save")) + "</button>" +
       "<button type='button' class='ghost sm' data-sec-ureset='" + u.id + "'>" + esc(L("Use role default")) + "</button>" +
       "<button type='button' class='ghost sm' data-sec-uview='" + u.id + "'>" + esc(L("View access")) + "</button></td></tr>").join("");
@@ -68,7 +71,7 @@
 
   async function saveGroup(id) {
     const row = $("[data-sec-group='" + id + "']"), v = n => row.querySelector("[name='" + n + "']");
-    const body = { group_number: +v("group_number").value, name: v("name").value, notes: v("notes").value };
+    const body = { group_number: +v("group_number").value, name: v("name").value, notes: v("notes").value, field_app_only: v("field_app_only").checked };
     RIGHTS.forEach(r => (body[r[0]] = v(r[0]).checked));
     body.gl_sources = v("src_all").checked ? null : $$("[name='src']:checked", row).map(x => x.value);
     await api("/v1/security/groups/" + id, { method: "PATCH", headers: JSONH, body: JSON.stringify(body) });
@@ -92,6 +95,13 @@
     } catch (e) { fail(e); }
   }
   async function onChange(ev) {
+    const fa = ev.target.closest("[data-sec-fieldapp]");
+    if (fa) {
+      const v = fa.value === "" ? null : fa.value === "1";
+      try { await api("/v1/security/users/" + fa.dataset.secFieldapp + "/field-app", { method: "PUT", headers: JSONH, body: JSON.stringify({ field_app_only: v }) }); toast(L("Field app saved")); await render(); }
+      catch (e) { fail(e); await render(); }
+      return;
+    }
     const box = ev.target.closest(".sec-item input[type=checkbox]");
     if (box) {
       const item = box.closest("[data-sec-item]"), ids = $$("input:checked", item).map(x => +x.value);

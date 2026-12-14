@@ -83,7 +83,7 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
 # Railway PostgreSQL database that already has jobs / time_punches from earlier phases). Every column added after
 # a release goes in this list so existing PostgreSQL and SQLite databases upgrade themselves on startup.
 # (table, column, SQLAlchemy type, SQL DEFAULT or None)  -  all additive, nullable, idempotent.
-from sqlalchemy import JSON, Float, Integer, LargeBinary, String  # noqa: E402
+from sqlalchemy import JSON, Boolean, Float, Integer, LargeBinary, String  # noqa: E402
 
 STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     # Phase 7: jobsite geofence + punch distances
@@ -111,6 +111,9 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("receipts", "cost_type", String(20), None),
     # Phase 27 (v8.11.0): Sage-style User List security groups (Group 1-5); NULL = default group for the login's role
     ("user_accounts", "security_group_ids", JSON(), None),
+    # Phase 28 (v8.12.0): Field App Only (per security group, and a per-login override); NULL = default
+    ("security_groups", "field_app_only", Boolean(), None),
+    ("user_accounts", "field_app_only", Boolean(), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (

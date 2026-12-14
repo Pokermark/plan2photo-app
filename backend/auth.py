@@ -131,6 +131,7 @@ class Principal:
     username: str = ""
     permissions: set[str] = field(default_factory=set)
     gl_sources: Optional[set[str]] = None          # Phase 27: Sage GL Transaction Source Security (None = every source)
+    field_only: bool = False                       # Phase 28: Field App Only login - may only use the /field app routes
 
     def can(self, *perms: str) -> bool:
         return any(p in self.permissions for p in perms)
@@ -248,7 +249,7 @@ def serialize_user(u: m.UserAccount) -> dict:
     return {"id": u.id, "company_id": u.company_id, "username": u.username, "display_name": u.display_name,
             "role": u.role, "employee_id": u.employee_id, "employee_name": u.employee.name if u.employee else None,
             "active": u.active, "is_demo": u.is_demo, "has_clock_pin": bool(u.clock_pin_hash),
-            "security_group_ids": u.security_group_ids,
+            "security_group_ids": u.security_group_ids, "field_app_override": u.field_app_only,
             "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
 
 
@@ -303,6 +304,7 @@ def update_user(session: Session, company_id: int, user_id: int, changes: dict, 
             raise ValidationError("You cannot change your own role")
         if changes["role"] != u.role:
             u.security_group_ids = None       # Phase 27: the role is the template - back to its default security group
+            u.field_app_only = None           # Phase 28: ... and back to the default Field App Only setting
         u.role = changes["role"]
     if "employee_id" in changes:
         u.employee_id = get_employee(session, company_id, changes["employee_id"]).id
@@ -382,6 +384,7 @@ def principal_for_user(u: m.UserAccount) -> Principal:
                   display_name=u.display_name, username=u.username, permissions=perms)
     if sess is not None:
         p.gl_sources = security.gl_sources_for(sess, u)
+        p.field_only = security.is_field_only(sess, u)
     return p
 
 
@@ -416,7 +419,8 @@ def describe(p: Principal) -> dict:
     return {"kind": p.kind, "role": p.role, "company_id": p.company_id, "user_id": p.user_id,
             "employee_id": p.employee_id, "display_name": p.display_name, "username": p.username,
             "permissions": sorted(p.permissions), "is_company_admin": p.kind != "user" or p.role == "owner",
-            "gl_sources": sorted(p.gl_sources) if p.gl_sources is not None else None}
+            "gl_sources": sorted(p.gl_sources) if p.gl_sources is not None else None,
+            "field_app_only": bool(p.field_only)}
 
 
 # ----------------------------------------------------------------------------- CLI

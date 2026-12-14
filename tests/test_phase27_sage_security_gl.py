@@ -419,9 +419,9 @@ def test_spanish_for_every_new_string():
 
 def test_version_is_8_11_0(app_):
     from backend import __version__
-    assert __version__ == "8.11.0"
+    assert __version__ == "8.12.0"
     with TestClient(app_) as c:
-        assert c.get("/health").json()["version"] == "8.11.0"
-    assert 'version = "8.11.0"' in (ROOT / "pyproject.toml").read_text()
+        assert c.get("/health").json()["version"] == "8.12.0"
+    assert 'version = "8.12.0"' in (ROOT / "pyproject.toml").read_text()
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.11.0"' in sw and '"/gl.js"' in sw and '"/security.js"' in sw and '"/gl.css"' in sw
+    assert 'const VERSION = "co-shell-v8.12.0"' in sw and '"/gl.js"' in sw and '"/security.js"' in sw and '"/gl.css"' in sw

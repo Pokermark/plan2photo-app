@@ -35,7 +35,7 @@ def env(tmp_path, monkeypatch):
 # PNG added to their JSON clock requests automatically (tests/test_clock_pin_photo.py checks the rules without it).
 TEST_CLOCK_PIN = "2468"
 TINY_PNG_B64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
-NO_AUTO_CLOCK_MODULES = ("test_clock_pin_photo",)
+NO_AUTO_CLOCK_MODULES = ("test_clock_pin_photo", "test_phase28_field_app")
 
 
 @pytest.fixture()
@@ -50,6 +50,10 @@ def seeded(env):
         for u in s.query(m.UserAccount).all():
             if u.role != "subcontractor":
                 u.clock_pin_hash = auth.hash_pin(TEST_CLOCK_PIN)
+            if u.role == "field":
+                # v8.12.0: Field Crew logins are Field App Only by default. The older suites exercise what the field ROLE may do on the
+                # full app's endpoints, so the demo field login keeps the full app here; tests/test_phase28_field_app.py covers field-only.
+                u.field_app_only = False
         s.commit()
     return out
 

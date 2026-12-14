@@ -46,6 +46,7 @@ from ..services import ai_assistant, drilldown, ocr, timeclock
 from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
+from ..services import field_app as field_app_svc
 from ..services import photos as photo_svc
 from ..services import jobtread_sync, qbo_sync, sample_cleanup, jobtread_extras
 from ..services.csi import classify_text
@@ -195,11 +196,20 @@ ACTOR = Annotated[tuple, Depends(actor_dep)]
 
 
 def need(*perms: str) -> Callable:
-    def _check(p: P) -> Principal:
+    def _check(request: Request, p: P) -> Principal:
+        field_only_guard(request, p)                    # a Field App Only login is refused outside the field app, whatever its rights
         if not p.can(*perms):
             raise HTTPException(403, f"Your role ({p.role}) is not allowed to do this")
         return p
     return Depends(_check)
+
+
+def field_only_guard(request: Request, p: P) -> None:
+    """Phase 28 (v8.12.0): a Field App Only login (the Field Crew group by default) may ONLY call the few routes the Calhoun
+    Field app needs (services/field_app.py FIELD_ONLY_ROUTES). Everything else - jobs list and detail, costing, accounting,
+    pay, security, exports, Ask AI, chat ... - is refused here even if a route forgot its own permission check."""
+    if getattr(p, "field_only", False) and not field_app_svc.route_allowed(request.method, request.url.path):
+        raise HTTPException(403, "This login can only use the Calhoun Field app (clock in / out, receipts, photos, notes)")
 
 
 SUB_ALLOWED_PREFIXES = ("/v1/subportal/", "/v1/chat/", "/v1/sub-docs/")
@@ -213,7 +223,7 @@ def subcontractor_guard(request: Request, p: P) -> None:
         raise HTTPException(403, "Subcontractor logins can only use the subcontractor portal and Team Chat")
 
 
-v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep), Depends(subcontractor_guard)])
+v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep), Depends(subcontractor_guard), Depends(field_only_guard)])
 auth_router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
 # ----------------------------------------------------------------------------- role-based field stripping
@@ -271,6 +281,26 @@ def pwa_launch():
     fetches the current index.html from the network even if an old worker still controls the app."""
     return FileResponse(FRONTEND_DIR / "index.html", media_type="text/html",
                         headers={"Cache-Control": "no-store"})
+
+
+# ----------------------------------------------------------------------------- Phase 28 (v8.12.0): Calhoun Field app (/field)
+@app.get("/field", include_in_schema=False)
+@app.get("/field/", include_in_schema=False)
+def field_app_page():
+    """The separate installable phone app for field crews. Its own page, manifest, icon and service worker."""
+    return FileResponse(FRONTEND_DIR / "field.html", media_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/field/manifest.webmanifest", include_in_schema=False)
+def field_manifest():
+    return FileResponse(FRONTEND_DIR / "field.webmanifest", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/field-sw.js", include_in_schema=False)
+def field_service_worker():
+    return FileResponse(FRONTEND_DIR / "field-sw.js", media_type="application/javascript",
+                        headers={"Service-Worker-Allowed": "/field", "Cache-Control": "no-cache"})
 
 
 @app.get("/sw.js", include_in_schema=False)
@@ -860,6 +890,34 @@ def get_timeclock_punches(db: DB, p: P, status: Optional[Literal["active", "comp
                           job_id: Optional[int] = None, crew_member_id: Optional[int] = None, limit: int = 100):
     return [_punch_json(p, x) for x in timeclock.list_punches(db, p, status=status, job_id=job_id, limit=limit,
                                                               crew_member_id=crew_member_id)]
+
+
+# ----------------------------------------------------------------------------- Phase 28: Calhoun Field app
+_FIELD_ANY = need(*field_app_svc.FIELD_PERMS_ANY)
+
+
+class _FieldNoteBody(_PinBase):
+    job_id: int
+    body: str
+    client_id: Optional[str] = None
+
+
+@v1.get("/field/jobs", tags=["field-app"], dependencies=[_FIELD_ANY],
+        summary="Calhoun Field app: the jobs a crew member can pick (id, number, name, city only - no money, no client)")
+def get_field_jobs(db: DB, p: P):
+    return field_app_svc.field_jobs(db, p)
+
+
+@v1.get("/field/recent", tags=["field-app"], dependencies=[_FIELD_ANY],
+        summary="Calhoun Field app: your OWN latest punches, receipts, photos and notes (read only)")
+def get_field_recent(db: DB, p: P, limit: int = Query(12, ge=1, le=50)):
+    return field_app_svc.recent(db, p, limit)
+
+
+@v1.post("/field/notes", status_code=201, tags=["field-app"], dependencies=[need("dailylogs.write")],
+         summary="Calhoun Field app: a short note on a job (kept with your name and added to the job's daily log for the day)")
+def post_field_note(body: _FieldNoteBody, db: DB, p: P, actor: ACTOR):
+    return field_app_svc.add_note(db, p, actor[0], actor[1], job_id=body.job_id, body=body.body, client_id=body.client_id)
 
 
 # ----------------------------------------------------------------------------- change orders
@@ -2163,10 +2221,15 @@ class _GroupBody(_PinBase):
     print_checks: Optional[bool] = None
     gl_sources: Optional[list[str]] = None
     notes: Optional[str] = None
+    field_app_only: Optional[bool] = None
 
 
 class _IdsBody(_PinBase):
     group_ids: Optional[list[int]] = None
+
+
+class _FieldAppBody(_PinBase):
+    field_app_only: Optional[bool] = None
 
 
 @v1.get("/security", tags=["security"], dependencies=[ADMIN],
@@ -2201,6 +2264,12 @@ def put_menu_security(item_key: str, body: _IdsBody, db: DB, cid: CID, actor: AC
         summary="User List: put a login in up to five security groups (null = back to the default group for its role)")
 def put_user_groups(user_id: int, body: _IdsBody, db: DB, cid: CID, p: P, actor: ACTOR):
     return sec.set_user_groups(db, cid, user_id, body.group_ids, p.user_id, actor[0], actor[1])
+
+
+@v1.put("/security/users/{user_id}/field-app", tags=["security"], dependencies=[ADMIN],
+        summary="Field App Only for one login: true = always the field app, false = always the full app, null = follow its groups")
+def put_user_field_app(user_id: int, body: _FieldAppBody, db: DB, cid: CID, actor: ACTOR):
+    return sec.set_user_field_app(db, cid, user_id, body.field_app_only, actor[0], actor[1])
 
 
 @v1.get("/security/users/{user_id}", tags=["security"], dependencies=[ADMIN],

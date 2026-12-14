@@ -23,6 +23,9 @@ backend/
   api/main.py                                            <- FastAPI app (REST + serves frontend/)
 frontend/  index.html  styles.css  app.js  setup.js  cos_subs.js  offline.js  ai_drawer.js   <- mobile-first vanilla UI, no build step
            manifest.webmanifest  sw.js  icons/                  <- PWA (installable, offline shell + queue)
+           tabbar.js                                            <- phone bottom tab bar: 4 most-used tabs + More (v8.12.0)
+           field.html  field.css  field.js  field_i18n.js       <- the Calhoun Field app for crews at /field (v8.12.0)
+           field-sw.js  field.webmanifest  icons/field-*.png    <- its own service worker, manifest and icon
 mcp_server/server.py                                     <- MCP server (stdio + Streamable HTTP)
 tests/                                                   <- pytest suite
 examples/  estimate-sample.json  estimate-sample.csv  mcp-client-config.json
@@ -404,3 +407,26 @@ Every money number on **Job Costing** (the Budget vs Actual by CSI Division tabl
 **Sources**: help-sage100contractor.na.sage.com (About account ranges, Prebuilt chart of accounts, Ledger and subsidiary accounts, About controlling accounts, About security groups, Setting up window and menu-level security, About setting command security, Setting up user names and passwords); sage100contractorhelp.sagecre.com (1-8 General Ledger Setup, Setting up cost types, Setting up security groups, access rights for window/menu security); Sage 100 Contractor 19.5 User's Guide; Sage KB 223924550037507.
 
 **Not confirmed / not built yet**: exact account numbers in Sage's prebuilt General Contractor chart (ours is a standard layout in Sage's ranges); exact Sage GL source codes; how Sage combines rights across several groups (we grant a right if any permitted group has it); job-level security, exclusive access and field-level security; trial balance ignores GL source security; labor burden, AIA pay apps and JobTread payments are not posted to the GL.
+
+## Phase 28 (v8.12.0): Calhoun Field app for crews + a readable phone tab bar
+
+**Calhoun Field** is a separate, installable phone app for field crews, at **/field** (live: https://contractor-ops-app-production.up.railway.app/field). A crew member sees only four big buttons and their own recent entries; nothing else of Contractor Ops is reachable.
+- **Clock In / Clock Out:** pick the job, 4-digit clock PIN, required photo, optional GPS (recorded, never blocking). Uses the existing /v1/timeclock/clock-in and clock-out, so the PIN, photo, geofence and approval rules are unchanged. The status card shows the current job and a running timer.
+- **Receipt:** photo, then the existing OCR scan (/v1/receipts/scan) fills store, total and date; the crew member checks and sends (/v1/receipts, pending approval as usual).
+- **Photo:** job photo with a caption (/v1/job-photos).
+- **Note:** a short note on a job. It is saved as a FieldNote row and appended to that job's daily log for the day ("[time name] text"; the log is created if there isn't one). Retries are de-duplicated by a client id.
+- **My recent entries:** read only list of the person's own punches, receipts, photos and notes (GET /v1/field/recent). Jobs come from GET /v1/field/jobs (number, name, city only; no money).
+- **English | Espanol** toggle (same language setting as the main app), big glove / sun-glare friendly buttons, navy and cream.
+- **Offline queue:** clocks, receipts, photos and notes taken with no signal are kept on the phone (IndexedDB "calhoun-field") with the device time and sent in order when the signal returns.
+- **Install link:** the sign-in and home screens have an "Install Calhoun Field app" button (one-tap on Android Chrome when the browser offers it). Fallback text: Android Chrome menu > Install app / Add to Home screen; iPhone Safari Share > Add to Home Screen. Manifest name "Calhoun Field", short name "Field", start_url /field. Its own service worker (/field-sw.js, scope /field) is network-first and deletes old caches, so it updates itself like the main app.
+
+**Field App Only (Setup > Security):**
+- New column on every Security Group, **ON by default for Field Crew** (group 5), OFF for all other groups. Each login also has a "Field app" setting: Follow group / Always field app only / Full app. Owners and subcontractor logins can't be set field-only. Changing a login's role clears its override.
+- A field-only login that opens the main app is sent to /field. On the server it is **refused (403) on every /v1 route except** the field list: /v1/field/jobs, /v1/field/recent, POST /v1/field/notes, GET /v1/timeclock/active, POST /v1/timeclock/clock-in and clock-out, POST /v1/receipts, POST /v1/receipts/scan, POST /v1/job-photos (plus sign-in, /v1/auth/me and sign-out). Its permissions are also trimmed to clock, receipts, photo upload / view and daily-log write. So costing, accounting, pay, the jobs list detail, change orders and exports are unreachable even with a hand-built request.
+- Superintendents and above (and any login set to Full app) keep the full app and can open /field too.
+- **Existing field logins become field-only on this deploy** (the Field Crew group defaults to Field App Only). The office sets each crew member's clock PIN in Setup > Users first; a login with no PIN can't clock in. To keep one person on the full app, set their Field app setting to Full app.
+
+**Phone tab bar (main app):** under 760px the bottom bar shows at most **4 of the person's most-used tabs plus a More button** (priority: Costing, Receipts, Hours, Photos, then the rest), each with an icon and a short label (e.g. Costing, Hours, Punch, Exports; Spanish Costos, Horas, Lista, Exportar). **More** opens a sheet listing every other tab the login may open; the More button lights up when the open tab is inside it, and shows a dot when a hidden tab has a badge. Labels are sized so they never overlap or clip from 320 to 430px wide, in English and Spanish. 760px and up is unchanged (tabs wrap). A login with 5 or fewer tabs sees them all and no More.
+
+**Tests:** tests/test_phase28_field_app.py (settings and overrides, the field-only route walk over the whole OpenAPI list, clock / receipt / photo / note flows, notes dedupe, own-entries isolation, pages / manifest / service worker, Spanish coverage, tab bar). Older suites keep the seeded demo field login on the full app (an explicit Field app = Full app override in tests/conftest.py) so their field-role checks still test the legacy role; the new suite tests the field-only behaviour.
+

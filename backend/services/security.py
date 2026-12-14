@@ -40,12 +40,15 @@ ROLE_GROUPS = (  # group#, Sage-style group name, app role it reproduces
     (4, "Superintendents", "superintendent"), (5, "Field Crew", "field"), (6, "Subcontractor Portal", "subcontractor"))
 ROLE_GROUP_NOTES = {"owner": "Full access. Made from the Owner role.", "pm": "Made from the Project Manager role.",
                     "bookkeeper": "Made from the Bookkeeper role.", "superintendent": "Made from the Superintendent role.",
-                    "field": "Made from the Field role.", "subcontractor": "Outside subcontractor portal logins only."}
+                    "field": "Made from the Field role. Field App Only: crews only see the Calhoun Field app.", "subcontractor": "Outside subcontractor portal logins only."}
 # GL Transaction Source Security: the journal sources this app posts (Sage lets a group see only chosen sources)
 GL_SOURCES = {"JE": "Journal transactions", "AR": "Receivable invoices (progress billing)", "CR": "Cash receipts",
               "AP": "Payables (receipts, vendor bills, cost entries)", "CD": "Cash disbursements (bills / draws paid)",
               "SC": "Subcontract pay apps", "PR": "Payroll / labor"}
 ADMIN_ALWAYS = ("users.manage", "security.manage")
+# Phase 28 (v8.12.0): the only things a Field App Only login can ever hold. Whatever its groups say, the server trims
+# the login to these, and api/main.py refuses every route outside the field app (see FIELD_ONLY_ROUTES).
+FIELD_APP_PERMS = frozenset({"timeclock.use", "receipts.submit", "photos.upload", "photos.view", "dailylogs.write"})
 
 # (menu / area, item key, Sage-style label, right needed). Order = how the Security screen lists them.
 ITEMS: tuple[tuple[str, str, str, Optional[str]], ...] = (
@@ -163,7 +166,7 @@ def _make_defaults(session: Session, company_id: int, rows: list, by_role: dict)
         while n in used:
             n += 10
         g = m.SecurityGroup(company_id=company_id, group_number=n, name=name, role_template=role, notes=ROLE_GROUP_NOTES[role],
-                            gl_sources=None, **_role_rights(role))
+                            gl_sources=None, field_app_only=(role == "field"), **_role_rights(role))
         session.add(g)
         used.add(n)
         by_role[role] = g
@@ -219,7 +222,30 @@ def effective_permissions(session: Session, u: m.UserAccount) -> set[str]:
         perms |= set(ADMIN_ALWAYS)
     else:
         perms.discard("security.manage")                  # only company administrators (owners) change security
+    if _field_only(u, mine):                              # Phase 28: Field App Only logins hold only the field-app rights
+        perms &= FIELD_APP_PERMS
     return perms
+
+
+def group_field_only(g: m.SecurityGroup) -> bool:
+    """Field App Only for a group: the stored choice, else ON for the Field Crew group and OFF for every other group."""
+    return bool(g.field_app_only) if g.field_app_only is not None else g.role_template == "field"
+
+
+def _field_only(u: m.UserAccount, mine: list) -> bool:
+    if u.role in ("owner", "subcontractor"):              # owners are never locked into the field app; subs have their own portal
+        return False
+    if u.field_app_only is not None:                      # the per-login override beats the groups
+        return bool(u.field_app_only)
+    return bool(mine) and all(group_field_only(g) for g in mine)
+
+
+def is_field_only(session: Session, u: m.UserAccount) -> bool:
+    with session.no_autoflush:
+        by_role = ensure_security(session, u.company_id)
+        groups = {g.id: g for g in session.scalars(select(m.SecurityGroup).where(m.SecurityGroup.company_id == u.company_id))}
+        mine = [groups[i] for i in user_group_ids(u, by_role) if i in groups]
+    return _field_only(u, mine)
 
 
 def gl_sources_for(session: Session, u: m.UserAccount) -> Optional[set[str]]:
@@ -237,7 +263,8 @@ def gl_sources_for(session: Session, u: m.UserAccount) -> Optional[set[str]]:
 def serialize_group(g: m.SecurityGroup, members: int = 0) -> dict:
     return {"id": g.id, "group_number": g.group_number, "name": g.name, "save": g.can_save, "delete": g.can_delete,
             "void": g.can_void, "chg_period": g.can_change_period, "print_checks": g.can_print_checks,
-            "gl_sources": g.gl_sources, "notes": g.notes or "", "role_template": g.role_template, "members": members}
+            "gl_sources": g.gl_sources, "notes": g.notes or "", "role_template": g.role_template, "members": members,
+            "field_app_only": group_field_only(g)}
 
 
 def _members(session: Session, company_id: int, by_role: dict) -> dict[int, int]:
@@ -282,6 +309,8 @@ def _apply_group(g: m.SecurityGroup, data: dict) -> None:
             g.gl_sources = sorted(set(v))
     if "notes" in data and data["notes"] is not None:
         g.notes = str(data["notes"])[:2000]
+    if "field_app_only" in data and data["field_app_only"] is not None:
+        g.field_app_only = bool(data["field_app_only"])
 
 
 def create_group(session: Session, company_id: int, data: dict, actor: str, channel: str = "api") -> dict:
@@ -395,6 +424,23 @@ def set_user_groups(session: Session, company_id: int, user_id: int, group_ids: 
     return user_security(session, company_id, u.id)
 
 
+def set_user_field_app(session: Session, company_id: int, user_id: int, value: Optional[bool], actor: str,
+                       channel: str = "api") -> dict:
+    """Per-login Field App Only: True = always the field app, False = always the full app, None = follow the groups."""
+    u = session.get(m.UserAccount, int(user_id))
+    if u is None or u.company_id != company_id:
+        raise NotFoundError(f"User {user_id} not found")
+    if value and u.role == "owner":
+        raise ValidationError("Owners always keep the full app - they can't be set to Field App Only")
+    if value and u.role == "subcontractor":
+        raise ValidationError("Subcontractor portal logins have their own portal and don't use the field app")
+    u.field_app_only = None if value is None else bool(value)
+    session.flush()
+    audit(session, company_id, "security.user_field_app", "user_account", u.id, actor, channel,
+          {"username": u.username, "field_app_only": u.field_app_only})
+    return user_security(session, company_id, u.id)
+
+
 def user_security(session: Session, company_id: int, user_id: int) -> dict:
     u = session.get(m.UserAccount, int(user_id))
     if u is None or u.company_id != company_id:
@@ -403,6 +449,7 @@ def user_security(session: Session, company_id: int, user_id: int) -> dict:
     perms = effective_permissions(session, u)
     return {"user_id": u.id, "username": u.username, "display_name": u.display_name, "role": u.role,
             "is_company_admin": u.role == "owner", "uses_role_default": not u.security_group_ids,
+            "field_app_only": is_field_only(session, u), "field_app_override": u.field_app_only,
             "group_ids": user_group_ids(u, by_role), "permissions": sorted(perms),
             "gl_sources": (sorted(s) if (s := gl_sources_for(session, u)) is not None else None),
             "areas": _areas(perms)}
@@ -421,7 +468,8 @@ def user_list(session: Session, company_id: int) -> list[dict]:
     rows = session.scalars(select(m.UserAccount).where(m.UserAccount.company_id == company_id).order_by(m.UserAccount.username))
     return [{"id": u.id, "username": u.username, "display_name": u.display_name, "role": u.role, "active": u.active,
              "is_company_admin": u.role == "owner", "uses_role_default": not u.security_group_ids,
-             "group_ids": user_group_ids(u, by_role)} for u in rows]
+             "group_ids": user_group_ids(u, by_role), "field_app_only": is_field_only(session, u),
+             "field_app_override": u.field_app_only} for u in rows]
 
 
 def reset_groups_for_role_change(u: m.UserAccount) -> None:

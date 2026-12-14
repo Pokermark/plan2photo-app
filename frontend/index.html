@@ -771,11 +771,12 @@
         </div>
         <div data-sec-pane="groups">
           <div class="tablewrap"><table class="edit sec-groups" id="secGroupsTable"></table></div>
+          <p class="fine">Field App Only: when ON, a login whose groups are all Field App Only is sent to the Calhoun Field app (clock in / out, receipts, photos, notes) and the server refuses everything else for it. ON by default for the Field Crew group. Owners always keep the full app.</p>
           <button type="button" class="ghost sm" id="secAddGroup">+ Add Security Group</button>
         </div>
         <div data-sec-pane="users" hidden>
           <div class="tablewrap"><table class="edit sec-users" id="secUsersTable"></table></div>
-          <p class="fine">Group 1 is required. Changing a login's role puts it back in that role's default group.</p>
+          <p class="fine">Group 1 is required. Changing a login's role puts it back in that role's default group. Field app: Follow group = use the group's Field App Only setting; Always field app only = send this person to the Calhoun Field app; Full app = keep the full app.</p>
         </div>
         <div data-sec-pane="menus" hidden>
           <div class="acct-filters gl-filters">
@@ -1307,6 +1308,7 @@
     <label>Your name (used on approvals)<input id="setName"></label>
     <label>API key (only if the server requires one)<input id="setKey" type="password" autocomplete="off"></label>
     <div class="btnrow"><button value="cancel" class="ghost">Cancel</button><button id="saveSettings" value="ok" class="primary">Save</button></div>
+    <p class="fine"><a href="/field" id="openFieldApp">Open the Calhoun Field app (clock in / out, receipts, photos, notes)</a></p>
     <p class="fine appver" id="appVersionSettings" translate="no"></p>
   </form>
 </dialog>
@@ -1378,6 +1380,7 @@
 <script src="/accounting.js"></script>
 <script src="/gl.js"></script>
 <script src="/security.js"></script>
+<script src="/tabbar.js"></script>
 <script src="/drilldown.js"></script>
 <script src="/estimating.js"></script>
 <script src="/compliance.js"></script>

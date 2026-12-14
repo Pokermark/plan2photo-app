@@ -79,16 +79,17 @@ $("#logoutBtn").addEventListener("click", async () => {
 $("#useKeyLink").addEventListener("click", e => { e.preventDefault(); openSettings(); });
 async function ensureMe() {
   try { S.me = await api("/v1/auth/me"); } catch (e) { if (e.message === "401") return false; throw e; }
+  if (S.me.field_app_only) { location.replace("/field"); return false; }       /* v8.12.0: Field App Only logins (Field Crew by default) only ever use the Calhoun Field app */
   hideLogin(); applyRole(); return true;
 }
 function applyRole() {
   const me = S.me;
-  $$("#tabs button").forEach(b => (b.hidden = (!!b.dataset.perm && !can(...b.dataset.perm.split("|"))) ||
+  $$("#tabs button[data-tab]").forEach(b => (b.hidden = (!!b.dataset.perm && !can(...b.dataset.perm.split("|"))) ||
     (b.dataset.tab === "chat" && me.kind !== "user")));      // chat needs a personal login (messages carry the sender)
-  const vis = $$("#tabs button").filter(b => !b.hidden);
+  const vis = $$("#tabs button[data-tab]").filter(b => !b.hidden);
   $("#tabs").style.gridTemplateColumns = `repeat(${Math.max(vis.length, 1)},minmax(${vis.length > 6 ? 64 : 0}px,1fr))`;   // many tabs: phones scroll the bar sideways
   $$("[data-perm]").forEach(el => { if (!el.closest("#tabs")) el.hidden = !can(...el.dataset.perm.split("|")); });
-  const act = $$("#tabs button").find(b => b.classList.contains("active"));
+  const act = $$("#tabs button[data-tab]").find(b => b.classList.contains("active"));
   if (!act || act.hidden) showTab(location.hash ? location.hash.slice(1) : "");
   $("#companySelect").hidden = me.kind === "user";
   $("#logoutBtn").hidden = me.kind !== "user";
@@ -433,16 +434,16 @@ $("#taxForm").addEventListener("submit", async e => {
 
 /* ---------- nav & settings ---------- */
 function showTab(name) {
-  const vis = $$("#tabs button").filter(x => !x.hidden);
+  const vis = $$("#tabs button[data-tab]").filter(x => !x.hidden);
   const b = vis.find(x => x.dataset.tab === name) || vis[0];
   if (!b) return;
-  $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  $$("#tabs button[data-tab]").forEach(x => x.classList.toggle("active", x === b));
   $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   document.body.dataset.tab = b.dataset.tab;
   if (b.scrollIntoView && $("#tabs").scrollWidth > $("#tabs").clientWidth) b.scrollIntoView({ block: "nearest", inline: "nearest" });
   window.dispatchEvent(new CustomEvent("co:tab", { detail: b.dataset.tab }));
 }
-$$("#tabs button").forEach(b => b.addEventListener("click", () => {
+$$("#tabs button[data-tab]").forEach(b => b.addEventListener("click", () => {
   showTab(b.dataset.tab); history.replaceState(null, "", "#" + b.dataset.tab); window.scrollTo(0, 0);
 }));
 if (location.hash) showTab(location.hash.slice(1));

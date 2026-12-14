@@ -2,9 +2,9 @@
    Receipt / timesheet POSTs made while offline are queued in IndexedDB by the page (offline.js) and
    replayed when the connection comes back; this worker never replays writes itself. */
 "use strict";
-const VERSION = "co-shell-v8.11.0";
+const VERSION = "co-shell-v8.12.0";
 const API_CACHE = "co-api-v1";
-const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/drilldown.css", "/gl.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/gl.js", "/security.js", "/drilldown.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js",
+const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/drilldown.css", "/gl.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/gl.js", "/security.js", "/drilldown.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js", "/tabbar.js",
   "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Read-only lists the field needs offline (network-first, cached copy when offline)
 const CACHEABLE_API = [/^\/v1\/jobs$/, /^\/v1\/cost-codes$/, /^\/v1\/crew$/, /^\/v1\/employees$/, /^\/v1\/auth\/me$/,
@@ -16,7 +16,7 @@ self.addEventListener("install", ev => {
 
 self.addEventListener("activate", ev => {
   let hadOldShell = false;
-  ev.waitUntil(caches.keys().then(keys => { hadOldShell = keys.some(k => k.startsWith("co-shell-") && k !== VERSION); return Promise.all(keys.filter(k => k !== VERSION && k !== API_CACHE)
+  ev.waitUntil(caches.keys().then(keys => { hadOldShell = keys.some(k => k.startsWith("co-shell-") && k !== VERSION); return Promise.all(keys.filter(k => k !== VERSION && k !== API_CACHE && !k.startsWith("co-field-"))
     .map(k => caches.delete(k))); }).then(() => self.clients.claim()).then(() => {
     // v8.9.2: if an older release was cached, reload open windows / installed apps once so they run the new build
     // even when that older page has no update listener of its own.
@@ -81,6 +81,7 @@ self.addEventListener("fetch", ev => {
     return;                                          // everything else under /v1 is live-only
   }
   if (url.pathname === "/sw.js" || url.pathname === "/health" || url.pathname.startsWith("/docs")) return;
+  if (url.pathname === "/field" || url.pathname.startsWith("/field/") || url.pathname === "/field-sw.js") return;   // v8.12.0: Calhoun Field app has its own worker and caches
   const p = url.pathname;
   const fresh = req.mode === "navigate" || p === "/" || p.endsWith(".html") || p.endsWith(".js") || p.endsWith(".css")
     || p === "/manifest.webmanifest";

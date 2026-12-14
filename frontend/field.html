@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#002366">
+<title>Calhoun Field</title>
+<link rel="manifest" href="/field/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/field-192.png">
+<link rel="apple-touch-icon" href="/icons/field-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Field">
+<link rel="stylesheet" href="/field.css">
+</head>
+<body>
+<header class="fhead">
+  <img class="flogo" src="/calhoun-logo.svg" width="64" height="38" alt="Calhoun &amp; Co">
+  <div class="ftitle"><b translate="no">Calhoun Field</b><small id="fUser" translate="no"></small></div>
+  <span class="ftog" role="group" aria-label="Language / Idioma" translate="no"><button type="button" data-lang="en" aria-pressed="true" aria-label="Switch to English">English</button><button type="button" data-lang="es" aria-pressed="false" aria-label="Cambiar a espa&ntilde;ol">Espa&ntilde;ol</button></span>
+</header>
+<div id="fNet" class="fnet" role="status" hidden></div>
+<div id="syncBar" class="fsync" role="status" hidden>
+  <span>&#8635; Waiting for signal: <b id="syncN">0</b> saved on this phone. They send by themselves.</span>
+  <button type="button" class="btn small" id="syncNow">Send now</button>
+  <div id="syncErr" class="syncerr"></div>
+</div>
+
+<!-- sign in -->
+<main id="loginView" class="view" hidden>
+  <form id="loginForm" class="card" autocomplete="on">
+    <h1>Sign in</h1>
+    <label>Email<input name="username" type="email" autocomplete="username" autocapitalize="none" inputmode="email" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <div id="loginMsg" class="msg" role="alert"></div>
+    <button type="submit" class="btn primary">Sign in</button>
+  </form>
+  <p class="installrow" id="installRowLogin" hidden><a href="#" class="installLink">&#11015; Install Calhoun Field app</a></p>
+  <div class="installhelp" id="installHelpLogin" hidden role="status"></div>
+</main>
+
+<!-- not a field login -->
+<main id="noAccessView" class="view" hidden>
+  <div class="card">
+    <h1>This login doesn't use the field app</h1>
+    <p>Your account has no clock, receipt, photo or note access here. Ask the office, or open the full Contractor Ops app.</p>
+    <a class="btn primary" href="/?full=1">Open Contractor Ops</a>
+    <button type="button" class="btn" id="noAccessOut">Sign out</button>
+  </div>
+</main>
+
+<!-- home -->
+<main id="homeView" class="view" hidden>
+  <section class="status" id="statusCard" aria-live="polite">
+    <div class="stbadge off" id="stBadge">Off the clock</div>
+    <div class="stjob" id="stJob">Pick a job when you clock in</div>
+    <div class="sttimer" id="stTimer" translate="no" aria-label="Time on the clock">00:00:00</div>
+    <div class="stsub" id="stSub"></div>
+  </section>
+  <div class="bigbtns">
+    <button type="button" class="big clock" id="btnClock"><span class="ico" aria-hidden="true">&#9201;</span><span id="btnClockLbl">Clock In</span></button>
+    <button type="button" class="big" id="btnReceipt"><span class="ico" aria-hidden="true">&#129534;</span><span>Receipt</span></button>
+    <button type="button" class="big" id="btnPhoto"><span class="ico" aria-hidden="true">&#128247;</span><span>Photo</span></button>
+    <button type="button" class="big" id="btnNote"><span class="ico" aria-hidden="true">&#128221;</span><span>Note</span></button>
+  </div>
+  <section class="recent">
+    <h2>My recent entries</h2>
+    <ul id="recentList" class="rlist"></ul>
+    <p class="empty" id="recentEmpty" hidden>Nothing yet. Your clock-ins, receipts, photos and notes show up here.</p>
+  </section>
+  <p class="installrow" id="installRowHome" hidden><a href="#" class="installLink">&#11015; Install Calhoun Field app</a></p>
+  <div class="installhelp" id="installHelpHome" hidden role="status"></div>
+  <div class="foot">
+    <button type="button" class="btn small" id="logoutBtn">Sign out</button>
+    <a class="fullapp" id="fullAppLink" href="/?full=1" hidden>Open full Contractor Ops</a>
+    <small id="appVer" translate="no"></small>
+  </div>
+</main>
+
+<!-- clock in / out -->
+<section class="sheet" id="sheetClock" hidden aria-labelledby="ckTitle">
+  <div class="shead"><button type="button" class="back" data-close>&larr; Back</button><h1 id="ckTitle">Clock In</h1></div>
+  <form id="clockForm" class="sbody" autocomplete="off">
+    <label id="ckJobWrap">Job<select id="ckJob"></select></label>
+    <div id="ckJobShown" class="jobshown" hidden></div>
+    <label id="ckWhatWrap">What are you working on? (optional)<input id="ckWhat" maxlength="300" placeholder="Example: framing, drywall, cleanup"></label>
+    <div id="ckBreakWrap" hidden>
+      <div class="lbl">Break (minutes)</div>
+      <div class="chips" id="ckBreakChips" role="group" aria-label="Break (minutes)">
+        <button type="button" class="chip on" data-min="0">None</button><button type="button" class="chip" data-min="15">15</button><button type="button" class="chip" data-min="30">30</button><button type="button" class="chip" data-min="45">45</button><button type="button" class="chip" data-min="60">60</button>
+      </div>
+    </div>
+    <label>4-digit PIN<input id="ckPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="pin"></label>
+    <label class="photobtn" id="ckPhotoBtn"><input id="ckPhoto" type="file" accept="image/*" capture="user"><span id="ckPhotoLbl">&#128247; Take a photo (required)</span></label>
+    <img id="ckPrev" class="prev" alt="Your photo" hidden>
+    <label class="check"><input id="ckGps" type="checkbox" checked> <span>Use my location (GPS)</span></label>
+    <div id="ckGpsNote" class="fine"></div>
+    <div id="ckNeed" class="need"></div>
+    <button type="submit" class="btn primary huge" id="ckSubmit">Clock In</button>
+  </form>
+</section>
+
+<!-- receipt -->
+<section class="sheet" id="sheetReceipt" hidden aria-labelledby="rcTitle">
+  <div class="shead"><button type="button" class="back" data-close>&larr; Back</button><h1 id="rcTitle">Receipt</h1></div>
+  <form id="receiptForm" class="sbody" autocomplete="off">
+    <label class="photobtn" id="rcPhotoBtn"><input id="rcPhoto" type="file" accept="image/*" capture="environment"><span id="rcPhotoLbl">&#128247; Snap the receipt</span></label>
+    <img id="rcPrev" class="prev" alt="Receipt photo" hidden>
+    <div id="rcScan" class="scan" hidden></div>
+    <label>Job<select id="rcJob"></select></label>
+    <label>Store / vendor<input id="rcVendor" maxlength="200" required></label>
+    <label>Total amount ($)<input id="rcAmount" inputmode="decimal" placeholder="0.00" required></label>
+    <label>Date<input id="rcDate" type="date" required></label>
+    <label>Paid with<select id="rcPay"><option value="company_card">Company card</option><option value="personal_reimbursable">My own money (pay me back)</option><option value="cash">Cash</option><option value="vendor_account">Store account</option><option value="check">Check</option><option value="other">Other</option></select></label>
+    <label>What was it for? (optional)<input id="rcDesc" maxlength="300"></label>
+    <button type="submit" class="btn primary huge" id="rcSubmit">Send Receipt</button>
+  </form>
+</section>
+
+<!-- photo -->
+<section class="sheet" id="sheetPhoto" hidden aria-labelledby="phTitle">
+  <div class="shead"><button type="button" class="back" data-close>&larr; Back</button><h1 id="phTitle">Photo</h1></div>
+  <form id="photoForm" class="sbody" autocomplete="off">
+    <label class="photobtn" id="phPhotoBtn"><input id="phPhoto" type="file" accept="image/*" capture="environment"><span id="phPhotoLbl">&#128247; Take a job photo</span></label>
+    <img id="phPrev" class="prev" alt="Job photo" hidden>
+    <label>Job<select id="phJob"></select></label>
+    <label>Caption (what is it?)<input id="phCap" maxlength="500" placeholder="Example: rough-in done, east wall"></label>
+    <button type="submit" class="btn primary huge" id="phSubmit">Send Photo</button>
+  </form>
+</section>
+
+<!-- note -->
+<section class="sheet" id="sheetNote" hidden aria-labelledby="ntTitle">
+  <div class="shead"><button type="button" class="back" data-close>&larr; Back</button><h1 id="ntTitle">Note</h1></div>
+  <form id="noteForm" class="sbody" autocomplete="off">
+    <label>Job<select id="ntJob"></select></label>
+    <label>Your note<textarea id="ntBody" rows="6" maxlength="2000" placeholder="Example: Delivery came short 4 sheets of 5/8 drywall." required></textarea></label>
+    <button type="submit" class="btn primary huge" id="ntSubmit">Send Note</button>
+  </form>
+</section>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/i18n_dict.js"></script>
+<script src="/field_i18n.js"></script>
+<script src="/i18n.js"></script>
+<script src="/field.js"></script>
+</body>
+</html>
