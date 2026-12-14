@@ -1,0 +1,25 @@
+/* Contractor Ops v8.13.0 (Phase 29): cash screens - vendor payments, check register, bank reconciliation, vendors / 1099 */
+.pay-filters { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .4rem 0 .6rem; }
+.pay-filters input[type=search] { flex: 1 1 14rem; min-width: 10rem; }
+.pay-table .pay-amt { width: 7.5rem; text-align: right; }
+tr.pay-on td { background: color-mix(in srgb, var(--accent, #2563eb) 9%, transparent); }
+.pay-acts, .rec-tools { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: .6rem; }
+.rec-tools { justify-content: flex-start; margin: .2rem 0 .5rem; }
+.acct-kpi.acct-ok b { color: var(--ok, #15803d); }
+.gl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem .9rem; }
+.acts-left { display: flex; gap: .8rem; align-items: center; margin: .4rem 0; }
+#payLines select, #payLines input { width: 100%; min-width: 5rem; }
+#payLines input[data-l=csi] { min-width: 3rem; width: 3.2rem; }
+.gl-opts { display: grid; gap: .3rem; margin-bottom: .6rem; }
+#venSearch { width: 100%; margin: .3rem 0 .5rem; }
+@media (max-width:760px) {
+  .pay-filters { flex-direction: column; align-items: stretch; }
+  .pay-filters input[type=search] { flex: 0 0 auto; min-width: 0; }
+  .pay-filters .gl-inline { display: flex; justify-content: space-between; gap: .5rem; }
+  .gl-grid2 { grid-template-columns: 1fr; }
+  .pay-table .pay-amt { width: 6.2rem; }
+  .pay-table th:nth-child(3), .pay-table td:nth-child(3), .pay-table th:nth-child(4), .pay-table td:nth-child(4) { display: none; }
+  #regTable th:nth-child(4), #regTable td:nth-child(4), #recTable th:nth-child(3), #recTable td:nth-child(3) { display: none; }
+  .pay-acts button { flex: 1 1 auto; }
+  .acct-toolbar { flex-wrap: wrap; }
+}

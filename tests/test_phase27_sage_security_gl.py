@@ -312,7 +312,8 @@ def test_invoice_posts_ar_and_cash_receipt(login):
     inv = c.post("/v1/jobs/1/invoices", json={"gross_amount": "10000", "retainage_pct": "10", "status": "sent",
                                                "issued_date": "2026-11-30"}).json()
     tb = {r["number"]: r for r in c.get("/v1/gl/trial-balance", params={"as_of": "2026-12-31"}).json()["rows"]}
-    assert tb[1110]["debit"] == 10000.0 and tb[4000]["credit"] == 10000.0
+    # v8.13.0: job 1 is commercial over $10K, so the contractor's tax part goes to 2200 (10,000 - 10,000 / 1.0362694)
+    assert tb[1110]["debit"] == 10000.0 and tb[4000]["credit"] == 9650.0 and tb[2200]["credit"] == 350.0
     c.patch(f"/v1/invoices/{inv['id']}", json={"status": "paid", "paid_date": "2026-12-05"})
     tb = {r["number"]: r for r in c.get("/v1/gl/trial-balance", params={"as_of": "2026-12-31"}).json()["rows"]}
     assert tb[1110]["debit"] == 1000.0                                      # retention stays in AR, like Sage
@@ -419,9 +420,9 @@ def test_spanish_for_every_new_string():
 
 def test_version_is_8_11_0(app_):
     from backend import __version__
-    assert __version__ == "8.12.0"
+    assert __version__ == "8.13.0"
     with TestClient(app_) as c:
-        assert c.get("/health").json()["version"] == "8.12.0"
-    assert 'version = "8.12.0"' in (ROOT / "pyproject.toml").read_text()
+        assert c.get("/health").json()["version"] == "8.13.0"
+    assert 'version = "8.13.0"' in (ROOT / "pyproject.toml").read_text()
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.12.0"' in sw and '"/gl.js"' in sw and '"/security.js"' in sw and '"/gl.css"' in sw
+    assert 'const VERSION = "co-shell-v8.13.0"' in sw and '"/gl.js"' in sw and '"/security.js"' in sw and '"/gl.css"' in sw

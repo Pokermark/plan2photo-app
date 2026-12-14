@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/i18n.css">
 <link rel="stylesheet" href="/drilldown.css">
 <link rel="stylesheet" href="/gl.css">
+<link rel="stylesheet" href="/payables.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -864,6 +865,10 @@
       <button type="button" role="tab" data-acct-sub="gl-tb" data-perm="gl.view">&#9878; Trial Balance</button>
       <button type="button" role="tab" data-acct-sub="gl-inq" data-perm="gl.view">&#128269; GL Inquiry</button>
       <button type="button" role="tab" data-acct-sub="gl-je" data-perm="gl.view">&#128210; Journal</button>
+      <button type="button" role="tab" data-acct-sub="cash-pay" data-perm="checks.view">&#128181; Vendor Payments &amp; Checks</button>
+      <button type="button" role="tab" data-acct-sub="cash-reg" data-perm="checks.view">&#129534; Check Register</button>
+      <button type="button" role="tab" data-acct-sub="cash-rec" data-perm="checks.view">&#127974; Bank Reconciliation</button>
+      <button type="button" role="tab" data-acct-sub="cash-1099" data-perm="checks.view|ap.view">&#128199; Vendors &amp; 1099s</button>
     </div>
 
 
@@ -920,6 +925,90 @@
         </div>
         <div class="tablewrap"><table class="costing gl-table" id="glJeTable"></table></div>
         <p class="fine" id="glJeCount"></p>
+      </div>
+    </div>
+    <!-- Phase 29 (v8.13.0): Sage 100 Contractor-style cash: 4-3 Vendor Payments, 1-1 Checks, check register, 1-5 Bank Reconciliation, vendors + 1099s -->
+    <div class="acct-pane" data-acct-pane="cash-pay" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Vendor Payments</h2>
+          <span class="acct-toolbar"><button type="button" class="ghost sm" id="payWriteCheck" data-perm="checks.print">+ Write a Check (1-1)</button>
+          <button type="button" class="ghost sm" id="paySetupBtn" data-perm="checks.print">Check Setup</button></span></div>
+        <p class="fine">Pick the approved bills, receipts, sub pay apps and retainage to pay. Change an amount to pay part of a bill. One check per payee. Checks post to the general ledger (CD) when they print; EFTs and hand-written checks post right away.</p>
+        <div class="acct-filters pay-filters">
+          <label class="gl-inline">Cash account <select id="payAcct"></select></label>
+          <label class="gl-inline">Pay by <select id="payMethod"><option value="check">Check (print)</option><option value="eft">EFT / bank transfer</option><option value="manual">Hand-written check</option></select></label>
+          <label class="gl-inline" id="payNumWrap" hidden>Check # <input type="number" id="payNum" min="1" step="1"></label>
+          <label class="gl-inline">Check date <input type="date" id="payDate"></label>
+          <input type="search" id="paySearch" placeholder="Filter by payee or job" aria-label="Filter by payee or job" autocomplete="off">
+          <label class="gl-inline"><input type="checkbox" id="payRet"> Show retainage</label>
+        </div>
+        <div class="acct-kpis" id="payKpis" role="status"></div>
+        <div class="tablewrap"><table class="costing gl-table pay-table" id="payTable"></table></div>
+        <div class="acts pay-acts"><button type="button" class="primary" id="payCreate" data-perm="checks.print">Create Payments</button></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Checks to Print</h2>
+          <span class="acct-toolbar"><label class="gl-inline">Starting check # <input type="number" id="prtStart" min="1" step="1" placeholder="next"></label>
+          <button type="button" class="primary sm" id="prtGo" data-perm="checks.print">Print Checks</button></span></div>
+        <p class="fine">Prints on standard top-check stock (check on top, two stubs with the bills paid). Numbers come from each cash account's next check number.</p>
+        <div class="tablewrap"><table class="costing gl-table" id="prtTable"></table></div>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="cash-reg" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Check Register</h2></div>
+        <div class="acct-filters pay-filters">
+          <select id="regAcct" aria-label="Cash account"></select>
+          <label class="gl-inline">From <input type="date" id="regStart"></label>
+          <label class="gl-inline">To <input type="date" id="regEnd"></label>
+          <select id="regStatus" aria-label="Status"><option value="">All statuses</option><option value="open">Not printed</option><option value="printed">Printed</option><option value="issued">Issued (EFT / hand-written)</option><option value="void">Void</option></select>
+          <input type="search" id="regSearch" placeholder="Search payee" aria-label="Search payee" autocomplete="off">
+        </div>
+        <div class="acct-kpis" id="regKpis" role="status"></div>
+        <div class="tablewrap"><table class="costing gl-table" id="regTable"></table></div>
+        <p class="fine">A check that cleared the bank on a finished reconciliation can't be voided or renumbered. Voiding posts a reversing entry on the void date.</p>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="cash-rec" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Bank Reconciliation</h2>
+          <span class="acct-toolbar"><button type="button" class="ghost sm" id="recReport">Report (PDF)</button></span></div>
+        <div class="acct-filters pay-filters">
+          <label class="gl-inline">Cash account <select id="recAcct"></select></label>
+          <label class="gl-inline">Statement date <input type="date" id="recDate"></label>
+          <label class="gl-inline">Statement balance <input type="number" id="recBal" step="0.01" inputmode="decimal"></label>
+          <label class="gl-inline">Beginning balance <input type="number" id="recBeg" step="0.01" inputmode="decimal"></label>
+        </div>
+        <div class="acct-kpis" id="recKpis" role="status"></div>
+        <div class="rec-tools"><button type="button" class="ghost sm" id="recAllPay">Clear all payments</button>
+          <button type="button" class="ghost sm" id="recAllDep">Clear all deposits</button>
+          <button type="button" class="ghost sm" id="recNone">Unclear all</button></div>
+        <div class="tablewrap"><table class="costing gl-table" id="recTable"></table></div>
+        <div class="acts pay-acts"><button type="button" class="ghost" id="recSave" data-perm="bankrec.manage">Save (trial)</button>
+          <button type="button" class="primary" id="recFinal" data-perm="bankrec.manage">Finish Reconciliation</button></div>
+        <p class="fine">Check off each check, EFT and deposit that shows on the bank statement. The reconciliation can be finished when the difference is zero. Only the most recent finished statement can be reopened.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Reconciliation History</h2></div>
+        <div class="tablewrap"><table class="costing gl-table" id="recHist"></table></div>
+      </div>
+    </div>
+    <div class="acct-pane" data-acct-pane="cash-1099" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>1099 Vendor Report</h2>
+          <span class="acct-toolbar"><label class="gl-inline">Tax year <input type="number" id="t99Year" min="2000" max="2100" step="1"></label>
+          <button type="button" class="ghost sm" id="t99Pdf">Print (PDF)</button>
+          <button type="button" class="ghost sm" id="t99Csv" data-perm="checks.print">Data file (CSV)</button></span></div>
+        <div class="acct-kpis" id="t99Kpis" role="status"></div>
+        <div class="tablewrap"><table class="costing gl-table" id="t99Table"></table></div>
+        <p class="fine" id="t99Note"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Vendors</h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="venAdd" data-perm="ap.enter">+ Add Vendor</button>
+          <button type="button" class="ghost sm" id="venImport" data-perm="ap.enter">Import vendor names</button></span></div>
+        <input type="search" id="venSearch" placeholder="Search vendors" aria-label="Search vendors" autocomplete="off">
+        <div class="tablewrap"><table class="costing gl-table" id="venTable"></table></div>
       </div>
     </div>
     <div class="acct-pane active" data-acct-pane="ledger">
@@ -1180,9 +1269,69 @@
     <h2 id="glSetupTitle">General Ledger Setup</h2>
     <label>Fiscal year ends in month<input name="fiscal_year_end_month" type="number" min="1" max="12"></label>
     <label class="gl-inline"><input type="checkbox" name="auto_post"> Post invoices, receipts, bills, pay apps and labor automatically</label>
+    <h3 class="gl-h3">Posting Options</h3>
+    <div class="gl-opts" id="glOptGrid"></div>
     <h3 class="gl-h3">Posting Accounts</h3>
     <div class="gl-postgrid" id="glPostGrid"></div>
     <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="glSetupCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="payCheckDlg" class="acct-dlg gl-dlg" aria-labelledby="payCheckTitle">
+  <form id="payCheckForm" class="form" autocomplete="off" novalidate>
+    <h2 id="payCheckTitle">Write a Check (1-1)</h2>
+    <div class="gl-grid2">
+      <label>Payee<input name="payee" required maxlength="200" list="payVendorList"></label>
+      <label>Cash account<select name="cash_account"></select></label>
+      <label>Pay by<select name="method"><option value="check">Check (print)</option><option value="eft">EFT / bank transfer</option><option value="manual">Hand-written check</option></select></label>
+      <label>Check # (hand-written)<input name="check_number" type="number" min="1" step="1"></label>
+      <label>Check date<input name="check_date" type="date"></label>
+      <label>Memo<input name="memo" maxlength="300"></label>
+    </div>
+    <datalist id="payVendorList"></datalist>
+    <h3 class="gl-h3">Distribution</h3>
+    <div class="tablewrap"><table class="costing gl-table" id="payLines"></table></div>
+    <div class="acts-left"><button type="button" class="ghost sm" id="payAddLine">+ Line</button> <b id="payLineTotal"></b></div>
+    <div class="acts"><button type="submit" class="ok">Save Check</button><button type="button" class="ghost" id="payCheckCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="paySetupDlg" class="acct-dlg gl-dlg" aria-labelledby="paySetupTitle">
+  <form id="paySetupForm" class="form" autocomplete="off" novalidate>
+    <h2 id="paySetupTitle">Check Setup</h2>
+    <label>Cash account<select name="account"></select></label>
+    <div class="gl-grid2">
+      <label>Bank name<input name="bank_name" maxlength="120"></label>
+      <label>Next check number<input name="next_check_number" type="number" min="1" step="1"></label>
+      <label>Company name on checks<input name="company_name" maxlength="200"></label>
+      <label>Stub detail<select name="stub_style"><option value="formatted">Bills paid with job</option><option value="no_job">Bills paid, no job</option></select></label>
+      <label>Move print right (inches)<input name="offset_x_in" type="number" step="0.01" min="-1" max="1"></label>
+      <label>Move print down (inches)<input name="offset_y_in" type="number" step="0.01" min="-1" max="1"></label>
+    </div>
+    <label>Company address on checks<textarea name="company_address" rows="3" maxlength="500"></textarea></label>
+    <label class="gl-inline"><input type="checkbox" name="print_check_number"> Print the check number (for blank-number stock)</label>
+    <p class="fine">Use pre-printed check stock from your bank or check supplier. The MICR bank line is not printed.</p>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="paySetupCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="venDlg" class="acct-dlg gl-dlg" aria-labelledby="venTitle">
+  <form id="venForm" class="form" autocomplete="off" novalidate>
+    <h2 id="venTitle">Vendor</h2>
+    <div class="gl-grid2">
+      <label>Name<input name="name" required maxlength="200"></label>
+      <label>Legal name (for the 1099)<input name="legal_name" maxlength="200"></label>
+      <label>Address<input name="address1" maxlength="200"></label>
+      <label>Address line 2<input name="address2" maxlength="200"></label>
+      <label>City<input name="city" maxlength="100"></label>
+      <label>State<input name="state" maxlength="2"></label>
+      <label>ZIP<input name="zip" maxlength="10"></label>
+      <label>Phone<input name="phone" maxlength="40"></label>
+      <label>Email<input name="email" type="email" maxlength="200"></label>
+      <label>Federal Id# (EIN or SSN)<input name="tin" maxlength="11" placeholder="leave blank to keep"></label>
+      <label>Id type<select name="tin_type"><option value="">-</option><option value="ein">EIN</option><option value="ssn">SSN</option></select></label>
+    </div>
+    <label class="gl-inline"><input type="checkbox" name="is_1099"> Gets a 1099-NEC</label>
+    <label class="gl-inline"><input type="checkbox" name="active"> Active</label>
+    <label>Notes<textarea name="notes" rows="2" maxlength="1000"></textarea></label>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="venCancel">Cancel</button></div>
   </form>
 </dialog>
 <dialog id="secAccessDlg" class="acct-dlg gl-dlg" aria-labelledby="secAccessTitle">
@@ -1379,6 +1528,7 @@
 <script src="/quickbooks.js"></script>
 <script src="/accounting.js"></script>
 <script src="/gl.js"></script>
+<script src="/payables.js"></script>
 <script src="/security.js"></script>
 <script src="/tabbar.js"></script>
 <script src="/drilldown.js"></script>

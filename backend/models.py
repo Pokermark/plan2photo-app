@@ -1211,6 +1211,8 @@ class GlSettings(Base):
     fiscal_year_end_month: Mapped[int] = mapped_column(Integer, default=12)
     posting_accounts: Mapped[dict] = mapped_column(JSON, default=dict)
     auto_post: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Phase 29 (v8.13.0): posting options (burden, AIA, JobTread payments, contractor's tax) + one-time upgrade marks
+    options: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
@@ -1272,4 +1274,133 @@ class JournalLine(Base):
     memo: Mapped[str] = mapped_column(String(300), default="")
     entry: Mapped[JournalEntry] = relationship(back_populates="lines")
     account: Mapped[GlAccount] = relationship()
+
+
+
+
+# ============================================================================= Phase 29 (v8.13.0): Sage-style AP payments,
+# checks, bank reconciliation and 1099s. All new tables (create_all) - additive and safe on the live database.
+class Vendor(Base):
+    """Sage 4-4 Vendors: one record per payee; holds the 1099 setup (Federal Id#, 1099 status / box)."""
+    __tablename__ = "vendors"
+    __table_args__ = (UniqueConstraint("company_id", "name_key", name="uq_vendors_company_name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    name_key: Mapped[str] = mapped_column(String(200))                # lower-case name, for matching receipts / subs
+    legal_name: Mapped[str] = mapped_column(String(200), default="")  # owner's name for a sole proprietor (1099 'Payee')
+    address1: Mapped[str] = mapped_column(String(200), default="")
+    address2: Mapped[str] = mapped_column(String(200), default="")
+    city: Mapped[str] = mapped_column(String(100), default="")
+    state: Mapped[str] = mapped_column(String(2), default="")
+    zip: Mapped[str] = mapped_column(String(10), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    tin: Mapped[str] = mapped_column(String(20), default="")          # Federal Id# (EIN or SSN); masked on screen
+    tin_type: Mapped[str] = mapped_column(String(4), default="")      # ein | ssn
+    is_1099: Mapped[bool] = mapped_column(Boolean, default=False)
+    box_1099: Mapped[str] = mapped_column(String(10), default="NEC1")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Vendor1099Adjustment(Base):
+    """Sage '1099 Balance Startup and Adjustment': amounts paid outside this app (e.g. in QuickBooks earlier in the year)."""
+    __tablename__ = "vendor_1099_adjustments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id", ondelete="CASCADE"), index=True)
+    tax_year: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CashAccountSetup(Base):
+    """Per cash account (1000-1099): bank name, next check number and the check form (Sage numbers checks per account)."""
+    __tablename__ = "cash_account_setups"
+    __table_args__ = (UniqueConstraint("company_id", "account_number", name="uq_cash_account_setups"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    account_number: Mapped[int] = mapped_column(Integer)
+    bank_name: Mapped[str] = mapped_column(String(200), default="")
+    next_check_number: Mapped[int] = mapped_column(Integer, default=1001)
+    company_name: Mapped[str] = mapped_column(String(200), default="")    # printed top-left on the check
+    company_address: Mapped[str] = mapped_column(Text, default="")
+    stub_style: Mapped[str] = mapped_column(String(12), default="formatted")   # formatted (with job) | no_job
+    print_check_number: Mapped[bool] = mapped_column(Boolean, default=True)
+    offset_x_in: Mapped[float] = mapped_column(Float, default=0.0)            # printer alignment nudges (inches)
+    offset_y_in: Mapped[float] = mapped_column(Float, default=0.0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Disbursement(Base):
+    """A check / EFT / hand-written check out of a cash account: vendor payment (4-3), GL check (1-1) or paycheck."""
+    __tablename__ = "disbursements"
+    __table_args__ = (Index("ix_disbursements_acct_check", "company_id", "cash_account", "check_number"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="ap")          # ap | gl | payroll
+    cash_account: Mapped[int] = mapped_column(Integer)
+    check_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)   # NULL = to be printed (Sage '0000')
+    method: Mapped[str] = mapped_column(String(10), default="check")     # check | eft | manual (hand-written)
+    payee: Mapped[str] = mapped_column(String(200))
+    payee_address: Mapped[str] = mapped_column(Text, default="")
+    vendor_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    employee_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    paycheck_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    check_date: Mapped[date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    memo: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)   # open | printed | void
+    gl_lines: Mapped[list] = mapped_column(JSON, default=list)           # 1-1 style lines: account, amount, job, csi
+    print_count: Mapped[int] = mapped_column(Integer, default=0)
+    printed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    spoiled_numbers: Mapped[list] = mapped_column(JSON, default=list)    # numbers used by a reprint-with-new-number
+    void_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    void_reason: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DisbursementApplication(Base):
+    """What a vendor payment paid: an approved receipt / vendor bill, a sub pay app (net) or released sub retainage."""
+    __tablename__ = "disbursement_applications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    disbursement_id: Mapped[int] = mapped_column(ForeignKey("disbursements.id", ondelete="CASCADE"), index=True)
+    item_type: Mapped[str] = mapped_column(String(12))                   # receipt | draw | retainage
+    item_id: Mapped[int] = mapped_column(Integer, index=True)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    marked_paid: Mapped[bool] = mapped_column(Boolean, default=False)    # this payment marked the item paid
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BankReconciliation(Base):
+    """Sage 1-5 Bank Reconciliation: one statement for one cash account (draft = trial reconciliation)."""
+    __tablename__ = "bank_reconciliations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    cash_account: Mapped[int] = mapped_column(Integer, index=True)
+    statement_date: Mapped[date] = mapped_column(Date)
+    statement_balance: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    beginning_balance: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(10), default="draft")     # draft | final
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    finalized_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    finalized_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BankCleared(Base):
+    """A cash-account journal line cleared on a bank reconciliation."""
+    __tablename__ = "bank_cleared"
+    __table_args__ = (UniqueConstraint("company_id", "journal_line_id", name="uq_bank_cleared_line"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    reconciliation_id: Mapped[int] = mapped_column(ForeignKey("bank_reconciliations.id", ondelete="CASCADE"), index=True)
+    journal_line_id: Mapped[int] = mapped_column(Integer, index=True)
 

@@ -26,7 +26,17 @@ Auto-posting (subledger -> GL), run before every GL screen and from 'Post now' (
   CD  sub pay app paid ..................... Dr 2000 AP (net)              Cr 1000 Cash
   PR  approved labor (timesheet) ........... Dr 5200 Direct Labor          Cr 2180 Accrued Payroll
 A changed source gets a reversing entry plus a new one; a deleted / voided / un-approved source gets a reversing entry.
-MS contractor's tax is NOT posted (it stays a pass-through shown on the job, exactly as before - tax.py unchanged).
+Phase 29 (v8.13.0) adds (each can be switched off in General Ledger Setup > options):
+  PR  approved labor - burden .............. Dr 5250 Labor Burden (job / CSI) Cr 2170 Accrued Labor Burden (Phase 19 %)
+  AR  AIA pay app (submitted / approved / paid) Dr 1110 AR (work + stored this period) Cr 4000 (skipped when a progress
+      invoice on the same job carries the same draw number - that invoice is the billing record)
+  CR  AIA pay app paid ..................... Dr 1000 Cash (current payment due) Cr 1110 AR
+  AR  contractor's tax on taxable jobs ..... the tax part of each billing (gross x 0.0362694 / 1.0362694, commercial
+      contracts over $10K per tax.py) is credited to 2200 MS Contractor's Tax Payable instead of 4000
+  CD  check / EFT / hand-written check ...... Dr AP 2000 / 2040 / Retainage 2010 / 1-1 lines   Cr the cash account
+      (vendor payments replace the old 'marked paid' CD entry for the items they pay); void = reversing entry
+  CR/CD JobTread payments .................. only the parts not already posted by a paid invoice / paid bill here;
+      payments on documents that never came into this app go to 1090 Startup Clearing for review
 """
 from __future__ import annotations
 
@@ -91,7 +101,9 @@ DEFAULT_ACCOUNTS = (
     (2130, "FUTA Payable", "current_liability", None, "none", False), (2140, "MS SUTA Payable", "current_liability", None, "none", False),
     (2150, "MS Income Tax Withheld", "current_liability", None, "none", False),
     (2160, "Workers' Comp Payable", "current_liability", None, "none", False),
+    (2170, "Accrued Labor Burden", "current_liability", None, "none", False),
     (2180, "Accrued Payroll", "current_liability", None, "none", False),
+    (2190, "Other Payroll Deductions", "current_liability", None, "employee", False),
     (2200, "MS Contractor's Tax Payable", "current_liability", None, "job", False),
     (2210, "Sales / Use Tax Payable", "current_liability", None, "none", False),
     (2300, "Billings in Excess of Costs & Profits", "current_liability", None, "job", False),
@@ -125,7 +137,18 @@ POSTING_KEYS = {"cash": ("Cash (checking)", 1000), "petty_cash": ("Petty cash", 
                 "retained_earnings": ("Retained earnings", 3900), "direct_material": ("Direct material (cost type 1)", 5100),
                 "direct_labor": ("Direct labor (cost type 2)", 5200), "direct_equipment": ("Direct equipment (cost type 3)", 5300),
                 "direct_subcontract": ("Subcontract (cost type 4)", 5400), "direct_other": ("Other direct cost (cost type 5)", 5500),
-                "cost_entry_offset": ("Offset for 'actual' cost entries", 2000)}
+                "cost_entry_offset": ("Offset for 'actual' cost entries", 2000),
+                # Phase 29 (v8.13.0)
+                "labor_burden": ("Labor burden (job cost)", 5250), "accrued_burden": ("Accrued labor burden", 2170),
+                "contractors_tax": ("MS contractor's tax payable", 2200), "jobtread_cash": ("Cash for JobTread payments", 1000),
+                "jobtread_clearing": ("JobTread payments with no matching document", 1090)}
+NEW_ACCOUNTS_P29 = (2170, 2190)
+UPGRADE_MARK = "p29"                      # bump when POSTING_KEYS / DEFAULT_ACCOUNTS gain entries for existing books
+DEFAULT_OPTIONS = {"post_burden": True, "post_aia": True, "post_jobtread_payments": True, "post_contractors_tax": True}
+OPTION_LABELS = {"post_burden": "Post labor burden on approved labor (Dr 5250, Cr 2170)",
+                 "post_aia": "Post AIA pay applications (AR / CR)",
+                 "post_jobtread_payments": "Post JobTread payments not already posted here (CR / CD)",
+                 "post_contractors_tax": "Credit MS contractor's tax on taxable billings to 2200"}
 CT_POSTING = {1: "direct_material", 2: "direct_labor", 3: "direct_equipment", 4: "direct_subcontract", 5: "direct_other"}
 _SYNC_LOCK = threading.Lock()
 
@@ -160,6 +183,8 @@ def normal_of(t: str) -> str:
 def ensure_gl(session: Session, company_id: int) -> m.GlSettings:
     st = session.scalar(select(m.GlSettings).where(m.GlSettings.company_id == company_id))
     if st is not None:
+        if UPGRADE_MARK not in (st.options or {}).get("upgraded", []):
+            _upgrade_p29(session, company_id, st)
         return st
     have_ranges = {r.account_type for r in session.scalars(select(m.GlAccountRange).where(m.GlAccountRange.company_id == company_id))}
     for t, lo, hi in DEFAULT_RANGES:
@@ -171,10 +196,32 @@ def ensure_gl(session: Session, company_id: int) -> m.GlSettings:
             session.add(m.GlAccount(company_id=company_id, number=num, short_name=name, long_name=name, account_type=t,
                                     normal_balance=normal_of(t), cost_type=ct, subsidiary=sub, dedicated=ded, active=True))
     st = m.GlSettings(company_id=company_id, fiscal_year_end_month=12, auto_post=True,
-                      posting_accounts={k: v[1] for k, v in POSTING_KEYS.items()})
+                      posting_accounts={k: v[1] for k, v in POSTING_KEYS.items()},
+                      options={**DEFAULT_OPTIONS, "upgraded": [UPGRADE_MARK]})
     session.add(st)
     session.flush()
     return st
+
+
+def _upgrade_p29(session: Session, company_id: int, st: m.GlSettings) -> None:
+    """One time, for books set up before v8.13.0: add the new accounts (if the number is free) and posting accounts."""
+    have = {a.number for a in session.scalars(select(m.GlAccount).where(m.GlAccount.company_id == company_id))}
+    for num, name, t, ct, sub, ded in DEFAULT_ACCOUNTS:
+        if num in NEW_ACCOUNTS_P29 and num not in have and type_for_number(session, company_id, num) == t:
+            session.add(m.GlAccount(company_id=company_id, number=num, short_name=name, long_name=name, account_type=t,
+                                    normal_balance=normal_of(t), cost_type=ct, subsidiary=sub, dedicated=ded, active=True))
+    pa = dict(st.posting_accounts or {})
+    for k, v in POSTING_KEYS.items():
+        pa.setdefault(k, v[1])
+    st.posting_accounts = pa
+    opts = {**DEFAULT_OPTIONS, **(st.options or {})}
+    opts["upgraded"] = sorted(set(opts.get("upgraded") or []) | {UPGRADE_MARK})
+    st.options = opts
+    session.flush()
+
+
+def options_of(st: m.GlSettings) -> dict:
+    return {k: bool((st.options or {}).get(k, v)) for k, v in DEFAULT_OPTIONS.items()}
 
 
 def _accounts(session: Session, company_id: int) -> dict[int, m.GlAccount]:
@@ -299,6 +346,7 @@ def chart_of_accounts(session: Session, company_id: int, include_inactive: bool 
             "posting_accounts": [{"key": k, "label": v[0], "number": (st.posting_accounts or {}).get(k, v[1])}
                                  for k, v in POSTING_KEYS.items()],
             "fiscal_year_end_month": st.fiscal_year_end_month, "auto_post": st.auto_post,
+            "options": [{"key": k, "label": OPTION_LABELS[k], "on": v} for k, v in options_of(st).items()],
             "cost_types": [{"number": k, "name": v} for k, v in COST_TYPE_NAMES.items()]}
 
 
@@ -408,6 +456,13 @@ def update_setup(session: Session, company_id: int, data: dict, actor: str, chan
         st.fiscal_year_end_month = mo
     if data.get("auto_post") is not None:
         st.auto_post = bool(data["auto_post"])
+    if data.get("options"):
+        opts = dict(st.options or {})
+        for k, v in data["options"].items():
+            if k not in DEFAULT_OPTIONS:
+                raise ValidationError(f"Unknown posting option {k}")
+            opts[k] = bool(v)
+        st.options = opts
     if data.get("ranges"):
         if session.scalar(select(func.count(m.JournalEntry.id)).where(m.JournalEntry.company_id == company_id)):
             raise ValidationError("Account ranges are locked once transactions are posted (Sage rule)")
@@ -565,6 +620,23 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
 
     jobs = {j.id: j for j in session.scalars(select(m.Job).where(m.Job.company_id == company_id))}
     out: dict[tuple[str, int], dict] = {}
+    opts = options_of(st)
+    from . import payables as pay
+    applied = pay.applied_map(session, company_id, posted_only=True)
+    from .tax import MS_CONTRACTORS_TAX_MULTIPLIER, calculate_ms_contractors_tax
+    taxable = {jid for jid, j in jobs.items()
+               if calculate_ms_contractors_tax(j.pre_tax_contract_amount or 0, j.project_type or "residential").taxable}
+
+    def income_lines(jid, gross, memo):
+        """Cr 4000, less the MS contractor's tax part (Cr 2200) on taxable commercial jobs."""
+        tax = ZERO
+        if opts["post_contractors_tax"] and jid in taxable and gross > 0:
+            tax = money(gross - gross / MS_CONTRACTORS_TAX_MULTIPLIER)
+        lines = [{"account_id": A("contract_income"), "credit": gross - tax, "job_id": jid, "subaccount": jn(jid), "memo": memo}]
+        if tax:
+            lines.append({"account_id": A("contractors_tax"), "credit": tax, "job_id": jid, "subaccount": jn(jid),
+                          "memo": "MS contractor's tax part of billing (3.5% on total incl. tax)"})
+        return lines
 
     def add(stype, sid, d, source, ref, desc, job_id, lines):
         lines = [ln for ln in lines if _d(ln.get("debit") or 0) or _d(ln.get("credit") or 0)]
@@ -599,11 +671,13 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
         add("receipt", r.id, r.receipt_date, "AP", f"{label} #{r.id}", f"{label} - {who} ({jn(r.job_id)})", r.job_id, [
             exp(r.job_id, r.csi_code, r.cost_type, amt, (r.description or who)[:300]),
             {"account_id": A(credit_key), "credit": amt, "job_id": r.job_id, "subaccount": sub, "memo": who}])
-        if r.paid_date and credit_key in ("ap", "reimbursements"):
+        if r.paid_date and credit_key in ("ap", "reimbursements") and applied.get(("receipt", r.id), ZERO) <= 0:
             add("receipt_payment", r.id, r.paid_date, "CD", f"{label} #{r.id} paid", f"Paid {who} ({label.lower()} #{r.id})",
                 r.job_id, [{"account_id": A(credit_key), "debit": amt, "job_id": r.job_id, "subaccount": sub, "memo": who},
                            {"account_id": A("cash"), "credit": amt, "job_id": r.job_id, "memo": who}])
-    # approved labor
+    # approved labor (+ Phase 29 labor burden at the Phase 19 burden %)
+    bs = session.scalar(select(m.LaborBurdenSettings).where(m.LaborBurdenSettings.company_id == company_id))
+    burden_pct = Decimal(str(bs.total_burden_pct)) if (bs is not None and opts["post_burden"]) else ZERO
     for t in session.scalars(select(m.TimesheetEntry).where(m.TimesheetEntry.company_id == company_id,
                                                             m.TimesheetEntry.status == "approved")):
         amt = _d(t.labor_cost)
@@ -611,7 +685,11 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
         hrs = Decimal(str(t.regular_hours or 0)) + Decimal(str(t.overtime_hours or 0))
         add("timesheet", t.id, t.work_date, "PR", f"Labor #{t.id}", f"Labor - {name}, {hrs} h ({jn(t.job_id)})", t.job_id, [
             {**exp(t.job_id, t.csi_code, "labor", amt, f"{name} {hrs} h")},
-            {"account_id": A("accrued_payroll"), "credit": amt, "job_id": t.job_id, "subaccount": name, "memo": f"{name} {t.work_date}"}])
+            {"account_id": A("accrued_payroll"), "credit": amt, "job_id": t.job_id, "subaccount": name, "memo": f"{name} {t.work_date}"},
+            *([{"account_id": A("labor_burden"), "debit": money(amt * burden_pct / 100), "job_id": t.job_id, "csi_code": t.csi_code,
+                "cost_type": 2, "subaccount": jn(t.job_id), "memo": f"Burden {burden_pct}% - {name}"},
+               {"account_id": A("accrued_burden"), "credit": money(amt * burden_pct / 100), "job_id": t.job_id, "subaccount": name,
+                "memo": f"Burden {burden_pct}%"}] if burden_pct > 0 else [])])
     # sub pay apps
     for dr in session.scalars(select(m.SubcontractorDraw).where(m.SubcontractorDraw.company_id == company_id,
                                                                 m.SubcontractorDraw.status.in_(("approved", "paid")))):
@@ -622,7 +700,7 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
                         {"account_id": A("ap"), "credit": net, "job_id": dr.job_id, "subaccount": sub, "memo": "Net payable"},
                         {"account_id": A("retainage_payable"), "credit": ret, "job_id": dr.job_id, "subaccount": sub,
                          "memo": "Retainage held"}])
-        if dr.status == "paid":
+        if dr.status == "paid" and applied.get(("draw", dr.id), ZERO) <= 0:
             pd = (_local_date(dr.paid_at) if dr.paid_at else dr.invoice_date)
             add("draw_payment", dr.id, pd, "CD", f"Sub pay app #{dr.draw_number} paid", f"Paid {sub} pay app #{dr.draw_number}",
                 dr.job_id, [{"account_id": A("ap"), "debit": net, "job_id": dr.job_id, "subaccount": sub, "memo": sub},
@@ -648,12 +726,137 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
         add("invoice", inv.id, d, "AR", f"Invoice {num}", f"Progress billing {num} ({jn(inv.job_id)})", inv.job_id, [
             {"account_id": A("ar"), "debit": gross, "job_id": inv.job_id, "subaccount": jn(inv.job_id),
              "memo": f"Gross billed; retention {_d(inv.retainage_amount)} stays in AR"},
-            {"account_id": A("contract_income"), "credit": gross, "job_id": inv.job_id, "subaccount": jn(inv.job_id), "memo": f"Draw #{inv.draw_number}"}])
+            *income_lines(inv.job_id, gross, f"Draw #{inv.draw_number}")])
         if inv.status == "paid" and inv.paid_date:
             add("invoice_payment", inv.id, inv.paid_date, "CR", f"Invoice {num} paid", f"Payment received, invoice {num}", inv.job_id, [
                 {"account_id": A("cash"), "debit": net, "job_id": inv.job_id, "memo": f"Invoice {num}"},
                 {"account_id": A("ar"), "credit": net, "job_id": inv.job_id, "subaccount": jn(inv.job_id), "memo": "Net received"}])
+    _desired_p29(session, company_id, opts, add, A, jn, jobs, income_lines, applied)
     return out
+
+
+def _desired_p29(session, company_id, opts, add, A, jn, jobs, income_lines, applied) -> None:
+    """Phase 29 sources: AIA pay apps, checks / EFTs (CD) and their voids, JobTread payments."""
+    pa_cash = {}
+    accts = _accounts(session, company_id)
+
+    def cash_id(num):
+        if num not in pa_cash:
+            a = accts.get(int(num))
+            if a is None:
+                raise ValidationError(f"Cash account {num} is missing from the chart of accounts")
+            pa_cash[num] = a.id
+        return pa_cash[num]
+
+    # ---- AIA G702 pay apps (AR / CR); a progress invoice with the same draw number on the job wins
+    if opts["post_aia"]:
+        from .aia_aging import g702
+        inv_draws = {(i.job_id, i.draw_number) for i in session.scalars(select(m.CustomerInvoice).where(
+            m.CustomerInvoice.company_id == company_id, m.CustomerInvoice.status.in_(("sent", "paid"))))}
+        prev_done: dict[int, Decimal] = {}
+        for ap in session.scalars(select(m.AiaPayApp).where(m.AiaPayApp.company_id == company_id)
+                                  .order_by(m.AiaPayApp.job_id, m.AiaPayApp.application_number, m.AiaPayApp.id)):
+            if ap.status == "draft":
+                continue
+            g = g702(session, ap)
+            done = _d(g["total_completed_stored"])
+            this = done - prev_done.get(ap.job_id, ZERO)
+            prev_done[ap.job_id] = done
+            if (ap.job_id, ap.application_number) in inv_draws:
+                continue
+            try:
+                d = date.fromisoformat(ap.period_to)
+            except (TypeError, ValueError):
+                d = _local_date(ap.created_at) if ap.created_at else date.today()
+            ref = f"AIA application #{ap.application_number}"
+            if this > 0:
+                add("aia_pay_app", ap.id, d, "AR", ref, f"{ref} ({jn(ap.job_id)}) - work + stored this period", ap.job_id, [
+                    {"account_id": A("ar"), "debit": this, "job_id": ap.job_id, "subaccount": jn(ap.job_id),
+                     "memo": f"Retainage {_d(g['total_retainage'])} to date stays in AR"},
+                    *income_lines(ap.job_id, this, ref)])
+            due = _d(g["current_payment_due"])
+            if ap.status == "paid" and due > 0:
+                pd = _local_date(ap.updated_at) if ap.updated_at else d
+                add("aia_pay_app_payment", ap.id, max(pd, d), "CR", f"{ref} paid", f"Payment received, {ref}", ap.job_id, [
+                    {"account_id": A("cash"), "debit": due, "job_id": ap.job_id, "memo": ref},
+                    {"account_id": A("ar"), "credit": due, "job_id": ap.job_id, "subaccount": jn(ap.job_id), "memo": "Current payment due"}])
+
+    # ---- checks / EFTs / hand-written checks (CD) - posted when printed or issued; void = reversing entry
+    from . import payables as pay
+    apps = defaultdict(list)
+    for a in session.scalars(select(m.DisbursementApplication).where(m.DisbursementApplication.company_id == company_id)):
+        apps[a.disbursement_id].append(a)
+    receipts = {}
+    for dsb in session.scalars(select(m.Disbursement).where(m.Disbursement.company_id == company_id,
+                                                            m.Disbursement.kind.in_(("ap", "gl")),
+                                                            m.Disbursement.status.in_(pay.POSTED_STATUSES))):
+        ref = (f"Check {dsb.check_number}" if dsb.check_number else dsb.method.upper()) + f" - {dsb.payee}"
+        lines = []
+        for a in apps.get(dsb.id, []):
+            if a.item_type == "receipt":
+                r = receipts.get(a.item_id) or session.get(m.Receipt, a.item_id)
+                key = pay.receipt_credit_key(r) if r is not None else "ap"
+                jid = r.job_id if r is not None else None
+                lines.append({"account_id": A(key), "debit": _d(a.amount), "job_id": jid, "subaccount": dsb.payee,
+                              "memo": f"Receipt / bill #{a.item_id}"})
+            else:
+                dr = session.get(m.SubcontractorDraw, a.item_id)
+                jid = dr.job_id if dr is not None else None
+                key = "ap" if a.item_type == "draw" else "retainage_payable"
+                lines.append({"account_id": A(key), "debit": _d(a.amount), "job_id": jid, "subaccount": dsb.payee,
+                              "memo": (f"Pay app #{dr.draw_number}" if dr else "Pay app") + (" retainage" if key != "ap" else "")})
+        for ln in dsb.gl_lines or []:
+            a = accts.get(int(ln["account"]))
+            if a is None:
+                raise ValidationError(f"Check line account {ln['account']} is missing from the chart of accounts")
+            lines.append({"account_id": a.id, "debit": _d(ln["amount"]), "job_id": ln.get("job_id"), "csi_code": ln.get("csi_code"),
+                          "cost_type": ln.get("cost_type"), "subaccount": jn(ln.get("job_id")) if ln.get("job_id") else dsb.payee,
+                          "memo": ln.get("memo") or dsb.memo or dsb.payee})
+        lines.append({"account_id": cash_id(dsb.cash_account), "credit": _d(dsb.amount), "subaccount": dsb.payee,
+                      "memo": ref})
+        job_id = next((ln.get("job_id") for ln in lines if ln.get("job_id")), None)
+        add("disbursement", dsb.id, dsb.check_date, "CD", ref, f"{'Vendor payment' if dsb.kind == 'ap' else 'Check'} - {dsb.payee}"
+            + (f" ({dsb.memo})" if dsb.memo else ""), job_id, lines)
+        if dsb.status == "void" and dsb.void_date:
+            rev = [{**ln, "debit": _d(ln.get("credit") or 0), "credit": _d(ln.get("debit") or 0)} for ln in lines]
+            add("disbursement_void", dsb.id, dsb.void_date, "CD", ref + " VOID", f"VOID {ref}" + (f" - {dsb.void_reason}" if dsb.void_reason else ""),
+                job_id, rev)
+
+    # ---- JobTread payments: only what a paid invoice / paid bill here hasn't already posted
+    if opts["post_jobtread_payments"]:
+        inv_paid = {i.id for i in session.scalars(select(m.CustomerInvoice).where(m.CustomerInvoice.company_id == company_id,
+                                                                                  m.CustomerInvoice.status == "paid"))}
+        rec = {r.id: r for r in session.scalars(select(m.Receipt).where(m.Receipt.company_id == company_id,
+                                                                        m.Receipt.jobtread_document_id.is_not(None)))}
+        for p in session.scalars(select(m.ExternalPayment).where(m.ExternalPayment.company_id == company_id)):
+            if not p.paid_date:
+                continue
+            incoming = (p.payment_type or "").lower() == "credit"
+            amt = ZERO
+            for ap in p.applications or []:
+                ids = ap.get("local_ids") or []
+                if ap.get("local_type") == "invoice" and ids and all(i in inv_paid for i in ids):
+                    continue
+                if ap.get("local_type") == "receipt" and ids and all(rec.get(i) is not None and rec[i].paid_date for i in ids):
+                    continue
+                amt += _d(ap.get("amount") or 0)
+            if not p.applications:
+                amt = _d(p.amount)
+            if amt <= 0:
+                continue
+            matched = any(ap.get("local_ids") for ap in (p.applications or []))
+            other = ("ar" if incoming else "ap") if matched else "jobtread_clearing"
+            ref = f"JobTread payment {p.external_id}"
+            jid = p.job_id
+            sub = jn(jid) if jid else (p.account_name or "")
+            if incoming:
+                add("jobtread_payment", p.id, p.paid_date, "CR", ref, f"{ref} received" + (f" ({jn(jid)})" if jid else ""), jid, [
+                    {"account_id": A("jobtread_cash"), "debit": amt, "job_id": jid, "memo": p.account_name or ref},
+                    {"account_id": A(other), "credit": amt, "job_id": jid, "subaccount": sub, "memo": p.description[:300] or ref}])
+            else:
+                add("jobtread_payment", p.id, p.paid_date, "CD", ref, f"{ref} paid" + (f" ({jn(jid)})" if jid else ""), jid, [
+                    {"account_id": A(other), "debit": amt, "job_id": jid, "subaccount": sub, "memo": p.description[:300] or ref},
+                    {"account_id": A("jobtread_cash"), "credit": amt, "job_id": jid, "memo": p.account_name or ref}])
 
 
 def sync_postings(session: Session, company_id: int, actor: str = "auto-post") -> dict:
@@ -854,8 +1057,14 @@ def entry_detail(session: Session, company_id: int, entry_id: int, sources: Opti
                    "retainage": _f(inv.retainage_amount), "net": _f(inv.net_amount), "status": inv.status,
                    "issued_date": inv.issued_date.isoformat() if inv.issued_date else None,
                    "paid_date": inv.paid_date.isoformat() if inv.paid_date else None}
+    payment = None
+    if e.source_type in ("disbursement", "disbursement_void"):
+        dsb = session.get(m.Disbursement, e.source_id)
+        if dsb is not None:
+            payment = {"id": dsb.id, "check_number": dsb.check_number, "payee": dsb.payee, "method": dsb.method,
+                       "status": dsb.status, "cash_account": dsb.cash_account}
     tot = sum((_d(x["debit"]) for x in lines), ZERO)
-    return {"id": e.id, "entry_number": e.entry_number, "date": e.entry_date.isoformat(), "fiscal_year": e.fiscal_year,
+    return {"payment": payment, "id": e.id, "entry_number": e.entry_number, "date": e.entry_date.isoformat(), "fiscal_year": e.fiscal_year,
             "period": e.period, "source": e.source, "source_name": SOURCE_NAMES.get(e.source, e.source), "source_type": e.source_type,
             "source_id": e.source_id, "source_ref": e.source_ref, "description": e.description, "status": e.status,
             "job_id": e.job_id, "created_by": e.created_by, "created_at": e.created_at.isoformat() if e.created_at else None,

@@ -45,6 +45,7 @@ ROLE_GROUP_NOTES = {"owner": "Full access. Made from the Owner role.", "pm": "Ma
 GL_SOURCES = {"JE": "Journal transactions", "AR": "Receivable invoices (progress billing)", "CR": "Cash receipts",
               "AP": "Payables (receipts, vendor bills, cost entries)", "CD": "Cash disbursements (bills / draws paid)",
               "SC": "Subcontract pay apps", "PR": "Payroll / labor"}
+GL_SOURCES["CD"] = "Cash disbursements (checks, EFTs, bills / draws paid)"
 ADMIN_ALWAYS = ("users.manage", "security.manage")
 # Phase 28 (v8.12.0): the only things a Field App Only login can ever hold. Whatever its groups say, the server trims
 # the login to these, and api/main.py refuses every route outside the field app (see FIELD_ONLY_ROUTES).
@@ -90,10 +91,12 @@ ITEMS: tuple[tuple[str, str, str, Optional[str]], ...] = (
     ("General Ledger", "gl.accounts", "1-7 Ledger Accounts / 1-8 General Ledger Setup - edit", "save"),
     ("General Ledger", "gl.periods", "1-6 Period / Fiscal Year Management - close / reopen periods", "chg_period"),
     ("General Ledger", "gl.void", "Journal Transactions - void (reverse)", "void"),
-    ("Checks & Payroll (phase 2)", "checks.view", "Checks - check register", None),
-    ("Checks & Payroll (phase 2)", "checks.print", "Checks - write and print", "print_checks"),
-    ("Checks & Payroll (phase 2)", "payroll.view", "Payroll - records", None),
-    ("Checks & Payroll (phase 2)", "payroll.enter", "Payroll - timecards and payroll runs", "save"),
+    ("Cash & Checks", "checks.view", "Check register, vendor payments, bank reconciliations, 1099 report", None),
+    ("Cash & Checks", "checks.print", "4-3 Vendor Payments / 1-1 Checks - write, print, reprint", "print_checks"),
+    ("Cash & Checks", "checks.void", "Checks - void (reverse)", "void"),
+    ("Cash & Checks", "bankrec.manage", "1-5 Bank Reconciliation - clear, finish, reopen", "save"),
+    ("Payroll", "payroll.view", "Payroll - records", None),
+    ("Payroll", "payroll.enter", "Payroll - timecards and payroll runs", "save"),
     ("Estimating & Plan Room", "estimates.manage", "Estimating - estimates and proposals", "save"),
     ("Estimating & Plan Room", "estimates.convert", "Estimating - convert estimate to job budget", "save"),
     ("Estimating & Plan Room", "estimates.import", "Estimate Import - CSV / JSON / DXF takeoffs", "save"),

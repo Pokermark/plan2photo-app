@@ -85,15 +85,17 @@ PERMISSIONS = {
     "gl.accounts": "General Ledger: 1-7 Ledger Accounts and 1-8 General Ledger Setup - add / edit numbered accounts, ranges and posting accounts",
     "gl.periods": "General Ledger: 1-6 Period / Fiscal Year Management - close and reopen posting periods",
     "gl.void": "General Ledger: void (reverse) a journal transaction",
-    "checks.view": "Checks (phase 2): see checks and the check register",
-    "checks.print": "Checks (phase 2): write and print checks",
-    "payroll.view": "Payroll (phase 2): see payroll records",
-    "payroll.enter": "Payroll (phase 2): enter timecards and run payroll",
+    "checks.view": "Cash: check register, vendor payments, bank reconciliations and 1099 reports (read only)",
+    "checks.print": "Cash: 4-3 Vendor Payments and 1-1 Checks - write, print and reprint checks (needs the Print Checks right)",
+    "checks.void": "Cash: void checks and paychecks (needs the Void right; cleared checks can't be voided)",
+    "bankrec.manage": "Cash: 1-5 Bank Reconciliation - clear transactions, finish and reopen statements",
+    "payroll.view": "Payroll: see payroll records",
+    "payroll.enter": "Payroll: enter timecards and run payroll",
     "security.manage": "Security: 7-2-1 Security Groups, 7-2-2 User List groups and window / menu access (company administrators = owners only)",
 }
 _ALL = set(PERMISSIONS)
 _GL_BOOKS = {"gl.view", "gl.journal", "gl.accounts", "gl.periods", "gl.void", "checks.view", "checks.print",
-             "payroll.view", "payroll.enter"}
+             "checks.void", "bankrec.manage", "payroll.view", "payroll.enter"}
 _AP_AR = {"ap.view", "ap.enter", "ar.view", "ar.enter"}
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": _ALL - {"companies.manage", "subportal.use"},

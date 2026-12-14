@@ -77,6 +77,7 @@
   function openSetup() {
     const f = $("#glSetupForm"), d = G.coa;
     f.elements.fiscal_year_end_month.value = d.fiscal_year_end_month; f.elements.auto_post.checked = d.auto_post;
+    $("#glOptGrid").innerHTML = (d.options || []).map(o => "<label class='gl-inline'><input type='checkbox' data-glopt='" + o.key + "'" + (o.on ? " checked" : "") + "> " + span(o.label) + "</label>").join("");
     $("#glPostGrid").innerHTML = d.posting_accounts.map(p => "<label>" + span(p.label) + "<select data-post='" + p.key + "'>" + acctOptions(p.number, true) + "</select></label>").join("");
     $("#glSetupDlg").showModal();
   }
@@ -84,8 +85,9 @@
     e.preventDefault();
     const f = $("#glSetupForm"), pa = {};
     $$("[data-post]", f).forEach(s => (pa[s.dataset.post] = +s.value));
+    const opts = {}; $$("[data-glopt]", f).forEach(c => (opts[c.dataset.glopt] = c.checked));
     try {
-      G.coa = await api("/v1/gl/setup", { method: "PATCH", headers: JSONH, body: JSON.stringify({ posting_accounts: pa,
+      G.coa = await api("/v1/gl/setup", { method: "PATCH", headers: JSONH, body: JSON.stringify({ posting_accounts: pa, options: opts,
         fiscal_year_end_month: +f.elements.fiscal_year_end_month.value, auto_post: f.elements.auto_post.checked }) });
       $("#glSetupDlg").close(); toast(L("General Ledger Setup saved")); await renderCoa();
     } catch (err) { fail(err); }

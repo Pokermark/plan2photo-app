@@ -2382,6 +2382,178 @@ def post_void_journal(entry_id: int, db: DB, cid: CID, actor: ACTOR):
     return gl_svc.void_entry(db, cid, entry_id, actor[0], actor[1])
 
 
+# ============================================================================= Phase 29 (v8.13.0): cash, checks, bank rec, 1099s
+from ..services import payables as pay_svc  # noqa: E402
+
+CHK_VIEW, CHK_PRINT = need("checks.view"), need("checks.print")
+
+
+def _pdf_resp(data: bytes, name: str) -> Response:
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"',
+                                                                  "Cache-Control": "no-store"})
+
+
+@v1.get("/cash/accounts", tags=["cash"], dependencies=[CHK_VIEW],
+        summary="Cash accounts (1000-1099) with balance, next check number, check form setup and last reconciliation")
+def get_cash_accounts(db: DB, cid: CID):
+    _gl_sync(db, cid)
+    return pay_svc.cash_accounts(db, cid)
+
+
+@v1.patch("/cash/accounts/{number}", tags=["cash"], dependencies=[CHK_PRINT],
+          summary="Check setup for one cash account: bank, next check number, company name / address, stub style, alignment")
+def patch_cash_account(number: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.update_setup(db, cid, number, body, actor[0], actor[1])
+
+
+@v1.get("/payables/open", tags=["cash"], dependencies=[CHK_VIEW],
+        summary="4-3-1 Set Invoices to Pay: approved bills, receipts on account / reimbursable, sub pay apps and retainage still owed")
+def get_open_payables(db: DB, cid: CID, payee: Optional[str] = None, include_retainage: bool = True):
+    return pay_svc.open_items(db, cid, payee, include_retainage)
+
+
+@v1.post("/payables/pay", tags=["cash"], dependencies=[CHK_PRINT],
+         summary="4-3-2 Pay Vendors: one payment per payee (check, EFT or hand-written); partial amounts allowed")
+def post_pay_vendors(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.pay_items(db, cid, body, actor[0], actor[1])
+
+
+@v1.get("/checks", tags=["cash"], dependencies=[CHK_VIEW], summary="Check register (newest first)")
+def get_check_register(db: DB, cid: CID, cash_account: Optional[int] = None, start: Optional[str] = None,
+                       end: Optional[str] = None, status: Optional[str] = None, payee: Optional[str] = None,
+                       kind: Optional[str] = None):
+    _gl_sync(db, cid)
+    return pay_svc.register(db, cid, cash_account, _d_or_none(start), _d_or_none(end), status, payee, kind)
+
+
+@v1.post("/checks", status_code=201, tags=["cash"], dependencies=[CHK_PRINT],
+         summary="1-1 Checks: a general-ledger check (lines to any accounts) or a single vendor payment")
+def post_check(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.create_payment(db, cid, body, actor[0], actor[1])
+
+
+@v1.post("/checks/print", tags=["cash"], dependencies=[CHK_PRINT],
+         summary="Print checks: assigns the next numbers for each cash account, posts the CD entries, returns the PDF")
+def post_print_checks(body: dict, db: DB, cid: CID, actor: ACTOR):
+    ids = [int(x) for x in (body.get("ids") or [])]
+    ds = pay_svc.assign_numbers(db, cid, ids, body.get("start_number"), actor[0], actor[1])
+    data = pay_svc.check_pdf(db, cid, ds)
+    return _pdf_resp(data, f"checks-{ds[0].check_number}-{ds[-1].check_number}.pdf")
+
+
+@v1.get("/checks/{check_id}", tags=["cash"], dependencies=[CHK_VIEW])
+def get_check(check_id: int, db: DB, cid: CID):
+    return pay_svc.serialize_payment(db, cid, pay_svc.get_payment(db, cid, check_id))
+
+
+@v1.get("/checks/{check_id}/pdf", tags=["cash"], dependencies=[CHK_VIEW], summary="A copy of the check (marked COPY / VOID)")
+def get_check_pdf(check_id: int, db: DB, cid: CID):
+    d = pay_svc.get_payment(db, cid, check_id)
+    return _pdf_resp(pay_svc.check_pdf(db, cid, [d], copy=True), f"check-{d.check_number or d.id}-copy.pdf")
+
+
+@v1.post("/checks/{check_id}/reprint", tags=["cash"], dependencies=[CHK_PRINT],
+         summary="Reprint a check: same number (printer jam) or a new number (the old number is recorded as spoiled)")
+def post_reprint_check(check_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    d = pay_svc.reprint(db, cid, check_id, bool(body.get("new_number")), actor[0], actor[1])
+    return _pdf_resp(pay_svc.check_pdf(db, cid, [d]), f"check-{d.check_number}.pdf")
+
+
+@v1.post("/checks/{check_id}/void", tags=["cash"], dependencies=[need("checks.void")],
+         summary="Void a check (posts a reversing CD entry on the void date; cleared checks can't be voided)")
+def post_void_check(check_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.void_payment(db, cid, check_id, body, actor[0], actor[1])
+
+
+@v1.delete("/checks/{check_id}", tags=["cash"], dependencies=[CHK_PRINT], summary="Delete an unprinted check")
+def delete_check(check_id: int, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.delete_payment(db, cid, check_id, actor[0], actor[1])
+
+
+@v1.get("/vendors", tags=["vendors"], dependencies=[need("ap.view", "checks.view")], summary="4-4 Vendors")
+def get_vendors(db: DB, cid: CID, q: Optional[str] = None):
+    return pay_svc.list_vendors(db, cid, q)
+
+
+@v1.post("/vendors", status_code=201, tags=["vendors"], dependencies=[AP_ENTER])
+def post_vendor(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.create_vendor(db, cid, body, actor[0], actor[1])
+
+
+@v1.post("/vendors/import", tags=["vendors"], dependencies=[AP_ENTER],
+         summary="Make vendor records from the names already used on receipts, bills, subcontracts and POs")
+def post_vendor_import(db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.import_vendor_names(db, cid, actor[0])
+
+
+@v1.patch("/vendors/{vendor_id}", tags=["vendors"], dependencies=[AP_ENTER])
+def patch_vendor(vendor_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.update_vendor(db, cid, vendor_id, body, actor[0], actor[1])
+
+
+@v1.post("/vendors/{vendor_id}/1099-adjustments", status_code=201, tags=["vendors"], dependencies=[AP_ENTER],
+         summary="1099 balance startup / adjustment (payments made outside this app, e.g. in QuickBooks)")
+def post_vendor_1099_adjustment(vendor_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.add_adjustment(db, cid, vendor_id, body, actor[0], actor[1])
+
+
+@v1.get("/reports/1099", tags=["vendors"], dependencies=[CHK_VIEW], summary="Year-end 1099 vendor report (data only, no e-filing)")
+def get_1099_report(db: DB, cid: CID, year: int = Query(..., ge=2000, le=2100)):
+    return pay_svc.report_1099(db, cid, year)
+
+
+@v1.get("/reports/1099/pdf", tags=["vendors"], dependencies=[CHK_VIEW])
+def get_1099_pdf(db: DB, cid: CID, year: int = Query(..., ge=2000, le=2100)):
+    return _pdf_resp(pay_svc.pdf_1099(db, cid, year), f"1099-report-{year}.pdf")
+
+
+@v1.get("/reports/1099/csv", tags=["vendors"], dependencies=[need_all("checks.print", "ap.enter")],
+        summary="1099 data file with full Federal Id#s (for a filing service) - needs Print Checks + AP entry")
+def get_1099_csv(db: DB, cid: CID, actor: ACTOR, year: int = Query(..., ge=2000, le=2100)):
+    ops.audit(db, cid, "vendor.1099_export", "vendor", None, actor[0], actor[1], {"year": year})
+    return Response(pay_svc.csv_1099(db, cid, year), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="1099-data-{year}.csv"'})
+
+
+@v1.get("/bankrec", tags=["cash"], dependencies=[CHK_VIEW],
+        summary="1-5 Bank Reconciliation: the working statement for a cash account (draft or new) with uncleared items")
+def get_bankrec(db: DB, cid: CID, cash_account: int, statement_date: Optional[str] = None, rec_id: Optional[int] = None):
+    _gl_sync(db, cid)
+    return pay_svc.rec_state(db, cid, cash_account, _d_or_none(statement_date), rec_id)
+
+
+@v1.get("/bankrec/history", tags=["cash"], dependencies=[CHK_VIEW])
+def get_bankrec_history(db: DB, cid: CID, cash_account: Optional[int] = None):
+    return pay_svc.rec_history(db, cid, cash_account)
+
+
+@v1.post("/bankrec", tags=["cash"], dependencies=[need("bankrec.manage")],
+         summary="Save the reconciliation (statement date / balance, cleared lines); finalize=true finishes it when it balances")
+def post_bankrec(body: dict, db: DB, cid: CID, actor: ACTOR):
+    _gl_sync(db, cid)
+    return pay_svc.save_rec(db, cid, body, actor[0], actor[1])
+
+
+@v1.post("/bankrec/{rec_id}/finalize", tags=["cash"], dependencies=[need("bankrec.manage")])
+def post_bankrec_finalize(rec_id: int, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.finalize_rec(db, cid, rec_id, actor[0], actor[1])
+
+
+@v1.post("/bankrec/{rec_id}/reopen", tags=["cash"], dependencies=[need("bankrec.manage")])
+def post_bankrec_reopen(rec_id: int, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.reopen_rec(db, cid, rec_id, actor[0], actor[1])
+
+
+@v1.delete("/bankrec/{rec_id}", tags=["cash"], dependencies=[need("bankrec.manage")])
+def delete_bankrec(rec_id: int, db: DB, cid: CID, actor: ACTOR):
+    return pay_svc.delete_draft(db, cid, rec_id, actor[0], actor[1])
+
+
+@v1.get("/bankrec/{rec_id}/report.pdf", tags=["cash"], dependencies=[CHK_VIEW], summary="Reconciliation report (PDF)")
+def get_bankrec_pdf(rec_id: int, db: DB, cid: CID):
+    return _pdf_resp(pay_svc.rec_report_pdf(db, cid, rec_id), f"bank-reconciliation-{rec_id}.pdf")
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

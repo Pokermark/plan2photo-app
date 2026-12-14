@@ -402,11 +402,11 @@ Every money number on **Job Costing** (the Budget vs Actual by CSI Division tabl
 **General ledger (Accounting > Chart of Accounts / Trial Balance / GL Inquiry / Journal)**:
 - Whole-number accounts in Sage-style ranges (1000s cash/assets, 2000s liabilities, 3000s equity, 4000s operating income, 5000s direct job expense with Sage cost types 1 Material, 2 Labor, 3 Equipment, 4 Subcontract, 5 Other, 6000s equipment/shop, 7000s overhead, 8000s administrative, 9000s other). Ranges and accounts are editable; numbers lock after posting. AR (1110) and AP (2000) are dedicated controlling accounts (no direct journal entries).
 - Double-entry journal with 12 posting periods + period 0 (starting balances), period close/reopen, void = reversing entry.
-- Existing invoices (AR/CR), approved receipts and bills (AP/CD), subcontractor draws (SC/CD), approved timesheets (PR) and actual cost entries post automatically; a changed source is reversed and re-posted. Every journal line drills down to its source record. **The QuickBooks Online sync is unchanged.** Mississippi contractor's tax stays in tax.py (x1.0362694, commercial over $10K) and is not posted.
+- Existing invoices (AR/CR), approved receipts and bills (AP/CD), subcontractor draws (SC/CD), approved timesheets (PR) and actual cost entries post automatically; a changed source is reversed and re-posted. Every journal line drills down to its source record. **The QuickBooks Online sync is unchanged.** Mississippi contractor's tax stays in tax.py (x1.0362694, commercial over $10K); from v8.13.0 the tax part of each taxable billing is credited to 2200.
 
 **Sources**: help-sage100contractor.na.sage.com (About account ranges, Prebuilt chart of accounts, Ledger and subsidiary accounts, About controlling accounts, About security groups, Setting up window and menu-level security, About setting command security, Setting up user names and passwords); sage100contractorhelp.sagecre.com (1-8 General Ledger Setup, Setting up cost types, Setting up security groups, access rights for window/menu security); Sage 100 Contractor 19.5 User's Guide; Sage KB 223924550037507.
 
-**Not confirmed / not built yet**: exact account numbers in Sage's prebuilt General Contractor chart (ours is a standard layout in Sage's ranges); exact Sage GL source codes; how Sage combines rights across several groups (we grant a right if any permitted group has it); job-level security, exclusive access and field-level security; trial balance ignores GL source security; labor burden, AIA pay apps and JobTread payments are not posted to the GL.
+**Not confirmed / not built yet**: exact account numbers in Sage's prebuilt General Contractor chart (ours is a standard layout in Sage's ranges); exact Sage GL source codes; how Sage combines rights across several groups (we grant a right if any permitted group has it); job-level security, exclusive access and field-level security; trial balance ignores GL source security. (Labor burden, AIA pay apps and JobTread payments post from v8.13.0.)
 
 ## Phase 28 (v8.12.0): Calhoun Field app for crews + a readable phone tab bar
 
@@ -430,3 +430,38 @@ Every money number on **Job Costing** (the Budget vs Actual by CSI Division tabl
 
 **Tests:** tests/test_phase28_field_app.py (settings and overrides, the field-only route walk over the whole OpenAPI list, clock / receipt / photo / note flows, notes dedupe, own-entries isolation, pages / manifest / service worker, Spanish coverage, tab bar). Older suites keep the seeded demo field login on the full app (an explicit Field app = Full app override in tests/conftest.py) so their field-role checks still test the legacy role; the new suite tests the field-only behaviour.
 
+
+
+## Phase 29 (v8.13.0): Sage-style cash - vendor payments, checks, bank reconciliation, 1099s + more GL postings
+
+New Accounting sub-tabs (owner and bookkeeper by default; PMs keep AP view only). They are modeled on Sage 100 Contractor's windows (4-3 Vendor Payments, 1-1 Checks, 1-5 Bank Reconciliation, 4-4 Vendors). The window numbers are labels only; we have not checked them against a live copy of Sage.
+
+- **Vendor Payments & Checks.** Lists everything still owed: approved bills and vendor-account receipts, reimbursable receipts (paid to the employee), approved sub pay apps (net) and, if you turn it on, retainage held. Tick items and change an amount to pay part of a bill. You get one payment per payee, paid by check (printed later), EFT or a hand-written check (you enter its number).
+  - An item is marked paid only when it's paid in full. Sub pay apps then move to Paid through the normal approved-to-paid step, so QuickBooks and AP aging stay right.
+  - **Write a Check (1-1)** records a check with lines to any non-controlling ledger account. Job-cost accounts need a job.
+- **Checks to Print.** Checks get numbered per cash account (1000-1099) from that account's next check number. You can also type a starting number. Used and spoiled numbers are never reused. The PDF is laid out for standard top-check stock: check on top, then two stubs listing each bill, job, gross, retainage and amount.
+  - **Check Setup** holds, per account: bank name, next number, company name and address, stub detail, print offsets, and whether to print the number.
+  - The MICR line is not printed; use pre-printed bank stock.
+- **Check Register.** Filter by account, date, status and payee. Each check offers a copy PDF, reprint on the same number, reprint on a new number (the old number is logged as spoiled), and void.
+  - Voiding needs the new Void right (checks.void) and posts a reversing CD entry on the void date. The paid items open up again.
+  - A check cleared on a finished reconciliation can't be voided or renumbered.
+- **GL posting (CD).** A printed check, EFT or hand-written check posts Dr 2000 AP, 2040 Employee Reimbursements, 2010 Retainage Payable or the 1-1 lines, and Cr the cash account. Unprinted checks post nothing. When a payment covers an item, the old "marked paid" CD entry for that item is skipped, so nothing is paid twice.
+- **Bank Reconciliation.** Pick a cash account, statement date and statement balance, then tick cleared transactions. Reversal pairs and voided checks that haven't cleared are hidden.
+  - The screen shows beginning balance (the last finished statement's balance), cleared deposits and payments, cleared balance, difference, outstanding checks, deposits in transit and book balance.
+  - **Save (trial)** keeps a draft. **Finish** works only at a zero difference and produces the report PDF. Only the latest finished statement can be reopened.
+- **Vendors & 1099s.** Vendor records hold legal name, address, Federal Id# (masked everywhere except the CSV), EIN/SSN, and a 1099 flag. **Import vendor names** builds records from names already used on receipts, subcontracts and POs.
+  - The 1099 report for a calendar year adds up:
+    - printed and issued checks and EFTs to the vendor
+    - pay apps and bills marked paid outside this screen
+    - startup and adjustment amounts (enter payments made in QuickBooks earlier in the year)
+  - Card payments are left out; they go on the 1099-K.
+  - 1099-NEC threshold: $600 through tax year 2025, $2,000 from tax year 2026 (One Big Beautiful Bill Act; IRS Instructions for Forms 1099-MISC and 1099-NEC, irs.gov/instructions/i1099mec). Confirm with your tax preparer.
+  - You get a PDF and a CSV for a filing service. The CSV needs Print Checks plus AP entry, and each export is logged. **No e-filing.**
+- **New GL postings.** Each can be turned off in General Ledger Setup, under Posting Options.
+  - Labor burden on approved labor: Dr 5250 by job, CSI and cost type 2; Cr 2170 Accrued Labor Burden, at the Phase 19 burden %. Payroll (8.14) moves actual employer taxes out of 2170.
+  - AIA pay apps (submitted, approved, paid): AR Dr 1110 / Cr 4000 for each period's work and stored materials. When paid, CR Dr 1000 / Cr 1110 for the payment due. An app is skipped when a progress invoice on the same job has the same draw number.
+  - MS contractor's tax: on taxable jobs (commercial over $10K, per tax.py), each billing's tax share (gross - gross / 1.0362694) is credited to 2200 MS Contractor's Tax Payable instead of 4000. **Have a CPA confirm this treatment.**
+  - JobTread payments: post only the portion not already posted by a paid invoice or bill here. Payments with no matching document go to 1090 Startup Clearing for review.
+- New accounts 2170 Accrued Labor Burden and 2190 Other Payroll Deductions are added to existing books automatically (only if the number is free), along with new posting accounts.
+- New rights: checks.void (Void) and bankrec.manage (Save). The security items appear under "Cash & Checks" and "Payroll".
+- Migrations are additive: new tables, plus gl_settings.options added at startup. **The QuickBooks sync is unchanged.**

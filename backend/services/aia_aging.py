@@ -193,6 +193,8 @@ def _jobs(session: Session, company_id: int) -> dict[int, m.Job]:
 def ap_items(session: Session, company_id: int, as_of: date) -> tuple[list[dict], dict[str, dict]]:
     jobs = _jobs(session, company_id)
     rows: list[dict] = []
+    from .payables import applied_map                  # Phase 29: partial vendor payments reduce what is still owed
+    applied = applied_map(session, company_id)
     for r in session.scalars(select(m.Receipt).where(m.Receipt.company_id == company_id, m.Receipt.status == "approved",
                                                      m.Receipt.paid_date.is_(None)).order_by(m.Receipt.receipt_date, m.Receipt.id)):
         jt = (r.external_ref or "").startswith("jobtread:") or r.jobtread_document_id is not None
@@ -203,7 +205,7 @@ def ap_items(session: Session, company_id: int, as_of: date) -> tuple[list[dict]
         rows.append(_row("vendor_bill" if jt else ("reimbursement" if reimb else "receipt"), r.id, party, jobs.get(r.job_id),
                          ("JobTread vendor bill" if jt else ("Reimbursable receipt" if reimb else "On-account receipt"))
                          + (f" - {r.description}" if r.description else ""), r.receipt_date, r.receipt_date + timedelta(days=30),
-                         _d(r.amount), as_of, {"csi_division": r.csi_code}))
+                         _d(r.amount) - applied.get(("receipt", r.id), ZERO), as_of, {"csi_division": r.csi_code}))
     subs = {s.id: s for s in session.scalars(select(m.Subcontract).where(m.Subcontract.company_id == company_id))}
     retainage: dict[str, dict] = defaultdict(lambda: {"amount": ZERO})
     for d in session.scalars(select(m.SubcontractorDraw).where(m.SubcontractorDraw.company_id == company_id)
@@ -219,7 +221,7 @@ def ap_items(session: Session, company_id: int, as_of: date) -> tuple[list[dict]
             continue
         rows.append(_row("sub_draw", d.id, name, jobs.get(d.job_id), f"Sub pay app #{d.draw_number} ({d.status}) - net of "
                          f"{_f(d.retainage_held):,.2f} retainage", d.invoice_date, d.invoice_date + timedelta(days=30),
-                         _d(d.net_payable), as_of, {"status": d.status, "csi_division": d.csi_code,
+                         _d(d.net_payable) - applied.get(("draw", d.id), ZERO), as_of, {"status": d.status, "csi_division": d.csi_code,
                                                     "gross_amount": _f(d.gross_amount), "retainage_held": _f(d.retainage_held)}))
     for c in session.scalars(select(m.Commitment).where(m.Commitment.company_id == company_id,
                                                         m.Commitment.status.in_(("open", "closed")))):
