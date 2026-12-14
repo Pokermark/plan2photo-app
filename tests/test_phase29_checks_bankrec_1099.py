@@ -322,7 +322,7 @@ def test_upgrade_adds_new_accounts_to_existing_books(seeded):
         s.flush()
         gl.ensure_gl(s, cid)
         assert {a.number for a in s.scalars(select(m.GlAccount).where(m.GlAccount.number.in_((2170, 2190))))} == {2170, 2190}
-        assert st.posting_accounts["labor_burden"] == 5250 and "p29" in st.options["upgraded"]
+        assert st.posting_accounts["labor_burden"] == 5250 and "p30" in st.options["upgraded"]
 
 
 # ----------------------------------------------------------------------------- UI wiring, Spanish, service worker, version
@@ -345,10 +345,10 @@ def test_ui_wiring_desktop_phone_spanish_and_version(client):
     missing = sorted(w for w in want if w.lower() not in ph)
     assert not missing, missing
     sw = (fe / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.13.0"' in sw and '"/payables.js"' in sw and '"/payables.css"' in sw
+    assert 'const VERSION = "co-shell-v8.14.0"' in sw and '"/payables.js"' in sw and '"/payables.css"' in sw
     from backend import __version__
-    assert __version__ == "8.13.0" and client.get("/health").json()["version"] == "8.13.0"
-    assert 'version = "8.13.0"' in (root / "pyproject.toml").read_text()
+    assert __version__ == "8.14.0" and client.get("/health").json()["version"] == "8.14.0"
+    assert 'version = "8.14.0"' in (root / "pyproject.toml").read_text()
 
 
 def test_check_amount_words_and_threshold():

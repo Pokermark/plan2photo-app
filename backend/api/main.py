@@ -2554,6 +2554,149 @@ def get_bankrec_pdf(rec_id: int, db: DB, cid: CID):
     return _pdf_resp(pay_svc.rec_report_pdf(db, cid, rec_id), f"bank-reconciliation-{rec_id}.pdf")
 
 
+# ============================================================================= Phase 30 (v8.14.0): payroll (Sage 5-x)
+from ..services import payroll as pr_svc  # noqa: E402
+
+PR_VIEW, PR_ENTER, PR_SETUP = need("payroll.view"), need("payroll.enter"), need("payroll.setup")
+
+
+@v1.get("/payroll/settings", tags=["payroll"], dependencies=[PR_VIEW], summary="5-6 Payroll Setup + withholding tables (with sources)")
+def get_payroll_settings(db: DB, cid: CID):
+    return pr_svc.settings_json(db, cid)
+
+
+@v1.patch("/payroll/settings", tags=["payroll"], dependencies=[PR_SETUP])
+def patch_payroll_settings(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.update_settings(db, cid, body, actor[0], actor[1])
+
+
+@v1.put("/payroll/tax-tables/{jurisdiction}/{year}", tags=["payroll"], dependencies=[PR_SETUP],
+        summary="Enter / replace a withholding table (fed or ms) for a year, with its source")
+def put_payroll_tax_table(jurisdiction: str, year: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.put_table(db, cid, jurisdiction, year, body, actor[0], actor[1])
+
+
+@v1.get("/payroll/employees", tags=["payroll"], dependencies=[PR_VIEW], summary="Employees' payroll setup (SSN / bank masked)")
+def get_payroll_employees(db: DB, cid: CID):
+    return pr_svc.list_employees(db, cid)
+
+
+@v1.patch("/payroll/employees/{employee_id}", tags=["payroll"], dependencies=[PR_SETUP],
+          summary="Pay rate, frequency, W-4 (2020+), MS 89-350, direct deposit")
+def patch_payroll_employee(employee_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.update_employee(db, cid, employee_id, body, actor[0], actor[1])
+
+
+@v1.get("/payroll/runs", tags=["payroll"], dependencies=[PR_VIEW])
+def get_payroll_runs(db: DB, cid: CID):
+    return pr_svc.list_runs(db, cid)
+
+
+@v1.post("/payroll/runs", status_code=201, tags=["payroll"], dependencies=[PR_ENTER],
+         summary="Start a payroll: paychecks from approved timesheets in the period + salaries (draft)")
+def post_payroll_run(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.create_run(db, cid, body, actor[0], actor[1])
+
+
+@v1.get("/payroll/runs/{run_id}", tags=["payroll"], dependencies=[PR_VIEW])
+def get_payroll_run(run_id: int, db: DB, cid: CID):
+    return pr_svc.serialize_run(db, cid, pr_svc._run(db, cid, run_id))
+
+
+@v1.delete("/payroll/runs/{run_id}", tags=["payroll"], dependencies=[PR_ENTER])
+def delete_payroll_run(run_id: int, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.delete_run(db, cid, run_id, actor[0], actor[1])
+
+
+@v1.post("/payroll/runs/{run_id}/recalc", tags=["payroll"], dependencies=[PR_ENTER])
+def post_payroll_recalc(run_id: int, db: DB, cid: CID):
+    return pr_svc.recalc_run(db, cid, run_id)
+
+
+@v1.post("/payroll/runs/{run_id}/import", tags=["payroll"], dependencies=[PR_ENTER],
+         summary="Import tax amounts from a payroll service (CSV text: employee + fit, ss_ee, medicare_ee, ms_wh, ...)")
+def post_payroll_import(run_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.import_amounts(db, cid, run_id, str(body.get("csv") or ""), actor[0], actor[1])
+
+
+@v1.post("/payroll/runs/{run_id}/finalize", tags=["payroll"], dependencies=[PR_ENTER],
+         summary="Final: posts one PR journal entry per paycheck and makes the paychecks / direct-deposit advices")
+def post_payroll_finalize(run_id: int, db: DB, cid: CID, actor: ACTOR):
+    out = pr_svc.finalize_run(db, cid, run_id, actor[0], actor[1])
+    _gl_sync(db, cid)
+    return out
+
+
+@v1.post("/payroll/runs/{run_id}/print", tags=["payroll"], dependencies=[need_all("payroll.enter", "checks.print")],
+         summary="Print paychecks (numbers from the payroll cash account) and direct-deposit advices (PDF)")
+def post_payroll_print(run_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    data = pr_svc.paycheck_pdf(db, cid, run_id, body.get("start_number"), actor[0], actor[1])
+    return _pdf_resp(data, f"paychecks-{run_id}.pdf")
+
+
+@v1.get("/payroll/runs/{run_id}/dd.csv", tags=["payroll"], dependencies=[PR_SETUP], summary="Direct deposit list (CSV)")
+def get_payroll_dd_csv(run_id: int, db: DB, cid: CID, actor: ACTOR):
+    ops.audit(db, cid, "payroll.dd_export", "payroll_run", run_id, actor[0], actor[1], {"format": "csv"})
+    return Response(pr_svc.dd_csv(db, cid, run_id), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="direct-deposit-{run_id}.csv"'})
+
+
+@v1.get("/payroll/runs/{run_id}/dd.ach", tags=["payroll"], dependencies=[PR_SETUP],
+        summary="Direct deposit NACHA PPD file - send a prenote / test file to your bank before using it live")
+def get_payroll_dd_ach(run_id: int, db: DB, cid: CID, actor: ACTOR):
+    ops.audit(db, cid, "payroll.dd_export", "payroll_run", run_id, actor[0], actor[1], {"format": "nacha"})
+    return Response(pr_svc.dd_nacha(db, cid, run_id), media_type="text/plain",
+                    headers={"Content-Disposition": f'attachment; filename="direct-deposit-{run_id}.ach"'})
+
+
+@v1.patch("/payroll/paychecks/{paycheck_id}", tags=["payroll"], dependencies=[PR_ENTER],
+          summary="Other pay, check / direct deposit, tax overrides (draft payroll only)")
+def patch_paycheck(paycheck_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return pr_svc.update_paycheck(db, cid, paycheck_id, body, actor[0], actor[1])
+
+
+@v1.get("/payroll/paychecks/{paycheck_id}/time", tags=["payroll"], dependencies=[PR_VIEW])
+def get_paycheck_time(paycheck_id: int, db: DB, cid: CID):
+    pr_svc._pc(db, cid, paycheck_id)
+    return pr_svc.time_lines(db, cid, paycheck_id)
+
+
+@v1.post("/payroll/paychecks/{paycheck_id}/void", tags=["payroll"], dependencies=[need_all("payroll.enter", "checks.void")],
+         summary="Void a paycheck: reversing PR entry on the void date; its time can be paid again")
+def post_void_paycheck(paycheck_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    out = pr_svc.void_paycheck(db, cid, paycheck_id, body, actor[0], actor[1])
+    _gl_sync(db, cid)
+    return out
+
+
+@v1.get("/payroll/reports/{kind}", tags=["payroll"], dependencies=[PR_VIEW],
+        summary="Payroll exports for your payroll service (no e-filing): register, 941, 940, ms-withholding, ms-ui, w2")
+def get_payroll_report(kind: str, db: DB, cid: CID, p: P, actor: ACTOR, year: int = Query(2026, ge=2000, le=2100),
+                       quarter: Optional[int] = None, start: Optional[str] = None, end: Optional[str] = None,
+                       format: str = "json"):
+    reveal = format == "csv" and p.can("payroll.setup")
+    if kind == "register":
+        d = pr_svc.register_report(db, cid, _d_or_none(start) or date(year, 1, 1), _d_or_none(end) or date(year, 12, 31))
+    elif kind == "941":
+        d = pr_svc.report_941(db, cid, year, quarter or 1)
+    elif kind == "940":
+        d = pr_svc.report_940(db, cid, year)
+    elif kind == "ms-withholding":
+        d = pr_svc.report_ms_withholding(db, cid, year, quarter)
+    elif kind == "ms-ui":
+        d = pr_svc.report_ms_ui(db, cid, year, quarter or 1, reveal)
+    elif kind == "w2":
+        d = {**pr_svc.report_w2(db, cid, year), "rows": pr_svc._w2_rows(db, cid, year, reveal)}
+    else:
+        raise HTTPException(404, "Unknown payroll report")
+    if format != "csv":
+        return d
+    if reveal:
+        ops.audit(db, cid, "payroll.export", "payroll_report", None, actor[0], actor[1], {"kind": kind, "year": year, "quarter": quarter})
+    body = pr_svc.to_csv(d["rows"]) if d.get("rows") else pr_svc.summary_csv(d)
+    return Response(body, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="payroll-{kind}-{year}.csv"'})
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

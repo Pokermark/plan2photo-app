@@ -465,3 +465,65 @@ New Accounting sub-tabs (owner and bookkeeper by default; PMs keep AP view only)
 - New accounts 2170 Accrued Labor Burden and 2190 Other Payroll Deductions are added to existing books automatically (only if the number is free), along with new posting accounts.
 - New rights: checks.void (Void) and bankrec.manage (Save). The security items appear under "Cash & Checks" and "Payroll".
 - Migrations are additive: new tables, plus gl_settings.options added at startup. **The QuickBooks sync is unchanged.**
+
+
+## Phase 30 (v8.14.0): Sage-style payroll (replacing QuickBooks payroll)
+
+There is a new **Payroll** tab under Accounting (owner and bookkeeper; PMs get none). It is modeled on Sage 100 Contractor's 5-1 Payroll Records, 5-2 Employees and 5-6 Payroll Setup. The window numbers are labels only and have not been checked against Sage.
+
+**Employee payroll setup**
+- Pay rate and type: actual hourly wage or salary per period.
+- Pay frequency.
+- Legal name, address and SSN. The SSN is masked everywhere except CSV exports, and only Payroll Setup users get those.
+- Federal W-4 (2020 or later): filing status, Step 2 checkbox, Step 3, 4(a), 4(b), 4(c), exempt.
+- Mississippi 89-350: status, dollar exemption, extra, exempt.
+- One after-tax deduction.
+- Direct deposit: routing (check digit validated) and account (masked).
+
+**Payroll runs**
+- **Start Payroll** picks a period, check date and frequency. It builds a draft paycheck for each employee who is on payroll at that frequency, using that employee's approved timesheet lines (time clock and timesheets) in the period, plus salaries.
+- Each timesheet line can be paid once. Voiding a paycheck frees its lines.
+- Employees who have time but no payroll setup are listed as skipped.
+- On a draft you can:
+  - add other pay with a memo
+  - switch between check and direct deposit
+  - override any tax amount
+  - import amounts from a payroll service (CSV with employee plus fit, ss_ee, medicare_ee, ms_wh, other_deductions, ss_er, medicare_er, futa, suta)
+- **Finish Payroll** refuses while any tax is missing, for example when there's no table for the year.
+- **Print Paychecks** numbers checks from the payroll cash account (1002 by default) and prints direct-deposit advices as NON-NEGOTIABLE. Both go on top-check stock, with stubs showing hours, earnings, each tax, net, and year-to-date.
+- Direct-deposit list (CSV) and **NACHA PPD file**: 94-character records blocked to 10, with your bank's routing, immediate origin and company ID entered in Payroll Setup. **Send a prenote / test file to your bank before using it live; it has not been tested with a bank.**
+
+**Tax math** (from the seeded tables; each table keeps its source and is editable in Payroll Setup)
+- **Federal:** IRS Pub 15-T Worksheet 1A, the annual percentage method for automated payroll (W-4 2020 or later).
+  - Seeded for 2026 from Pub 15-T (2026) and for 2027 from Pub 15-T (2027), dated Dec 2, 2026 (irs.gov/pub/irs-pdf/p15t.pdf).
+  - The tables were parsed from the PDFs and spot-checked.
+- **Mississippi:** annual wages - standard deduction (Single 2,300 / Married 4,600 / Head of Family 3,400) - the 89-350 exemption; 0% on the first $10,000 and 4.0% above, divided by pay periods.
+  - Source: DOR Pub 89-700-25-1 (Rev. 07/25), tax year 2026 (dor.ms.gov).
+  - The DOR's printed tables are wage brackets, so the formula can differ by a few cents.
+  - **The Mississippi 2027 table is not published yet.** Enter it under Payroll Setup > + Add withholding table, or import or override the amounts. A 2027 payroll can't be finished without one of those.
+- **Social Security** 6.2% up to the wage base: 2026 $184,500, 2027 $192,300 (SSA, ssa.gov/oact/COLA/cbb.html).
+- **Medicare** 1.45%, plus 0.9% withheld from the employee on year-to-date wages over $200,000.
+- **FUTA** 0.6% on the first $7,000. This assumes the full state credit; confirm each year that Mississippi is not a credit-reduction state.
+- **MS SUTA:** the rate MDES assigned you and the wage base. The default of 14,000 needs confirming. SUTA stays $0 until you enter the rate.
+- **Not handled:** pre-tax deductions (401(k), health), garnishments, multiple states, tips, and fringe benefits.
+
+**GL (source PR)** — one entry per final paycheck, dated the check date:
+- Dr 2180 for what the timesheets accrued.
+- Dr or Cr 5200 per job and CSI for the difference between the actual wage and the job-cost rate. Job cost ends up at actual pay.
+- Dr 8100 for salary and other pay.
+- Cr 2110 FIT, 2120 employee SS and Medicare, 2150 MS withholding, 2190 other deductions, and cash (1002) for net.
+- Employer taxes: Dr 2170 Accrued Labor Burden; Cr 2120 (employer SS and Medicare), 2130 FUTA, 2140 SUTA. If the burden % posted on labor doesn't match actual employer taxes plus insurance, a balance builds up in 2170; true it up with a journal entry.
+- A voided paycheck posts the reversal on its void date.
+- Paychecks appear in the check register and in bank reconciliation. They can only be voided from Payroll; a cleared paycheck can't be voided.
+
+**Reports (data only; nothing is e-filed)**
+- payroll register
+- 941 quarterly worksheet: lines 2, 3, 5a, 5c, 5d and 6, plus monthly liability
+- 940 summary
+- Mississippi withholding by month (for 89-105)
+- Mississippi UI quarterly wage report data
+- W-2 data: boxes 1-6 and 15-17
+
+Each report can be viewed or downloaded as CSV.
+
+**Rights:** payroll.view, payroll.enter, and the new payroll.setup (Save). Printing needs Print Checks; voiding needs Void.

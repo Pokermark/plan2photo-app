@@ -869,6 +869,7 @@
       <button type="button" role="tab" data-acct-sub="cash-reg" data-perm="checks.view">&#129534; Check Register</button>
       <button type="button" role="tab" data-acct-sub="cash-rec" data-perm="checks.view">&#127974; Bank Reconciliation</button>
       <button type="button" role="tab" data-acct-sub="cash-1099" data-perm="checks.view|ap.view">&#128199; Vendors &amp; 1099s</button>
+      <button type="button" role="tab" data-acct-sub="payroll" data-perm="payroll.view">&#128119; Payroll</button>
     </div>
 
 
@@ -1009,6 +1010,65 @@
           <button type="button" class="ghost sm" id="venImport" data-perm="ap.enter">Import vendor names</button></span></div>
         <input type="search" id="venSearch" placeholder="Search vendors" aria-label="Search vendors" autocomplete="off">
         <div class="tablewrap"><table class="costing gl-table" id="venTable"></table></div>
+      </div>
+    </div>
+    <!-- Phase 30 (v8.14.0): Sage 100 Contractor-style payroll (5-1 Payroll Records, 5-2 Employees, 5-6 Payroll Setup, reports) -->
+    <div class="acct-pane" data-acct-pane="payroll" hidden>
+      <div class="panel">
+        <div class="panel-h"><h2>Payroll</h2>
+          <span class="acct-toolbar"><button type="button" class="primary sm" id="prNewBtn" data-perm="payroll.enter">+ Start Payroll</button></span></div>
+        <form id="prNewForm" class="acct-filters pay-filters" hidden autocomplete="off">
+          <label class="gl-inline">Period start <input type="date" name="period_start" required></label>
+          <label class="gl-inline">Period end <input type="date" name="period_end" required></label>
+          <label class="gl-inline">Check date <input type="date" name="check_date" required></label>
+          <label class="gl-inline">Pay frequency <select name="frequency"><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Monthly</option></select></label>
+          <button type="submit" class="ok sm">Create</button><button type="button" class="ghost sm" id="prNewCancel">Cancel</button>
+        </form>
+        <p class="fine">Paychecks are built from approved timesheet lines (time clock and timesheets) in the period plus salaries. Each line is paid once. Finishing a payroll posts it to the general ledger (PR) and makes the paychecks and direct-deposit advices.</p>
+        <div class="tablewrap"><table class="costing gl-table" id="prRuns"></table></div>
+      </div>
+      <div class="panel" id="prRunPanel" hidden>
+        <div class="panel-h"><h2 id="prRunTitle">Payroll Records</h2>
+          <span class="acct-toolbar">
+            <button type="button" class="ghost sm" id="prRecalc" data-perm="payroll.enter">Recalculate</button>
+            <label class="ghost sm pr-file" data-perm="payroll.enter">Import tax amounts (CSV)<input type="file" id="prImport" accept=".csv,text/csv" hidden></label>
+            <button type="button" class="primary sm" id="prFinal" data-perm="payroll.enter">Finish Payroll</button>
+            <label class="gl-inline" id="prStartWrap">Starting check # <input type="number" id="prStart" min="1" step="1" placeholder="next"></label>
+            <button type="button" class="primary sm" id="prPrint" data-perm="checks.print">Print Paychecks</button>
+            <button type="button" class="ghost sm" id="prDdCsv" data-perm="payroll.setup">Direct deposit list (CSV)</button>
+            <button type="button" class="ghost sm" id="prDdAch" data-perm="payroll.setup">Direct deposit file (NACHA)</button>
+            <button type="button" class="ghost sm" id="prDelete" data-perm="payroll.enter">Delete draft</button></span></div>
+        <div class="acct-kpis" id="prKpis" role="status"></div>
+        <div class="gl-warn" id="prWarn" hidden></div>
+        <div class="tablewrap"><table class="costing gl-table" id="prChecks"></table></div>
+        <p class="fine">Tax amounts come from the withholding tables in Payroll Setup. You can change any amount on a draft paycheck, or import the amounts your payroll service figured. Changed amounts are marked.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Employees - Payroll Setup</h2></div>
+        <div class="tablewrap"><table class="costing gl-table" id="prEmps"></table></div>
+        <p class="fine">Pay rate is the actual wage. The job-cost rate on the Setup tab stays as it is; payroll moves the difference into job cost when the paycheck is final.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Payroll Reports</h2>
+          <span class="acct-toolbar"><label class="gl-inline">Year <input type="number" id="prRepYear" min="2000" max="2100" step="1"></label>
+          <label class="gl-inline">Quarter <select id="prRepQ"><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option></select></label></span></div>
+        <div class="rec-tools" id="prRepBtns">
+          <button type="button" class="ghost sm" data-prrep="register">Payroll register</button>
+          <button type="button" class="ghost sm" data-prrep="941">941 worksheet</button>
+          <button type="button" class="ghost sm" data-prrep="940">940 summary</button>
+          <button type="button" class="ghost sm" data-prrep="ms-withholding">MS withholding</button>
+          <button type="button" class="ghost sm" data-prrep="ms-ui">MS unemployment wages</button>
+          <button type="button" class="ghost sm" data-prrep="w2">W-2 data</button></div>
+        <div class="tablewrap"><table class="costing gl-table" id="prRep"></table></div>
+        <div class="acts pay-acts"><button type="button" class="ghost sm" id="prRepCsv" hidden>Download CSV</button></div>
+        <p class="fine">Data for your payroll service or tax preparer. Nothing is e-filed. Full Social Security numbers appear only in CSV downloads, and only for Payroll Setup users.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Payroll Setup</h2>
+          <span class="acct-toolbar"><button type="button" class="ghost sm" id="prSetupBtn" data-perm="payroll.setup">Edit Payroll Setup</button></span></div>
+        <div class="gl-warn" id="prSetWarn" hidden></div>
+        <div class="tablewrap"><table class="costing gl-table" id="prTables"></table></div>
+        <div class="acts-left"><button type="button" class="ghost sm" id="prAddTable" data-perm="payroll.setup">+ Add withholding table</button></div>
       </div>
     </div>
     <div class="acct-pane active" data-acct-pane="ledger">
@@ -1334,6 +1394,107 @@
     <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="venCancel">Cancel</button></div>
   </form>
 </dialog>
+<dialog id="prPcDlg" class="acct-dlg gl-dlg" aria-labelledby="prPcTitle">
+  <form id="prPcForm" class="form" autocomplete="off" novalidate>
+    <h2 id="prPcTitle">Paycheck</h2>
+    <div class="gl-grid2">
+      <label>Other pay (bonus, salary adjustment)<input name="other_pay" type="number" step="0.01"></label>
+      <label>Other pay memo<input name="other_pay_memo" maxlength="120"></label>
+      <label>Pay by<select name="method"><option value="check">Check</option><option value="dd">Direct deposit</option></select></label>
+    </div>
+    <h3 class="gl-h3">Tax amounts (leave blank to use the figured amount)</h3>
+    <div class="gl-grid2" id="prPcTaxes"></div>
+    <div class="tablewrap"><table class="costing gl-table" id="prPcTime"></table></div>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="prPcCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="prEmpDlg" class="acct-dlg gl-dlg" aria-labelledby="prEmpTitle">
+  <form id="prEmpForm" class="form" autocomplete="off" novalidate>
+    <h2 id="prEmpTitle">Employee Payroll Setup</h2>
+    <label class="gl-inline"><input type="checkbox" name="on_payroll"> On payroll</label>
+    <div class="gl-grid2">
+      <label>Legal name<input name="legal_name" maxlength="200"></label>
+      <label>Social Security number<input name="ssn" maxlength="11" placeholder="leave blank to keep"></label>
+      <label>Address<input name="address1" maxlength="200"></label>
+      <label>City<input name="city" maxlength="100"></label>
+      <label>State<input name="state" maxlength="2"></label>
+      <label>ZIP<input name="zip" maxlength="10"></label>
+      <label>Hire date<input name="hire_date" type="date"></label>
+      <label>Pay type<select name="pay_type"><option value="hourly">Hourly</option><option value="salary">Salary</option></select></label>
+      <label>Hourly pay rate<input name="hourly_rate" type="number" step="0.01" min="0"></label>
+      <label>Salary per pay period<input name="salary_per_period" type="number" step="0.01" min="0"></label>
+      <label>Pay frequency<select name="frequency"><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Monthly</option></select></label>
+    </div>
+    <h3 class="gl-h3">Federal W-4 (2020 or later)</h3>
+    <div class="gl-grid2">
+      <label>Filing status (Step 1c)<select name="fed_filing_status"><option value="single">Single or married filing separately</option><option value="mfj">Married filing jointly</option><option value="hoh">Head of household</option></select></label>
+      <label class="gl-inline"><input type="checkbox" name="fed_step2"> Step 2 box checked (two jobs)</label>
+      <label>Step 3 dependents amount (yearly)<input name="fed_dependents" type="number" step="0.01" min="0"></label>
+      <label>Step 4(a) other income (yearly)<input name="fed_other_income" type="number" step="0.01" min="0"></label>
+      <label>Step 4(b) deductions (yearly)<input name="fed_deductions" type="number" step="0.01" min="0"></label>
+      <label>Step 4(c) extra withholding per check<input name="fed_extra" type="number" step="0.01" min="0"></label>
+      <label class="gl-inline"><input type="checkbox" name="fed_exempt"> Exempt from federal withholding</label>
+    </div>
+    <h3 class="gl-h3">Mississippi 89-350</h3>
+    <div class="gl-grid2">
+      <label>Filing status<select name="ms_filing_status"><option value="single">Single</option><option value="married">Married</option><option value="hoh">Head of family</option></select></label>
+      <label>Total exemption claimed ($)<input name="ms_exemption" type="number" step="0.01" min="0"></label>
+      <label>Extra withholding per check<input name="ms_extra" type="number" step="0.01" min="0"></label>
+      <label class="gl-inline"><input type="checkbox" name="ms_exempt"> Exempt from Mississippi withholding</label>
+    </div>
+    <h3 class="gl-h3">Deductions and direct deposit</h3>
+    <div class="gl-grid2">
+      <label>After-tax deduction per check<input name="other_deduction" type="number" step="0.01" min="0"></label>
+      <label>Deduction name<input name="other_deduction_label" maxlength="60"></label>
+      <label class="gl-inline"><input type="checkbox" name="dd_enabled"> Direct deposit</label>
+      <label>Account type<select name="dd_account_type"><option value="checking">Checking</option><option value="savings">Savings</option></select></label>
+      <label>Routing number<input name="dd_routing" maxlength="9" inputmode="numeric" placeholder="leave blank to keep"></label>
+      <label>Account number<input name="dd_account" maxlength="17" inputmode="numeric" placeholder="leave blank to keep"></label>
+    </div>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="prEmpCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="prSetDlg" class="acct-dlg gl-dlg" aria-labelledby="prSetTitle">
+  <form id="prSetForm" class="form" autocomplete="off" novalidate>
+    <h2 id="prSetTitle">Payroll Setup</h2>
+    <div class="gl-grid2">
+      <label>Payroll cash account<input name="cash_account" type="number" min="1000" max="1099"></label>
+      <label>Usual pay frequency<select name="frequency"><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Monthly</option></select></label>
+      <label>MS unemployment (SUTA) rate %<input name="suta_rate" type="number" step="0.001" min="0" max="20"></label>
+      <label>SUTA wage base<input name="suta_wage_base" type="number" step="1" min="0"></label>
+      <label>FUTA rate %<input name="futa_rate" type="number" step="0.001" min="0" max="20"></label>
+      <label>FUTA wage base<input name="futa_wage_base" type="number" step="1" min="0"></label>
+      <label>Social Security wage bases (year:amount, ...)<input name="ss_wage_base"></label>
+      <label>Employer EIN<input name="employer_ein" maxlength="10"></label>
+      <label>MS withholding account #<input name="ms_withholding_id" maxlength="20"></label>
+      <label>MS unemployment account #<input name="ms_ui_account" maxlength="20"></label>
+      <label>Company legal name<input name="company_legal_name" maxlength="200"></label>
+      <label>Company address<input name="company_address" maxlength="300"></label>
+    </div>
+    <h3 class="gl-h3">Direct deposit file (NACHA)</h3>
+    <div class="gl-grid2">
+      <label>Your bank's routing number<input name="nacha_bank_routing" maxlength="9" inputmode="numeric"></label>
+      <label>Bank name<input name="nacha_bank_name" maxlength="23"></label>
+      <label>Immediate origin (from your bank)<input name="nacha_immediate_origin" maxlength="10"></label>
+      <label>Company ID (from your bank)<input name="nacha_company_id" maxlength="10"></label>
+      <label>Company name on the file<input name="nacha_company_name" maxlength="16"></label>
+    </div>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="prSetCancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="prTabDlg" class="acct-dlg gl-dlg" aria-labelledby="prTabTitle">
+  <form id="prTabForm" class="form" autocomplete="off" novalidate>
+    <h2 id="prTabTitle">Withholding Table</h2>
+    <div class="gl-grid2">
+      <label>Jurisdiction<select name="jurisdiction"><option value="fed">Federal (Pub 15-T)</option><option value="ms">Mississippi</option></select></label>
+      <label>Tax year<input name="tax_year" type="number" min="2000" max="2100"></label>
+    </div>
+    <label>Source (publication, date, web address)<input name="source" maxlength="2000"></label>
+    <label>Table (JSON)<textarea name="data" rows="12" spellcheck="false"></textarea></label>
+    <label class="gl-inline"><input type="checkbox" name="confirmed"> I checked this table against the official publication</label>
+    <div class="acts"><button type="submit" class="ok">Save</button><button type="button" class="ghost" id="prTabCancel">Cancel</button></div>
+  </form>
+</dialog>
 <dialog id="secAccessDlg" class="acct-dlg gl-dlg" aria-labelledby="secAccessTitle">
   <div class="gl-dlg-h"><h2 id="secAccessTitle">Access</h2><button type="button" class="ghost sm" id="secAccessClose" aria-label="Close">&times;</button></div>
   <div id="secAccessBody"></div>
@@ -1529,6 +1690,7 @@
 <script src="/accounting.js"></script>
 <script src="/gl.js"></script>
 <script src="/payables.js"></script>
+<script src="/payroll.js"></script>
 <script src="/security.js"></script>
 <script src="/tabbar.js"></script>
 <script src="/drilldown.js"></script>

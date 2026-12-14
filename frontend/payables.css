@@ -1,4 +1,4 @@
-/* Contractor Ops v8.13.0 (Phase 29): cash screens - vendor payments, check register, bank reconciliation, vendors / 1099 */
+/* Contractor Ops v8.13.0 (Phase 29) + v8.14.0 (Phase 30): cash screens (vendor payments, check register, bank rec, vendors / 1099) and payroll */
 .pay-filters { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .4rem 0 .6rem; }
 .pay-filters input[type=search] { flex: 1 1 14rem; min-width: 10rem; }
 .pay-table .pay-amt { width: 7.5rem; text-align: right; }
@@ -12,7 +12,13 @@ tr.pay-on td { background: color-mix(in srgb, var(--accent, #2563eb) 9%, transpa
 #payLines input[data-l=csi] { min-width: 3rem; width: 3.2rem; }
 .gl-opts { display: grid; gap: .3rem; margin-bottom: .6rem; }
 #venSearch { width: 100%; margin: .3rem 0 .5rem; }
+.pr-file { cursor: pointer; display: inline-flex; align-items: center; border: 1px solid var(--line, #ccc); border-radius: 8px; padding: .25rem .6rem; font-size: .85rem; }
+.pr-ov { color: var(--warn, #b45309); font-weight: 700; }
+#prRep caption { text-align: left; font-weight: 600; padding: .3rem 0; }
+#prTabForm textarea { font-family: ui-monospace, monospace; font-size: .8rem; }
 @media (max-width:760px) {
+  #prChecks th:nth-child(5), #prChecks td:nth-child(5), #prChecks th:nth-child(7), #prChecks td:nth-child(7),
+  #prEmps th:nth-child(5), #prEmps td:nth-child(5), #prEmps th:nth-child(6), #prEmps td:nth-child(6) { display: none; }
   .pay-filters { flex-direction: column; align-items: stretch; }
   .pay-filters input[type=search] { flex: 0 0 auto; min-width: 0; }
   .pay-filters .gl-inline { display: flex; justify-content: space-between; gap: .5rem; }

@@ -141,9 +141,14 @@ POSTING_KEYS = {"cash": ("Cash (checking)", 1000), "petty_cash": ("Petty cash", 
                 # Phase 29 (v8.13.0)
                 "labor_burden": ("Labor burden (job cost)", 5250), "accrued_burden": ("Accrued labor burden", 2170),
                 "contractors_tax": ("MS contractor's tax payable", 2200), "jobtread_cash": ("Cash for JobTread payments", 1000),
-                "jobtread_clearing": ("JobTread payments with no matching document", 1090)}
+                "jobtread_clearing": ("JobTread payments with no matching document", 1090),
+                # Phase 30 (v8.14.0): payroll
+                "payroll_fit": ("Federal income tax withheld", 2110), "payroll_fica": ("FICA / Medicare payable", 2120),
+                "payroll_futa": ("FUTA payable", 2130), "payroll_suta": ("MS SUTA payable", 2140),
+                "payroll_ms": ("MS income tax withheld", 2150), "payroll_other_ded": ("Other payroll deductions", 2190),
+                "payroll_salaries": ("Salaries and other pay (not job time)", 8100)}
 NEW_ACCOUNTS_P29 = (2170, 2190)
-UPGRADE_MARK = "p29"                      # bump when POSTING_KEYS / DEFAULT_ACCOUNTS gain entries for existing books
+UPGRADE_MARK = "p30"                      # bump when POSTING_KEYS / DEFAULT_ACCOUNTS gain entries for existing books
 DEFAULT_OPTIONS = {"post_burden": True, "post_aia": True, "post_jobtread_payments": True, "post_contractors_tax": True}
 OPTION_LABELS = {"post_burden": "Post labor burden on approved labor (Dr 5250, Cr 2170)",
                  "post_aia": "Post AIA pay applications (AR / CR)",
@@ -732,6 +737,8 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
                 {"account_id": A("cash"), "debit": net, "job_id": inv.job_id, "memo": f"Invoice {num}"},
                 {"account_id": A("ar"), "credit": net, "job_id": inv.job_id, "subaccount": jn(inv.job_id), "memo": "Net received"}])
     _desired_p29(session, company_id, opts, add, A, jn, jobs, income_lines, applied)
+    from . import payroll
+    payroll.gl_entries(session, company_id, add, A, jn)
     return out
 
 

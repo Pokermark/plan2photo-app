@@ -1404,3 +1404,131 @@ class BankCleared(Base):
     reconciliation_id: Mapped[int] = mapped_column(ForeignKey("bank_reconciliations.id", ondelete="CASCADE"), index=True)
     journal_line_id: Mapped[int] = mapped_column(Integer, index=True)
 
+
+
+# ============================================================================= Phase 30 (v8.14.0): payroll (Sage 5-x style)
+class EmployeePayroll(Base):
+    """Payroll setup for one employee (Sage 5-2 Employees, payroll tabs): pay rate, frequency, federal W-4 (2020+) and
+    Mississippi 89-350 withholding, direct deposit. SSN / bank numbers are masked in every API response except exports."""
+    __tablename__ = "employee_payroll"
+    __table_args__ = (UniqueConstraint("company_id", "employee_id", name="uq_employee_payroll"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    on_payroll: Mapped[bool] = mapped_column(Boolean, default=True)
+    pay_type: Mapped[str] = mapped_column(String(10), default="hourly")          # hourly | salary
+    hourly_rate: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)  # actual wage (not the burdened job-cost rate)
+    salary_per_period: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    frequency: Mapped[str] = mapped_column(String(12), default="weekly")         # weekly | biweekly | semimonthly | monthly
+    legal_name: Mapped[str] = mapped_column(String(200), default="")
+    ssn: Mapped[str] = mapped_column(String(11), default="")
+    address1: Mapped[str] = mapped_column(String(200), default="")
+    city: Mapped[str] = mapped_column(String(100), default="")
+    state: Mapped[str] = mapped_column(String(2), default="MS")
+    zip: Mapped[str] = mapped_column(String(10), default="")
+    hire_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    fed_filing_status: Mapped[str] = mapped_column(String(10), default="single")  # single | mfj | hoh
+    fed_step2: Mapped[bool] = mapped_column(Boolean, default=False)
+    fed_dependents: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))   # W-4 Step 3 (annual)
+    fed_other_income: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # 4(a) annual
+    fed_deductions: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))    # 4(b) annual
+    fed_extra: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))         # 4(c) per pay period
+    fed_exempt: Mapped[bool] = mapped_column(Boolean, default=False)
+    ms_filing_status: Mapped[str] = mapped_column(String(10), default="single")   # single | married | hoh
+    ms_exemption: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))      # 89-350 total exemption claimed ($)
+    ms_extra: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    ms_exempt: Mapped[bool] = mapped_column(Boolean, default=False)
+    other_deduction: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))   # after-tax, per paycheck
+    other_deduction_label: Mapped[str] = mapped_column(String(60), default="")
+    dd_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    dd_routing: Mapped[str] = mapped_column(String(9), default="")
+    dd_account: Mapped[str] = mapped_column(String(17), default="")
+    dd_account_type: Mapped[str] = mapped_column(String(8), default="checking")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PayrollSettings(Base):
+    """Company payroll setup (Sage 5-6 Payroll Setup): cash account, employer ids, SUTA rate, wage bases, NACHA ids."""
+    __tablename__ = "payroll_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), unique=True, index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PayrollTaxTable(Base):
+    """Withholding tables by jurisdiction (fed | ms) and year, with their source; confirmed=False until checked."""
+    __tablename__ = "payroll_tax_tables"
+    __table_args__ = (UniqueConstraint("company_id", "jurisdiction", "tax_year", name="uq_payroll_tax_table"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    jurisdiction: Mapped[str] = mapped_column(String(10))
+    tax_year: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    source: Mapped[str] = mapped_column(Text, default="")
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    entered_by: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PayrollRun(Base):
+    """One pay period's payroll (Sage 5-1 Payroll Records batch): draft -> final (posts PR) ; paychecks void one by one."""
+    __tablename__ = "payroll_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    check_date: Mapped[date] = mapped_column(Date)
+    frequency: Mapped[str] = mapped_column(String(12), default="weekly")
+    cash_account: Mapped[int] = mapped_column(Integer, default=1002)
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    finalized_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    finalized_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Paycheck(Base):
+    __tablename__ = "paychecks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("payroll_runs.id", ondelete="CASCADE"), index=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    regular_hours: Mapped[Decimal] = mapped_column(HOURS, default=Decimal("0"))
+    overtime_hours: Mapped[Decimal] = mapped_column(HOURS, default=Decimal("0"))
+    time_wages: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))       # hours x actual pay rate
+    time_labor_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # what the timesheets accrued (2180)
+    salary: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    other_pay: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    other_pay_memo: Mapped[str] = mapped_column(String(120), default="")
+    gross: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    fit: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    ss_ee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    medicare_ee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    ms_wh: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    other_deductions: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    net: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    ss_er: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    medicare_er: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    futa: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    suta: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    calc_notes: Mapped[list] = mapped_column(JSON, default=list)
+    method: Mapped[str] = mapped_column(String(8), default="check")              # check | dd
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft | final | void
+    void_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    void_reason: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PaycheckTime(Base):
+    """Which approved timesheet lines a paycheck paid (each line is paid once; voiding the paycheck frees them)."""
+    __tablename__ = "paycheck_time"
+    __table_args__ = (UniqueConstraint("company_id", "timesheet_entry_id", name="uq_paycheck_time_entry"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    paycheck_id: Mapped[int] = mapped_column(ForeignKey("paychecks.id", ondelete="CASCADE"), index=True)
+    timesheet_entry_id: Mapped[int] = mapped_column(ForeignKey("timesheet_entries.id", ondelete="CASCADE"))
+    wages: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    labor_cost: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))

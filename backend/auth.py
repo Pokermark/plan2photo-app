@@ -91,11 +91,12 @@ PERMISSIONS = {
     "bankrec.manage": "Cash: 1-5 Bank Reconciliation - clear transactions, finish and reopen statements",
     "payroll.view": "Payroll: see payroll records",
     "payroll.enter": "Payroll: enter timecards and run payroll",
+    "payroll.setup": "Payroll: 5-6 Payroll Setup - employee pay, W-4 / MS 89-350, direct deposit, tax tables; SSN exports",
     "security.manage": "Security: 7-2-1 Security Groups, 7-2-2 User List groups and window / menu access (company administrators = owners only)",
 }
 _ALL = set(PERMISSIONS)
 _GL_BOOKS = {"gl.view", "gl.journal", "gl.accounts", "gl.periods", "gl.void", "checks.view", "checks.print",
-             "checks.void", "bankrec.manage", "payroll.view", "payroll.enter"}
+             "checks.void", "bankrec.manage", "payroll.view", "payroll.enter", "payroll.setup"}
 _AP_AR = {"ap.view", "ap.enter", "ar.view", "ar.enter"}
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": _ALL - {"companies.manage", "subportal.use"},
