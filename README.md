@@ -605,3 +605,14 @@ earned revenue and over / under billing are pre-tax.
 - MCP server: run_report and open_payables tools.
 - Rendering hook: ai_assistant.register_tool lets a future render tool plug into Ask AI (see the "Rendering tab hook" comment).
 - Bills now keep an invoice number and due date; AP aging uses the due date when entered.
+
+## Phase 35 (v8.19.0): Rendering tab (no AI needed)
+
+- New Rendering tab (Security Groups: "Renderings - see" for everyone who should look; "Renderings - Make Draft / Approve & make Final" needs the Save right). Owners and PMs can render; superintendents and bookkeepers can look; field crews can't see it.
+- Pick the job and what to render (Gulf Coast home exterior, kitchen, bathroom or living room). Every dropdown and number range comes from the render service's own presets (GET /v1/presets on arch-render-plugin), so the tab only offers what the service accepts.
+- Make Draft = fast 800x450 / 16 samples. Look at it, then Approve & make Final = 1920x1080 / 128 samples with the exact same options. The server refuses a final unless the draft finished, and allows one final per draft (Mark's rule, to save render cost).
+- While a render runs the tab checks every 4 seconds (status: waiting in line / rendering / done / failed, elapsed time, and "usually about" once this company has finished renders). Pictures are kept in the database; finals are also saved to the job's Job Photos (type Other). Download links on every finished picture.
+- Render log: who started, approved and finished each rendering and when (audit log entries render.draft / approve / final / done / failed / saved).
+- Ask AI (optional): render_options and request_render_draft (Confirm card). The AI can't start a final.
+- Railway: add ARCH_RENDER_API_KEY to contractor-ops-app (ARCH_RENDER_URL optional; defaults to https://arch-render-plugin-production.up.railway.app). Without the key the tab says so and nothing renders.
+- The render service can't (so the tab doesn't): upload plans / drawings, render commercial buildings, cancel a running render, report a progress percentage or a cost.

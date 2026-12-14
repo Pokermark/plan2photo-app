@@ -43,6 +43,7 @@ from ..services import contracts
 from ..services import operations as ops
 from ..services.costing import company_overview, job_costing
 from ..services import ai_assistant, drilldown, ocr, timeclock
+from ..services import rendering
 from ..services import chat as chat_svc
 from ..services import invites as invite_svc
 from ..services import subportal
@@ -1337,6 +1338,52 @@ def ai_documents_file(doc_id: int, p: P, db: DB):
     mime = "text/plain; charset=utf-8" if d.mime == "text/plain" else (d.mime or "application/octet-stream")
     return Response(d.file_bytes or b"", media_type=mime, headers={"Cache-Control": "no-store",
                     "Content-Disposition": f'inline; filename="{(d.file_name or "document").replace(chr(34), "")}"'})
+
+
+# ----------------------------------------------------------------------------- Phase 35 (v8.19.0): Rendering tab
+_RVIEW, _RMAKE = need("renders.view"), need("renders.create")
+
+
+@v1.get("/renders/options", tags=["renderings"], dependencies=[_RVIEW],
+        summary="Rendering tab: is the render service connected, scene types and every option it accepts (from its presets)")
+def renders_options():
+    return rendering.options()
+
+
+@v1.get("/renders", tags=["renderings"], dependencies=[_RVIEW], summary="A job's renderings (drafts and finals), newest first")
+def renders_list(p: P, db: DB, job_id: Optional[int] = None):
+    return rendering.list_renders(db, p, job_id)
+
+
+@v1.get("/renders/activity", tags=["renderings"], dependencies=[_RVIEW], summary="Render log: who rendered what and when")
+def renders_activity(p: P, db: DB, job_id: Optional[int] = None):
+    return rendering.activity(db, p, job_id)
+
+
+@v1.post("/renders/draft", tags=["renderings"], dependencies=[_RMAKE],
+         summary="Make Draft: fast low-resolution rendering for a job (job_id, scene_type, options, note)")
+def renders_draft(body: dict, p: P, db: DB, actor: ACTOR):
+    b = body or {}
+    return rendering.start_draft(db, p, actor[0], actor[1], job_id=b.get("job_id"), scene_type=str(b.get("scene_type") or ""),
+                                 options=b.get("options") or {}, note=b.get("note"))
+
+
+@v1.post("/renders/{render_id}/approve", tags=["renderings"], dependencies=[_RMAKE],
+         summary="Approve & make Final: 1920x1080 final from a FINISHED draft, once, with the draft's options")
+def renders_approve(render_id: int, p: P, db: DB, actor: ACTOR):
+    return rendering.approve_final(db, p, actor[0], render_id, actor[1])
+
+
+@v1.get("/renders/{render_id}", tags=["renderings"], dependencies=[_RVIEW], summary="One rendering (checks the service while it runs)")
+def renders_get(render_id: int, p: P, db: DB):
+    return rendering.get_render(db, p, render_id)
+
+
+@v1.get("/renders/{render_id}/image", tags=["renderings"], dependencies=[_RVIEW], summary="The rendered picture (PNG); ?download=1 to save it")
+def renders_image(render_id: int, p: P, db: DB, download: bool = False):
+    data, mime, name = rendering.image(db, p, render_id)
+    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=86400",
+                    "Content-Disposition": f'{"attachment" if download else "inline"}; filename="{name}"'})
 
 
 # ----------------------------------------------------------------------------- Phase 6: Team Chat (every role)

@@ -1,0 +1,2093 @@
+{
+ "scene_types": {
+  "interior_kitchen": {
+   "description": "Custom kitchen: L-shaped perimeter (back wall + window wall), island, pro range, hood, panel-ready fridge.",
+   "defaults": {
+    "resolution_x": 960,
+    "resolution_y": 540,
+    "samples": 48,
+    "device": "auto",
+    "seed": 11,
+    "room_width_ft": 16,
+    "room_depth_ft": 14,
+    "room_height_ft": 10,
+    "cabinet_style": "shaker",
+    "cabinet_color": "coastal_white",
+    "island_color": "natural_oak",
+    "island_length_ft": 9,
+    "island_depth_ft": 4,
+    "island_overhang_in": 15,
+    "countertop": "marble",
+    "flooring": "white_oak",
+    "hardware_finish": "brushed_brass",
+    "lighting_mood": "daylight",
+    "camera_preset": "island_hero",
+    "exterior_trees": true,
+    "pendant_asset": "LT1",
+    "floor_material": null,
+    "plant_asset": "AC1",
+    "vase_asset": "AC6"
+   },
+   "json_schema": {
+    "additionalProperties": false,
+    "description": "Custom kitchen: L-shaped perimeter (back wall + window wall), island, pro range, hood, panel-ready fridge.",
+    "properties": {
+     "resolution_x": {
+      "default": 960,
+      "description": "Output width in pixels",
+      "maximum": 7680,
+      "minimum": 160,
+      "title": "Resolution X",
+      "type": "integer"
+     },
+     "resolution_y": {
+      "default": 540,
+      "description": "Output height in pixels",
+      "maximum": 4320,
+      "minimum": 90,
+      "title": "Resolution Y",
+      "type": "integer"
+     },
+     "samples": {
+      "default": 48,
+      "description": "Cycles samples (adaptive sampling + OIDN denoise always on)",
+      "maximum": 4096,
+      "minimum": 4,
+      "title": "Samples",
+      "type": "integer"
+     },
+     "device": {
+      "default": "auto",
+      "description": "auto = OptiX/CUDA/HIP if present, else CPU",
+      "enum": [
+       "auto",
+       "gpu",
+       "cpu"
+      ],
+      "title": "Device",
+      "type": "string"
+     },
+     "seed": {
+      "default": 11,
+      "description": "Seed for landscaping/prop variation",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+     },
+     "room_width_ft": {
+      "default": 16,
+      "description": "Wall-to-wall width (range wall)",
+      "maximum": 30,
+      "minimum": 12,
+      "title": "Room Width Ft",
+      "type": "number"
+     },
+     "room_depth_ft": {
+      "default": 14,
+      "description": "Front-to-back depth",
+      "maximum": 30,
+      "minimum": 11,
+      "title": "Room Depth Ft",
+      "type": "number"
+     },
+     "room_height_ft": {
+      "default": 10,
+      "description": "Finished ceiling height",
+      "maximum": 12,
+      "minimum": 8,
+      "title": "Room Height Ft",
+      "type": "number"
+     },
+     "cabinet_style": {
+      "default": "shaker",
+      "enum": [
+       "shaker",
+       "slab"
+      ],
+      "title": "Cabinet Style",
+      "type": "string"
+     },
+     "cabinet_color": {
+      "default": "coastal_white",
+      "description": "Named color, natural_oak, or #RRGGBB",
+      "title": "Cabinet Color",
+      "type": "string"
+     },
+     "island_color": {
+      "default": "natural_oak",
+      "description": "Named color, natural_oak, or #RRGGBB",
+      "title": "Island Color",
+      "type": "string"
+     },
+     "island_length_ft": {
+      "default": 9,
+      "maximum": 16,
+      "minimum": 4,
+      "title": "Island Length Ft",
+      "type": "number"
+     },
+     "island_depth_ft": {
+      "default": 4,
+      "description": "Overall top depth incl. overhang",
+      "maximum": 6,
+      "minimum": 2.5,
+      "title": "Island Depth Ft",
+      "type": "number"
+     },
+     "island_overhang_in": {
+      "default": 15,
+      "description": "Seating overhang on camera side",
+      "maximum": 24,
+      "minimum": 0,
+      "title": "Island Overhang In",
+      "type": "number"
+     },
+     "countertop": {
+      "default": "marble",
+      "enum": [
+       "quartz",
+       "marble",
+       "butcher_block"
+      ],
+      "title": "Countertop",
+      "type": "string"
+     },
+     "flooring": {
+      "default": "white_oak",
+      "enum": [
+       "white_oak",
+       "heart_pine",
+       "tile"
+      ],
+      "title": "Flooring",
+      "type": "string"
+     },
+     "hardware_finish": {
+      "default": "brushed_brass",
+      "enum": [
+       "brushed_brass",
+       "matte_black",
+       "polished_nickel"
+      ],
+      "title": "Hardware Finish",
+      "type": "string"
+     },
+     "lighting_mood": {
+      "default": "daylight",
+      "enum": [
+       "daylight",
+       "warm_evening",
+       "bright_coastal"
+      ],
+      "title": "Lighting Mood",
+      "type": "string"
+     },
+     "camera_preset": {
+      "default": "island_hero",
+      "enum": [
+       "wide_corner",
+       "island_hero",
+       "eye_level_galley"
+      ],
+      "title": "Camera Preset",
+      "type": "string"
+     },
+     "exterior_trees": {
+      "default": true,
+      "description": "Gulf Coast magnolias visible through the window (tree pack)",
+      "title": "Exterior Trees",
+      "type": "boolean"
+     },
+     "pendant_asset": {
+      "default": "LT1",
+      "description": "Island pendants: LT1 globe pendant, LT4 industrial, LT9 caged pendant, or parametric glass globes",
+      "enum": [
+       "LT1",
+       "LT4",
+       "LT9",
+       "parametric"
+      ],
+      "title": "Pendant Asset",
+      "type": "string"
+     },
+     "floor_material": {
+      "anyOf": [
+       {
+        "enum": [
+         "FL1",
+         "FL2",
+         "FL3",
+         "FL4",
+         "FL5",
+         "FL6",
+         "FL7",
+         "FL8",
+         "FL9",
+         "FL10",
+         "FL11",
+         "FL12",
+         "FL13",
+         "FL14"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CC0 PBR floor (FL1-FL6); null = derive from flooring",
+      "title": "Floor Material"
+     },
+     "plant_asset": {
+      "default": "AC1",
+      "description": "Potted plant styling prop on the floor near the window (AC1/AC2, AC20-AC23 or none)",
+      "enum": [
+       "AC1",
+       "AC2",
+       "AC20",
+       "AC21",
+       "AC22",
+       "AC23",
+       "none"
+      ],
+      "title": "Plant Asset",
+      "type": "string"
+     },
+     "vase_asset": {
+      "default": "AC6",
+      "description": "Vase styling prop on the counter (AC6, AC14-AC16 or none)",
+      "enum": [
+       "AC6",
+       "AC14",
+       "AC15",
+       "AC16",
+       "none"
+      ],
+      "title": "Vase Asset",
+      "type": "string"
+     }
+    },
+    "title": "InteriorKitchenSpec",
+    "type": "object"
+   },
+   "options": {
+    "cabinet_style": [
+     "shaker",
+     "slab"
+    ],
+    "countertop": [
+     "quartz",
+     "marble",
+     "butcher_block"
+    ],
+    "flooring": [
+     "white_oak",
+     "heart_pine",
+     "tile"
+    ],
+    "lighting_mood": [
+     "daylight",
+     "warm_evening",
+     "bright_coastal"
+    ],
+    "camera_preset": [
+     "wide_corner",
+     "island_hero",
+     "eye_level_galley"
+    ],
+    "hardware_finish": [
+     "brushed_brass",
+     "matte_black",
+     "polished_nickel"
+    ],
+    "pendant_asset": [
+     "LT1",
+     "LT4",
+     "LT9",
+     "parametric"
+    ],
+    "floor_material": [
+     "FL1",
+     "FL2",
+     "FL3",
+     "FL4",
+     "FL5",
+     "FL6",
+     "FL7",
+     "FL8",
+     "FL9",
+     "FL10",
+     "FL11",
+     "FL12",
+     "FL13",
+     "FL14"
+    ],
+    "plant_asset": [
+     "AC1",
+     "AC2",
+     "AC20",
+     "AC21",
+     "AC22",
+     "AC23",
+     "none"
+    ],
+    "vase_asset": [
+     "AC6",
+     "AC14",
+     "AC15",
+     "AC16",
+     "none"
+    ]
+   }
+  },
+  "exterior_gulf_coast": {
+   "description": "Gulf Coast cottage/raised home: piers or slab, full-width front porch, metal roof, landscaping.",
+   "defaults": {
+    "resolution_x": 960,
+    "resolution_y": 540,
+    "samples": 48,
+    "device": "auto",
+    "seed": 11,
+    "house_width_ft": 40,
+    "house_depth_ft": 34,
+    "stories": 1,
+    "foundation": "raised_piers",
+    "pier_height_ft": 8,
+    "siding_style": "lap_siding",
+    "siding_color": "coastal_white",
+    "trim_color": "coastal_white",
+    "roof_metal": "standing_seam_charcoal",
+    "roof_pitch": 6,
+    "front_porch_depth_ft": 8,
+    "landscaping": "lush_gulf_coast",
+    "time_of_day": "golden_hour",
+    "camera_preset": "front_three_quarter",
+    "roof_style": "gable",
+    "double_gallery": false,
+    "pier_finish": "smooth_concrete"
+   },
+   "json_schema": {
+    "additionalProperties": false,
+    "description": "Gulf Coast cottage/raised home: piers or slab, full-width front porch, metal roof, landscaping.",
+    "properties": {
+     "resolution_x": {
+      "default": 960,
+      "description": "Output width in pixels",
+      "maximum": 7680,
+      "minimum": 160,
+      "title": "Resolution X",
+      "type": "integer"
+     },
+     "resolution_y": {
+      "default": 540,
+      "description": "Output height in pixels",
+      "maximum": 4320,
+      "minimum": 90,
+      "title": "Resolution Y",
+      "type": "integer"
+     },
+     "samples": {
+      "default": 48,
+      "description": "Cycles samples (adaptive sampling + OIDN denoise always on)",
+      "maximum": 4096,
+      "minimum": 4,
+      "title": "Samples",
+      "type": "integer"
+     },
+     "device": {
+      "default": "auto",
+      "description": "auto = OptiX/CUDA/HIP if present, else CPU",
+      "enum": [
+       "auto",
+       "gpu",
+       "cpu"
+      ],
+      "title": "Device",
+      "type": "string"
+     },
+     "seed": {
+      "default": 11,
+      "description": "Seed for landscaping/prop variation",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+     },
+     "house_width_ft": {
+      "default": 40,
+      "description": "Front elevation width",
+      "maximum": 90,
+      "minimum": 20,
+      "title": "House Width Ft",
+      "type": "number"
+     },
+     "house_depth_ft": {
+      "default": 34,
+      "description": "Front-to-back depth (excl. porch)",
+      "maximum": 80,
+      "minimum": 20,
+      "title": "House Depth Ft",
+      "type": "number"
+     },
+     "stories": {
+      "default": 1,
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Stories",
+      "type": "integer"
+     },
+     "foundation": {
+      "default": "raised_piers",
+      "enum": [
+       "raised_piers",
+       "slab"
+      ],
+      "title": "Foundation",
+      "type": "string"
+     },
+     "pier_height_ft": {
+      "default": 8,
+      "description": "Grade to finished floor (raised_piers only)",
+      "maximum": 16,
+      "minimum": 0,
+      "title": "Pier Height Ft",
+      "type": "number"
+     },
+     "siding_style": {
+      "default": "lap_siding",
+      "enum": [
+       "board_and_batten",
+       "lap_siding"
+      ],
+      "title": "Siding Style",
+      "type": "string"
+     },
+     "siding_color": {
+      "default": "coastal_white",
+      "description": "coastal_white, mist_gray, sage, any named color or #RRGGBB",
+      "title": "Siding Color",
+      "type": "string"
+     },
+     "trim_color": {
+      "default": "coastal_white",
+      "title": "Trim Color",
+      "type": "string"
+     },
+     "roof_metal": {
+      "default": "standing_seam_charcoal",
+      "enum": [
+       "standing_seam_charcoal",
+       "galvalume",
+       "bronze"
+      ],
+      "title": "Roof Metal",
+      "type": "string"
+     },
+     "roof_pitch": {
+      "default": 6,
+      "description": "Rise per 12 in of run",
+      "maximum": 12,
+      "minimum": 3,
+      "title": "Roof Pitch",
+      "type": "number"
+     },
+     "front_porch_depth_ft": {
+      "default": 8,
+      "description": "0 = no porch",
+      "maximum": 14,
+      "minimum": 0,
+      "title": "Front Porch Depth Ft",
+      "type": "number"
+     },
+     "landscaping": {
+      "default": "lush_gulf_coast",
+      "enum": [
+       "none",
+       "light",
+       "lush_gulf_coast"
+      ],
+      "title": "Landscaping",
+      "type": "string"
+     },
+     "time_of_day": {
+      "default": "golden_hour",
+      "enum": [
+       "golden_hour",
+       "midday",
+       "morning"
+      ],
+      "title": "Time Of Day",
+      "type": "string"
+     },
+     "camera_preset": {
+      "default": "front_three_quarter",
+      "enum": [
+       "front_three_quarter",
+       "street_elevation",
+       "porch_closeup"
+      ],
+      "title": "Camera Preset",
+      "type": "string"
+     },
+     "roof_style": {
+      "default": "gable",
+      "description": "gable (side gable) or hip; both standing-seam metal",
+      "enum": [
+       "gable",
+       "hip"
+      ],
+      "title": "Roof Style",
+      "type": "string"
+     },
+     "double_gallery": {
+      "default": false,
+      "description": "2-story only: stacked front galleries (upper + lower porches)",
+      "title": "Double Gallery",
+      "type": "boolean"
+     },
+     "pier_finish": {
+      "default": "smooth_concrete",
+      "description": "Raised-pier finish: smooth poured concrete, stucco or brick",
+      "enum": [
+       "smooth_concrete",
+       "stucco",
+       "brick"
+      ],
+      "title": "Pier Finish",
+      "type": "string"
+     }
+    },
+    "title": "ExteriorGulfCoastSpec",
+    "type": "object"
+   },
+   "options": {
+    "foundation": [
+     "raised_piers",
+     "slab"
+    ],
+    "siding_style": [
+     "board_and_batten",
+     "lap_siding"
+    ],
+    "roof_metal": [
+     "standing_seam_charcoal",
+     "galvalume",
+     "bronze"
+    ],
+    "landscaping": [
+     "none",
+     "light",
+     "lush_gulf_coast"
+    ],
+    "time_of_day": [
+     "golden_hour",
+     "midday",
+     "morning"
+    ],
+    "camera_preset": [
+     "front_three_quarter",
+     "street_elevation",
+     "porch_closeup"
+    ],
+    "stories": [
+     1,
+     2
+    ],
+    "roof_style": [
+     "gable",
+     "hip"
+    ],
+    "pier_finish": [
+     "smooth_concrete",
+     "stucco",
+     "brick"
+    ],
+    "double_gallery": [
+     false,
+     true
+    ]
+   }
+  },
+  "interior_bathroom": {
+   "description": "Coastal primary bath: vanity + framed mirrors + sconces, freestanding tub under a window, frameless glass shower.",
+   "defaults": {
+    "resolution_x": 960,
+    "resolution_y": 540,
+    "samples": 48,
+    "device": "auto",
+    "seed": 11,
+    "room_width_ft": 14,
+    "room_depth_ft": 12,
+    "room_height_ft": 9,
+    "vanity_style": "shaker",
+    "vanity_color": "navy",
+    "sink_config": "double",
+    "countertop": "marble",
+    "shower_tile": "subway",
+    "hardware_finish": "brushed_brass",
+    "flooring": "large_format_tile",
+    "lighting_mood": "daylight",
+    "camera_preset": "vanity_hero",
+    "mirror_asset": "AC3",
+    "sconce_asset": "LT5",
+    "plant_asset": "AC1",
+    "floor_material": null
+   },
+   "json_schema": {
+    "additionalProperties": false,
+    "description": "Coastal primary bath: vanity + framed mirrors + sconces, freestanding tub under a window, frameless glass shower.",
+    "properties": {
+     "resolution_x": {
+      "default": 960,
+      "description": "Output width in pixels",
+      "maximum": 7680,
+      "minimum": 160,
+      "title": "Resolution X",
+      "type": "integer"
+     },
+     "resolution_y": {
+      "default": 540,
+      "description": "Output height in pixels",
+      "maximum": 4320,
+      "minimum": 90,
+      "title": "Resolution Y",
+      "type": "integer"
+     },
+     "samples": {
+      "default": 48,
+      "description": "Cycles samples (adaptive sampling + OIDN denoise always on)",
+      "maximum": 4096,
+      "minimum": 4,
+      "title": "Samples",
+      "type": "integer"
+     },
+     "device": {
+      "default": "auto",
+      "description": "auto = OptiX/CUDA/HIP if present, else CPU",
+      "enum": [
+       "auto",
+       "gpu",
+       "cpu"
+      ],
+      "title": "Device",
+      "type": "string"
+     },
+     "seed": {
+      "default": 11,
+      "description": "Seed for landscaping/prop variation",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+     },
+     "room_width_ft": {
+      "default": 14,
+      "description": "Left-to-right (vanity/back wall length)",
+      "maximum": 24,
+      "minimum": 10,
+      "title": "Room Width Ft",
+      "type": "number"
+     },
+     "room_depth_ft": {
+      "default": 12,
+      "description": "Front-to-back",
+      "maximum": 22,
+      "minimum": 10,
+      "title": "Room Depth Ft",
+      "type": "number"
+     },
+     "room_height_ft": {
+      "default": 9,
+      "maximum": 12,
+      "minimum": 8,
+      "title": "Room Height Ft",
+      "type": "number"
+     },
+     "vanity_style": {
+      "default": "shaker",
+      "enum": [
+       "shaker",
+       "slab"
+      ],
+      "title": "Vanity Style",
+      "type": "string"
+     },
+     "vanity_color": {
+      "default": "navy",
+      "description": "coastal_white, natural_oak, navy, sage, any named color or #RRGGBB",
+      "title": "Vanity Color",
+      "type": "string"
+     },
+     "sink_config": {
+      "default": "double",
+      "enum": [
+       "single",
+       "double"
+      ],
+      "title": "Sink Config",
+      "type": "string"
+     },
+     "countertop": {
+      "default": "marble",
+      "enum": [
+       "marble",
+       "quartz"
+      ],
+      "title": "Countertop",
+      "type": "string"
+     },
+     "shower_tile": {
+      "default": "subway",
+      "description": "3x6 subway or 12x24 large-format wall tile in the shower",
+      "enum": [
+       "subway",
+       "large_format"
+      ],
+      "title": "Shower Tile",
+      "type": "string"
+     },
+     "hardware_finish": {
+      "default": "brushed_brass",
+      "enum": [
+       "brushed_brass",
+       "matte_black",
+       "polished_chrome"
+      ],
+      "title": "Hardware Finish",
+      "type": "string"
+     },
+     "flooring": {
+      "default": "large_format_tile",
+      "enum": [
+       "large_format_tile",
+       "marble_tile",
+       "white_oak"
+      ],
+      "title": "Flooring",
+      "type": "string"
+     },
+     "lighting_mood": {
+      "default": "daylight",
+      "enum": [
+       "daylight",
+       "warm_spa",
+       "bright_coastal"
+      ],
+      "title": "Lighting Mood",
+      "type": "string"
+     },
+     "camera_preset": {
+      "default": "vanity_hero",
+      "enum": [
+       "vanity_hero",
+       "wide_corner",
+       "tub_shower_view"
+      ],
+      "title": "Camera Preset",
+      "type": "string"
+     },
+     "mirror_asset": {
+      "default": "AC3",
+      "description": "AC3 ornate arched mirror over each sink, or parametric framed mirrors",
+      "enum": [
+       "AC3",
+       "parametric"
+      ],
+      "title": "Mirror Asset",
+      "type": "string"
+     },
+     "sconce_asset": {
+      "default": "LT5",
+      "description": "LT5 industrial wall sconce, LT10 industrial wall lamp, LT11 caged sconce, or parametric sconces",
+      "enum": [
+       "LT5",
+       "LT10",
+       "LT11",
+       "parametric"
+      ],
+      "title": "Sconce Asset",
+      "type": "string"
+     },
+     "plant_asset": {
+      "default": "AC1",
+      "description": "Potted plant in the open floor corner (AC1/AC2, AC20-AC23 or none)",
+      "enum": [
+       "AC1",
+       "AC2",
+       "AC20",
+       "AC21",
+       "AC22",
+       "AC23",
+       "none"
+      ],
+      "title": "Plant Asset",
+      "type": "string"
+     },
+     "floor_material": {
+      "anyOf": [
+       {
+        "enum": [
+         "FL1",
+         "FL2",
+         "FL3",
+         "FL4",
+         "FL5",
+         "FL6",
+         "FL7",
+         "FL8",
+         "FL9",
+         "FL10",
+         "FL11",
+         "FL12",
+         "FL13",
+         "FL14"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CC0 PBR floor (FL4 marble, FL5 tile, ...); null = derive from flooring",
+      "title": "Floor Material"
+     }
+    },
+    "title": "InteriorBathroomSpec",
+    "type": "object"
+   },
+   "options": {
+    "vanity_style": [
+     "shaker",
+     "slab"
+    ],
+    "sink_config": [
+     "single",
+     "double"
+    ],
+    "countertop": [
+     "marble",
+     "quartz"
+    ],
+    "shower_tile": [
+     "subway",
+     "large_format"
+    ],
+    "hardware_finish": [
+     "brushed_brass",
+     "matte_black",
+     "polished_chrome"
+    ],
+    "flooring": [
+     "large_format_tile",
+     "marble_tile",
+     "white_oak"
+    ],
+    "lighting_mood": [
+     "daylight",
+     "warm_spa",
+     "bright_coastal"
+    ],
+    "camera_preset": [
+     "vanity_hero",
+     "wide_corner",
+     "tub_shower_view"
+    ],
+    "vanity_color": [
+     "coastal_white",
+     "natural_oak",
+     "navy",
+     "sage"
+    ],
+    "mirror_asset": [
+     "AC3",
+     "parametric"
+    ],
+    "sconce_asset": [
+     "LT5",
+     "LT10",
+     "LT11",
+     "parametric"
+    ],
+    "plant_asset": [
+     "AC1",
+     "AC2",
+     "AC20",
+     "AC21",
+     "AC22",
+     "AC23",
+     "none"
+    ],
+    "floor_material": [
+     "FL1",
+     "FL2",
+     "FL3",
+     "FL4",
+     "FL5",
+     "FL6",
+     "FL7",
+     "FL8",
+     "FL9",
+     "FL10",
+     "FL11",
+     "FL12",
+     "FL13",
+     "FL14"
+    ]
+   }
+  },
+  "interior_living_room": {
+   "description": "Coastal living room: fireplace + mantel flanked by built-in bookshelves, big windows, sofa/chairs/rug.",
+   "defaults": {
+    "resolution_x": 960,
+    "resolution_y": 540,
+    "samples": 48,
+    "device": "auto",
+    "seed": 11,
+    "room_width_ft": 20,
+    "room_depth_ft": 18,
+    "room_height_ft": 10,
+    "ceiling_style": "flat",
+    "accent_wall": "shiplap",
+    "flooring": "white_oak",
+    "builtin_color": "coastal_white",
+    "sofa_color": "#D8D1C2",
+    "accent_color": "navy",
+    "lighting_mood": "daylight",
+    "camera_preset": "fireplace_hero",
+    "sofa_asset": "FN1",
+    "armchair_asset": "FN3",
+    "table_asset": "FN4",
+    "credenza_asset": "CB1",
+    "ceiling_fixture_asset": "LT2",
+    "plant_asset": "AC1",
+    "art_asset": "AC5",
+    "vase_asset": "AC6",
+    "floor_material": "FL2",
+    "drape_material": "DR4"
+   },
+   "json_schema": {
+    "additionalProperties": false,
+    "description": "Coastal living room: fireplace + mantel flanked by built-in bookshelves, big windows, sofa/chairs/rug.",
+    "properties": {
+     "resolution_x": {
+      "default": 960,
+      "description": "Output width in pixels",
+      "maximum": 7680,
+      "minimum": 160,
+      "title": "Resolution X",
+      "type": "integer"
+     },
+     "resolution_y": {
+      "default": 540,
+      "description": "Output height in pixels",
+      "maximum": 4320,
+      "minimum": 90,
+      "title": "Resolution Y",
+      "type": "integer"
+     },
+     "samples": {
+      "default": 48,
+      "description": "Cycles samples (adaptive sampling + OIDN denoise always on)",
+      "maximum": 4096,
+      "minimum": 4,
+      "title": "Samples",
+      "type": "integer"
+     },
+     "device": {
+      "default": "auto",
+      "description": "auto = OptiX/CUDA/HIP if present, else CPU",
+      "enum": [
+       "auto",
+       "gpu",
+       "cpu"
+      ],
+      "title": "Device",
+      "type": "string"
+     },
+     "seed": {
+      "default": 11,
+      "description": "Seed for landscaping/prop variation",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+     },
+     "room_width_ft": {
+      "default": 20,
+      "description": "Left-to-right (fireplace wall length)",
+      "maximum": 32,
+      "minimum": 14,
+      "title": "Room Width Ft",
+      "type": "number"
+     },
+     "room_depth_ft": {
+      "default": 18,
+      "description": "Front-to-back",
+      "maximum": 30,
+      "minimum": 13,
+      "title": "Room Depth Ft",
+      "type": "number"
+     },
+     "room_height_ft": {
+      "default": 10,
+      "description": "Wall height (vault rises above this)",
+      "maximum": 14,
+      "minimum": 8,
+      "title": "Room Height Ft",
+      "type": "number"
+     },
+     "ceiling_style": {
+      "default": "flat",
+      "enum": [
+       "flat",
+       "coffered",
+       "vaulted_beams"
+      ],
+      "title": "Ceiling Style",
+      "type": "string"
+     },
+     "accent_wall": {
+      "default": "shiplap",
+      "description": "Finish on the fireplace wall",
+      "enum": [
+       "shiplap",
+       "smooth_drywall"
+      ],
+      "title": "Accent Wall",
+      "type": "string"
+     },
+     "flooring": {
+      "default": "white_oak",
+      "enum": [
+       "white_oak",
+       "heart_pine"
+      ],
+      "title": "Flooring",
+      "type": "string"
+     },
+     "builtin_color": {
+      "default": "coastal_white",
+      "description": "Built-in bookshelf paint color",
+      "title": "Builtin Color",
+      "type": "string"
+     },
+     "sofa_color": {
+      "default": "#D8D1C2",
+      "description": "Upholstery color (named or #RRGGBB)",
+      "title": "Sofa Color",
+      "type": "string"
+     },
+     "accent_color": {
+      "default": "navy",
+      "description": "Pillows / armchairs accent",
+      "title": "Accent Color",
+      "type": "string"
+     },
+     "lighting_mood": {
+      "default": "daylight",
+      "enum": [
+       "daylight",
+       "warm_evening",
+       "bright_coastal"
+      ],
+      "title": "Lighting Mood",
+      "type": "string"
+     },
+     "camera_preset": {
+      "default": "fireplace_hero",
+      "enum": [
+       "fireplace_hero",
+       "wide_corner",
+       "window_view"
+      ],
+      "title": "Camera Preset",
+      "type": "string"
+     },
+     "sofa_asset": {
+      "default": "FN1",
+      "description": "FN1 cream sofa, FN2 brown leather sofa, FN7 black tufted leather sofa, or parametric slipcovered sofa",
+      "enum": [
+       "FN1",
+       "FN2",
+       "FN7",
+       "parametric"
+      ],
+      "title": "Sofa Asset",
+      "type": "string"
+     },
+     "armchair_asset": {
+      "default": "FN3",
+      "description": "Pair of accent chairs: FN3 wood-frame armchair, FN5 tufted chair, FN8 upholstered armchair, FN9 mid-century lounge chair, or parametric",
+      "enum": [
+       "FN3",
+       "FN5",
+       "FN8",
+       "FN9",
+       "parametric"
+      ],
+      "title": "Armchair Asset",
+      "type": "string"
+     },
+     "table_asset": {
+      "default": "FN4",
+      "description": "Coffee table: FN4 wooden table, FN13 modern / FN14 round coffee table, FN15 round side table, or parametric",
+      "enum": [
+       "FN4",
+       "FN13",
+       "FN14",
+       "FN15",
+       "parametric"
+      ],
+      "title": "Table Asset",
+      "type": "string"
+     },
+     "credenza_asset": {
+      "default": "CB1",
+      "description": "Right-wall storage piece: CB1 credenza ... CB6 metal shelving, or parametric console",
+      "enum": [
+       "CB1",
+       "CB2",
+       "CB3",
+       "CB4",
+       "CB5",
+       "CB6",
+       "parametric"
+      ],
+      "title": "Credenza Asset",
+      "type": "string"
+     },
+     "ceiling_fixture_asset": {
+      "default": "LT2",
+      "description": "Fixture over the seating group: LT1-LT4, LT7 lantern chandelier, LT8 ornate chandelier, LT9 caged pendant, or none",
+      "enum": [
+       "LT1",
+       "LT2",
+       "LT3",
+       "LT4",
+       "LT7",
+       "LT8",
+       "LT9",
+       "none"
+      ],
+      "title": "Ceiling Fixture Asset",
+      "type": "string"
+     },
+     "plant_asset": {
+      "default": "AC1",
+      "description": "Corner plant: AC1 / AC2, AC20-AC23 (succulent, calathea, anthurium, money tree) or parametric fiddle-leaf",
+      "enum": [
+       "AC1",
+       "AC2",
+       "AC20",
+       "AC21",
+       "AC22",
+       "AC23",
+       "parametric"
+      ],
+      "title": "Plant Asset",
+      "type": "string"
+     },
+     "art_asset": {
+      "default": "AC5",
+      "description": "Framed painting over the credenza: AC5, AC7-AC10 or parametric canvas",
+      "enum": [
+       "AC5",
+       "AC7",
+       "AC8",
+       "AC9",
+       "AC10",
+       "parametric"
+      ],
+      "title": "Art Asset",
+      "type": "string"
+     },
+     "vase_asset": {
+      "default": "AC6",
+      "description": "Vase on the credenza (AC6, AC14-AC16 or none)",
+      "enum": [
+       "AC6",
+       "AC14",
+       "AC15",
+       "AC16",
+       "none"
+      ],
+      "title": "Vase Asset",
+      "type": "string"
+     },
+     "floor_material": {
+      "default": "FL2",
+      "description": "CC0 PBR floor: FL1 wood, FL2 oak planks, FL3 herringbone, FL4 marble, FL5 tile, FL6 concrete",
+      "enum": [
+       "FL1",
+       "FL2",
+       "FL3",
+       "FL4",
+       "FL5",
+       "FL6",
+       "FL7",
+       "FL8",
+       "FL9",
+       "FL10",
+       "FL11",
+       "FL12",
+       "FL13",
+       "FL14"
+      ],
+      "title": "Floor Material",
+      "type": "string"
+     },
+     "drape_material": {
+      "default": "DR4",
+      "description": "CC0 drapery fabric DR1-DR6 (DR4 linen) or plain",
+      "enum": [
+       "DR1",
+       "DR2",
+       "DR3",
+       "DR4",
+       "DR5",
+       "DR6",
+       "plain"
+      ],
+      "title": "Drape Material",
+      "type": "string"
+     }
+    },
+    "title": "InteriorLivingRoomSpec",
+    "type": "object"
+   },
+   "options": {
+    "ceiling_style": [
+     "flat",
+     "coffered",
+     "vaulted_beams"
+    ],
+    "accent_wall": [
+     "shiplap",
+     "smooth_drywall"
+    ],
+    "flooring": [
+     "white_oak",
+     "heart_pine"
+    ],
+    "lighting_mood": [
+     "daylight",
+     "warm_evening",
+     "bright_coastal"
+    ],
+    "camera_preset": [
+     "fireplace_hero",
+     "wide_corner",
+     "window_view"
+    ],
+    "sofa_asset": [
+     "FN1",
+     "FN2",
+     "FN7",
+     "parametric"
+    ],
+    "armchair_asset": [
+     "FN3",
+     "FN5",
+     "FN8",
+     "FN9",
+     "parametric"
+    ],
+    "table_asset": [
+     "FN4",
+     "FN13",
+     "FN14",
+     "FN15",
+     "parametric"
+    ],
+    "credenza_asset": [
+     "CB1",
+     "CB2",
+     "CB3",
+     "CB4",
+     "CB5",
+     "CB6",
+     "parametric"
+    ],
+    "ceiling_fixture_asset": [
+     "LT1",
+     "LT2",
+     "LT3",
+     "LT4",
+     "LT7",
+     "LT8",
+     "LT9",
+     "none"
+    ],
+    "plant_asset": [
+     "AC1",
+     "AC2",
+     "AC20",
+     "AC21",
+     "AC22",
+     "AC23",
+     "parametric"
+    ],
+    "art_asset": [
+     "AC5",
+     "AC7",
+     "AC8",
+     "AC9",
+     "AC10",
+     "parametric"
+    ],
+    "vase_asset": [
+     "AC6",
+     "AC14",
+     "AC15",
+     "AC16",
+     "none"
+    ],
+    "floor_material": [
+     "FL1",
+     "FL2",
+     "FL3",
+     "FL4",
+     "FL5",
+     "FL6",
+     "FL7",
+     "FL8",
+     "FL9",
+     "FL10",
+     "FL11",
+     "FL12",
+     "FL13",
+     "FL14"
+    ],
+    "drape_material": [
+     "DR1",
+     "DR2",
+     "DR3",
+     "DR4",
+     "DR5",
+     "DR6",
+     "plain"
+    ]
+   }
+  }
+ },
+ "named_colors": {
+  "coastal_white": "#EEEAE0",
+  "alabaster": "#EDEAE0",
+  "navy": "#1F2C44",
+  "sage": "#9AA88E",
+  "natural_oak": "oak",
+  "charcoal": "#3A3D40",
+  "black": "#1A1A1A",
+  "greige": "#C9C0B1",
+  "mist_gray": "#B9BEC0",
+  "sea_salt": "#D5DCD3",
+  "pale_yellow": "#EFE3B8",
+  "harbor_blue": "#6F8FA6"
+ },
+ "curated_assets": {
+  "furniture": {
+   "FN1": {
+    "name": "Classic Cream Sofa",
+    "available": true
+   },
+   "FN2": {
+    "name": "Brown Leather Sofa",
+    "available": true
+   },
+   "FN3": {
+    "name": "Modern Wood-Frame Armchair",
+    "available": true
+   },
+   "FN4": {
+    "name": "Simple Wooden Table",
+    "available": true
+   },
+   "FN5": {
+    "name": "Tufted Dining Chair",
+    "available": true
+   },
+   "FN6": {
+    "name": "Metal Office Desk",
+    "available": true
+   },
+   "FN7": {
+    "name": "Black Tufted Leather Sofa",
+    "available": true
+   },
+   "FN8": {
+    "name": "Classic Upholstered Armchair",
+    "available": true
+   },
+   "FN9": {
+    "name": "Mid-Century Leather Lounge Chair",
+    "available": true
+   },
+   "FN10": {
+    "name": "Upholstered Ottoman",
+    "available": true
+   },
+   "FN11": {
+    "name": "Round Bar Stool",
+    "available": true
+   },
+   "FN12": {
+    "name": "Antique Wooden Footstool",
+    "available": true
+   },
+   "FN13": {
+    "name": "Modern Coffee Table",
+    "available": true
+   },
+   "FN14": {
+    "name": "Round Coffee Table",
+    "available": true
+   },
+   "FN15": {
+    "name": "Round Side Table",
+    "available": true
+   },
+   "FN16": {
+    "name": "Tall Side Table",
+    "available": true
+   },
+   "FN17": {
+    "name": "Round Wooden Dining Table",
+    "available": true
+   },
+   "FN18": {
+    "name": "Rectangular Dining Table",
+    "available": true
+   },
+   "FN19": {
+    "name": "Classic Nightstand",
+    "available": true
+   },
+   "FN20": {
+    "name": "Painted Wooden Bench",
+    "available": true
+   },
+   "FN21": {
+    "name": "Wooden Bookshelf",
+    "available": true
+   },
+   "FN22": {
+    "name": "Carved Wood Bed",
+    "available": true
+   }
+  },
+  "lighting": {
+   "LT1": {
+    "name": "Modern Globe Pendant",
+    "available": true
+   },
+   "LT2": {
+    "name": "Brass Chandelier with Shades",
+    "available": true
+   },
+   "LT3": {
+    "name": "Classic Shaded Chandelier",
+    "available": true
+   },
+   "LT4": {
+    "name": "Industrial Hanging Pendant",
+    "available": true
+   },
+   "LT5": {
+    "name": "Industrial Wall Sconce",
+    "available": true
+   },
+   "LT6": {
+    "name": "Adjustable Desk Lamp",
+    "available": true
+   },
+   "LT7": {
+    "name": "Lantern Chandelier",
+    "available": true
+   },
+   "LT8": {
+    "name": "Ornate Chandelier 03",
+    "available": true
+   },
+   "LT9": {
+    "name": "Caged Hanging Pendant",
+    "available": true
+   },
+   "LT10": {
+    "name": "Industrial Wall Lamp",
+    "available": true
+   },
+   "LT11": {
+    "name": "Caged Wall Sconce",
+    "available": true
+   },
+   "LT12": {
+    "name": "Industrial Pipe Table Lamp",
+    "available": true
+   },
+   "LT13": {
+    "name": "Vintage Oil Table Lamp",
+    "available": true
+   },
+   "LT14": {
+    "name": "Metal Lantern",
+    "available": true
+   }
+  },
+  "cabinets": {
+   "CB1": {
+    "name": "Modern Wood Sideboard / Credenza",
+    "available": true
+   },
+   "CB2": {
+    "name": "Drawer & Shelf Cabinet",
+    "available": true
+   },
+   "CB3": {
+    "name": "Classic Console Table",
+    "available": true
+   },
+   "CB4": {
+    "name": "Vintage Wood Hutch Cabinet",
+    "available": true
+   },
+   "CB5": {
+    "name": "Open Cube Storage Shelving",
+    "available": true
+   },
+   "CB6": {
+    "name": "Open Metal-Frame Shelving",
+    "available": true
+   }
+  },
+  "accessories": {
+   "AC1": {
+    "name": "Potted Indoor Plant",
+    "available": true
+   },
+   "AC2": {
+    "name": "Potted Plant 02",
+    "available": true
+   },
+   "AC3": {
+    "name": "Ornate Arched Mirror",
+    "available": true
+   },
+   "AC4": {
+    "name": "Throw Pillows (pair)",
+    "available": true
+   },
+   "AC5": {
+    "name": "Framed Landscape Painting",
+    "available": true
+   },
+   "AC6": {
+    "name": "Ceramic Vase",
+    "available": true
+   },
+   "AC7": {
+    "name": "Framed Painting, Gilded Frame",
+    "available": true
+   },
+   "AC8": {
+    "name": "Hanging Picture Frame 01",
+    "available": true
+   },
+   "AC9": {
+    "name": "Hanging Picture Frame 02",
+    "available": true
+   },
+   "AC10": {
+    "name": "Hanging Picture Frame 03",
+    "available": true
+   },
+   "AC11": {
+    "name": "Standing Tabletop Picture Frame",
+    "available": true
+   },
+   "AC12": {
+    "name": "Encyclopedia Book Set",
+    "available": true
+   },
+   "AC13": {
+    "name": "Wooden Bowl",
+    "available": true
+   },
+   "AC14": {
+    "name": "Ceramic Vase 03",
+    "available": true
+   },
+   "AC15": {
+    "name": "Ceramic Vase 04",
+    "available": true
+   },
+   "AC16": {
+    "name": "Brass Vase",
+    "available": true
+   },
+   "AC17": {
+    "name": "Mantel Clock",
+    "available": true
+   },
+   "AC18": {
+    "name": "Wall Clock",
+    "available": true
+   },
+   "AC19": {
+    "name": "Brass Candleholders",
+    "available": true
+   },
+   "AC20": {
+    "name": "Potted Succulent",
+    "available": true
+   },
+   "AC21": {
+    "name": "Calathea Orbifolia (potted)",
+    "available": true
+   },
+   "AC22": {
+    "name": "Anthurium (potted)",
+    "available": true
+   },
+   "AC23": {
+    "name": "Money Tree, Pachira (potted)",
+    "available": true
+   },
+   "AC24": {
+    "name": "Wicker Basket",
+    "available": true
+   },
+   "AC25": {
+    "name": "Conch Shell (coastal decor)",
+    "available": true
+   }
+  },
+  "flooring": {
+   "FL1": {
+    "name": "Neutral Wood Plank Floor",
+    "available": true
+   },
+   "FL2": {
+    "name": "Oak Wood Planks",
+    "available": true
+   },
+   "FL3": {
+    "name": "Herringbone Parquet",
+    "available": true
+   },
+   "FL4": {
+    "name": "White Marble with Grey Veins",
+    "available": true
+   },
+   "FL5": {
+    "name": "Beige Interior Ceramic Tiles",
+    "available": true
+   },
+   "FL6": {
+    "name": "Polished Concrete (Light Grey)",
+    "available": true
+   },
+   "FL7": {
+    "name": "Dark Wooden Planks",
+    "available": true
+   },
+   "FL8": {
+    "name": "Rectangular Parquet",
+    "available": true
+   },
+   "FL9": {
+    "name": "Light Laminate Plank Floor",
+    "available": true
+   },
+   "FL10": {
+    "name": "Diagonal Parquet",
+    "available": true
+   },
+   "FL11": {
+    "name": "Terracotta Floor Tiles",
+    "available": true
+   },
+   "FL12": {
+    "name": "Slate Floor Tiles",
+    "available": true
+   },
+   "FL13": {
+    "name": "Light Modern Wood Floor",
+    "available": true
+   },
+   "FL14": {
+    "name": "Dark Parquet Planks",
+    "available": true
+   }
+  },
+  "drapery": {
+   "DR1": {
+    "name": "Gold Crepe Satin (drapery fabric)",
+    "available": true
+   },
+   "DR2": {
+    "name": "Teal Crepe Georgette (sheer fabric)",
+    "available": true
+   },
+   "DR3": {
+    "name": "Red Velour Velvet (drapery fabric)",
+    "available": true
+   },
+   "DR4": {
+    "name": "Blue Linen (drapery fabric)",
+    "available": true
+   },
+   "DR5": {
+    "name": "Beige Terlenka (drapery fabric)",
+    "available": true
+   },
+   "DR6": {
+    "name": "Grey Poly-Wool Herringbone",
+    "available": true
+   }
+  },
+  "office": {
+   "OF1": {
+    "name": "Wooden Writing Desk",
+    "available": true
+   },
+   "OF2": {
+    "name": "Wooden Work / Conference Table",
+    "available": true
+   },
+   "OF3": {
+    "name": "Wood and Steel Task Chair",
+    "available": true
+   },
+   "OF4": {
+    "name": "Painted Wooden Shelving",
+    "available": true
+   },
+   "OF5": {
+    "name": "Rustic Wooden Bookshelf",
+    "available": true
+   },
+   "OF6": {
+    "name": "Laptop Computer",
+    "available": true
+   },
+   "OF7": {
+    "name": "Office Notepads",
+    "available": true
+   },
+   "OF8": {
+    "name": "Stationery Supplies",
+    "available": true
+   },
+   "OF9": {
+    "name": "Binder Notebook",
+    "available": true
+   },
+   "OF10": {
+    "name": "Coffee Cart / Break-Room Station",
+    "available": true
+   }
+  },
+  "kitchen": {
+   "KT1": {
+    "name": "Electric Stove / Range",
+    "available": true
+   },
+   "KT2": {
+    "name": "Countertop Microwave",
+    "available": true
+   },
+   "KT3": {
+    "name": "Electric Kettle",
+    "available": true
+   },
+   "KT4": {
+    "name": "Tea Set",
+    "available": true
+   },
+   "KT5": {
+    "name": "Wooden Cutting Board",
+    "available": true
+   },
+   "KT6": {
+    "name": "Brass Pan",
+    "available": true
+   },
+   "KT7": {
+    "name": "Enamel Cooking Pot",
+    "available": true
+   },
+   "KT8": {
+    "name": "Ceramic Jug / Pitcher",
+    "available": true
+   },
+   "KT9": {
+    "name": "Wine Bottles",
+    "available": true
+   },
+   "KT10": {
+    "name": "Apples",
+    "available": true
+   },
+   "KT11": {
+    "name": "Lemons",
+    "available": true
+   },
+   "KT12": {
+    "name": "Croissants",
+    "available": true
+   }
+  },
+  "exterior_props": {
+   "EX1": {
+    "name": "Outdoor Table and Chair Set",
+    "available": true
+   },
+   "EX2": {
+    "name": "Modular Street / Plaza Seating",
+    "available": true
+   },
+   "EX3": {
+    "name": "Street Lamp 01",
+    "available": true
+   },
+   "EX4": {
+    "name": "Street Lamp 02",
+    "available": true
+   },
+   "EX5": {
+    "name": "Wooden Planter Box",
+    "available": true
+   },
+   "EX6": {
+    "name": "Fire Hydrant",
+    "available": true
+   },
+   "EX7": {
+    "name": "Metal Trash Can",
+    "available": true
+   },
+   "EX8": {
+    "name": "Exterior A/C Condenser Unit",
+    "available": true
+   },
+   "EX9": {
+    "name": "Wall-Mount Security Light",
+    "available": true
+   },
+   "EX10": {
+    "name": "Electrical Utility Box",
+    "available": true
+   },
+   "EX11": {
+    "name": "Wooden Picnic Table",
+    "available": true
+   }
+  },
+  "plants": {
+   "PL5": {
+    "name": "Shrub / Bush Cluster 04",
+    "available": true
+   },
+   "PL6": {
+    "name": "Ferns 02",
+    "available": true
+   }
+  },
+  "trim": {
+   "TR1": {
+    "name": "Modular Metal Gutter and Downspout Kit",
+    "available": true
+   },
+   "TR2": {
+    "name": "Ornamental Wrought-Iron Gate",
+    "available": true
+   },
+   "TR3": {
+    "name": "White Painted Wood (trim/columns)",
+    "available": true
+   },
+   "TR4": {
+    "name": "Dark Stained Paneled Wood",
+    "available": true
+   },
+   "TR5": {
+    "name": "Light Natural Wood Grain",
+    "available": true
+   },
+   "TR6": {
+    "name": "Cream Marble / Stone (trim, sills)",
+    "available": true
+   }
+  },
+  "rugs": {
+   "RG1": {
+    "name": "Jute / Hessian Weave (natural fiber rug)",
+    "available": true
+   },
+   "RG2": {
+    "name": "Floral Jacquard (patterned rug)",
+    "available": true
+   },
+   "RG3": {
+    "name": "Wool Boucle (textured rug)",
+    "available": true
+   },
+   "RG4": {
+    "name": "Beige Wool Carpet",
+    "available": true
+   },
+   "RG5": {
+    "name": "White Woven Carpet",
+    "available": true
+   },
+   "RG6": {
+    "name": "Grey Rough Woven Rug",
+    "available": true
+   },
+   "RG7": {
+    "name": "Dark Blue Carpet",
+    "available": true
+   }
+  },
+  "countertops": {
+   "CT1": {
+    "name": "Granite Countertop 001",
+    "available": true
+   },
+   "CT2": {
+    "name": "Granite Countertop 005",
+    "available": true
+   },
+   "CT3": {
+    "name": "White Terrazzo (colorful chips)",
+    "available": true
+   },
+   "CT4": {
+    "name": "Black and White Terrazzo",
+    "available": true
+   },
+   "CT5": {
+    "name": "Dark Grey Marble",
+    "available": true
+   },
+   "CT6": {
+    "name": "Black Polished Marble",
+    "available": true
+   },
+   "CT7": {
+    "name": "Light Beige Travertine",
+    "available": true
+   }
+  },
+  "tile": {
+   "TL1": {
+    "name": "White Subway Tile",
+    "available": true
+   },
+   "TL2": {
+    "name": "White Square Wall Tile",
+    "available": true
+   },
+   "TL3": {
+    "name": "Marble Mosaic Tiles",
+    "available": true
+   },
+   "TL4": {
+    "name": "Long White Tiles",
+    "available": true
+   },
+   "TL5": {
+    "name": "Terrazzo Tiles",
+    "available": true
+   },
+   "TL6": {
+    "name": "Marble Tile",
+    "available": true
+   }
+  },
+  "siding": {
+   "SD1": {
+    "name": "Cream/White Horizontal Lap Siding",
+    "available": true
+   },
+   "SD2": {
+    "name": "Tan Horizontal Lap Siding",
+    "available": true
+   },
+   "SD3": {
+    "name": "Red Brick Wall",
+    "available": true
+   },
+   "SD4": {
+    "name": "Light Tan Brick Wall",
+    "available": true
+   },
+   "SD5": {
+    "name": "Smooth Beige Painted Stucco",
+    "available": true
+   },
+   "SD6": {
+    "name": "Stacked Stone Veneer",
+    "available": true
+   }
+  },
+  "roofing": {
+   "RF1": {
+    "name": "Light Blue-Grey Ribbed Metal Roof Panel",
+    "available": true
+   },
+   "RF2": {
+    "name": "Galvanized Corrugated Metal Roof",
+    "available": true
+   },
+   "RF3": {
+    "name": "Charcoal Architectural Asphalt Shingles",
+    "available": true
+   },
+   "RF4": {
+    "name": "Terracotta Clay Barrel Roof Tiles",
+    "available": true
+   },
+   "RF5": {
+    "name": "Grey Slate Roof Tiles",
+    "available": true
+   },
+   "RF6": {
+    "name": "Dark Bitumen Flat Roof Membrane (commercial)",
+    "available": true
+   }
+  },
+  "paving": {
+   "PV1": {
+    "name": "Clean Light-Grey Asphalt",
+    "available": true
+   },
+   "PV2": {
+    "name": "Brushed / Grooved Concrete",
+    "available": true
+   },
+   "PV3": {
+    "name": "Square Concrete Pavers",
+    "available": true
+   },
+   "PV4": {
+    "name": "Red Brick Pavers",
+    "available": true
+   },
+   "PV5": {
+    "name": "Light Crushed Gravel / Limestone",
+    "available": true
+   },
+   "PV6": {
+    "name": "Manicured Green Lawn Grass",
+    "available": true
+   }
+  }
+ },
+ "units": "feet unless the field name ends in _in (inches)"
+}

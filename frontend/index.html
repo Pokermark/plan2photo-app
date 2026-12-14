@@ -51,6 +51,7 @@
   <button data-tab="closeout" data-perm="rfis.view|submittals.view|punch.view"><span>&#128203;</span>RFIs &amp; Punch</button>
   <button data-tab="plans" data-perm="plans.view"><span>&#128208;</span>Plan Room</button>
   <button data-tab="estimating" data-perm="estimates.manage"><span>&#128209;</span>Estimating</button>
+  <button data-tab="rendering" data-perm="renders.view"><span>&#127968;</span>Rendering</button>
   <button data-tab="cos" data-perm="change_orders.view|subs.view"><span>&#9998;</span>COs &amp; Subs</button>
   <button data-tab="accounting" data-perm="accounting.manage|gl.view"><span>&#128202;</span>Accounting</button>
   <button data-tab="reports" data-perm="reports.financial|reports.jobcost|reports.vendor|payroll.view"><span>&#128196;</span>Reports</button>
@@ -250,6 +251,27 @@
       </div>
       <div id="phGrid" class="phgrid"></div>
     </div>
+  </section>
+
+  <section id="tab-rendering" class="tab">
+    <div class="card rnform">
+      <h2>&#127968; Rendering</h2>
+      <p class="fine">Pick the options, make a quick Draft, look at it, then Approve &amp; make Final (Full HD). A final only runs from an approved draft.</p>
+      <div id="rnNote" class="rnnote" role="status" hidden></div>
+      <div class="rngrid rntop">
+        <label class="rnfield"><span>Job</span><select id="rnJob" aria-label="Job"></select></label>
+        <label class="rnfield"><span>What to render</span><select id="rnScene" aria-label="What to render"></select></label>
+      </div>
+      <p class="fine" id="rnSceneDesc"></p>
+      <div id="rnFields"></div>
+      <label class="rnfield rnnotein"><span>Note (optional)</span><input id="rnNoteIn" maxlength="300" autocomplete="off" placeholder="What the client asked for"></label>
+      <div class="rnacts"><button type="button" id="rnDraft" class="primary big" disabled>Make Draft</button><span class="fine" id="rnSizes"></span></div>
+      <p class="fine rnneed" id="rnNeed" role="status"></p>
+      <details class="rngaps"><summary>What the render service can't do yet</summary><ul id="rnGaps"></ul></details>
+    </div>
+    <div class="card"><h2>Current draft</h2><div id="rnCurrent"></div></div>
+    <div class="card"><div class="rnhead"><h2>Gallery</h2><span class="fine">Finals are also saved to this job's Job Photos.</span></div><div id="rnGallery" class="rngallery"></div></div>
+    <div class="card"><h2>Render log</h2><div id="rnLog"></div></div>
   </section>
 
   <section id="tab-fieldops" class="tab">
@@ -1726,5 +1748,6 @@
 <script src="/closeout.js"></script>
 <script src="/plans.js"></script>
 <script src="/reports.js"></script>
+<script src="/rendering.js"></script>
 </body>
 </html>

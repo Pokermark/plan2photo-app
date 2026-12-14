@@ -1574,3 +1574,37 @@ class AiDocument(Base):
     posted_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ============================================================================= Phase 35 (v8.19.0): Rendering tab
+class RenderJob(Base):
+    """One rendering for a job from the company's render service (arch-render-plugin). stage = draft (fast, low resolution)
+    or final (1920x1080), and a final always points at the approved draft it came from (draft_id). The finished picture is
+    kept here (survives redeploys) and a final is also copied into the job's photos (photo_id)."""
+    __tablename__ = "render_jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    stage: Mapped[str] = mapped_column(String(10), default="draft")
+    draft_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    scene_type: Mapped[str] = mapped_column(String(60))
+    options: Mapped[dict] = mapped_column(JSON, default=dict)
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    service_job_id: Mapped[str] = mapped_column(String(80), default="")
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    width: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    height: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    render_seconds: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    image_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    image_mime: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    photo_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    channel: Mapped[str] = mapped_column(String(10), default="web")
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    job: Mapped[Job] = relationship()

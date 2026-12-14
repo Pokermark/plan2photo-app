@@ -228,10 +228,8 @@ def register_tool(name: str, spec: dict, roles: tuple[str, ...] = ()) -> None:
             ROLE_TOOLS[role] = tuple(ROLE_TOOLS.get(role, ())) + (name,)
 
 
-# Rendering tab hook (later): a render tool registers itself here exactly like ai_books.py does, e.g.
-#   register_tool("request_render", {"perms": ("estimates.manage",), "confirm": True, "desc": "...", "params": {...},
-#                                    "describe": describe_render, "execute": queue_render}, roles=("owner", "pm"))
-# from a services/ai_render.py module imported at the bottom of this file. Nothing is registered for it yet.
+# Rendering tab hook: services/ai_render.py (Phase 35, v8.19.0) registers render_options and request_render_draft here,
+# imported at the bottom of this file. The Rendering tab itself never needs the AI; finals are approved only on the tab.
 
 
 def tools_for(p: Principal) -> list[str]:
@@ -573,6 +571,8 @@ def system_prompt(db: Session, p: Principal, job_id: Optional[int]) -> str:
         "- Checks, vendor payments and journal entries are DRAFTS: the user taps Confirm on the card before anything is saved; "
         "checks then wait in the register to be printed. Receipts and bills from photos / PDFs / emails are read with the "
         "'Read receipts & bills' button in Ask AI, reviewed on a list, and post only when the user approves them.\n"
+        "- Renderings: call render_options, then request_render_draft for a fast DRAFT (the user taps Confirm). You can never "
+        "start a final - the user looks at the draft and taps Approve & make Final on the Rendering tab.\n"
         f"Today is {_today()}."
     )
     if job_id:
@@ -733,3 +733,6 @@ def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id:
 
 # Phase 34 (v8.18.0): bookkeeper tools (reports, AP lookups, draft checks / payments / journal entries) register themselves
 from . import ai_books  # noqa: E402,F401
+
+# Phase 35 (v8.19.0): optional Rendering tab tools (drafts only - finals are approved by a person on the tab)
+from . import ai_render  # noqa: E402,F401

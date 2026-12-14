@@ -1,0 +1,449 @@
+"""Phase 35 (v8.19.0): Rendering tab - photoreal renderings for a job from the company's own render service
+(arch-render-plugin on Railway: Blender + Cycles). No AI is needed: pick options from dropdowns, Make Draft (fast, low
+resolution), look at it, then Approve & make Final (1920x1080 Full HD). Mark's rule: a final only ever runs from an
+approved, finished draft, with the SAME options - never as a first pass - to save render cost.
+
+The dropdowns come from the service's own GET /v1/presets (scene types, option lists, number ranges), so the tab always
+offers exactly what the deployed service accepts. Only the draft / final size and samples are set here.
+
+Render service API (arch-render-plugin api/main.py): X-API-Key auth on /v1; POST /v1/renders {scene_type, spec, sync}
+-> job (queued / running / succeeded / failed); GET /v1/renders/{id}; GET /v1/renders/{id}/image (PNG).
+Not offered by the service (so not in the tab): plan / drawing upload, commercial building types, cancel, a progress
+percentage or a cost figure. _call() is the only network call in this module; tests replace it.
+
+Config (Railway variables on contractor-ops-app): ARCH_RENDER_API_KEY (required), ARCH_RENDER_URL (optional).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, defer
+
+from .. import models as m
+from . import operations as ops
+
+DEFAULT_URL = "https://arch-render-plugin-production.up.railway.app"
+HTTP_TIMEOUT = 30
+PRESET_TTL = 600
+# Two-stage workflow (architectural-rendering-assets skill, plugin v0.4.0 quality presets): draft 800x450 / 16 samples,
+# final 1920x1080 / 128 samples. Only the keys the deployed service's schema has are sent.
+STAGES = {
+    "draft": {"quality": "draft", "resolution_x": 800, "resolution_y": 450, "samples": 16, "adaptive_threshold": 0.08},
+    "final": {"quality": "final", "resolution_x": 1920, "resolution_y": 1080, "samples": 128, "adaptive_threshold": 0.025},
+}
+CONTROLLED = {"quality", "resolution_x", "resolution_y", "samples", "adaptive_threshold", "device"}
+TERMINAL = ("succeeded", "failed")
+SCENE_LABELS = {"exterior_gulf_coast": "Exterior - Gulf Coast home", "interior_kitchen": "Interior - Kitchen",
+                "interior_bathroom": "Interior - Bathroom", "interior_living_room": "Interior - Living room"}
+GROUP_OF = {"camera_preset": "Camera & light", "time_of_day": "Camera & light", "lighting_mood": "Camera & light",
+            "lighting_preset": "Camera & light", "seed": "Camera & light"}
+NOT_SUPPORTED = ("Plan / drawing upload (the service builds each scene from the options and sizes below)",
+                 "Commercial buildings (the service has a Gulf Coast home exterior and three interior rooms)",
+                 "Cancel a render once it starts", "A progress percentage or a cost per render")
+NO_KEY = ("The render service is not connected. In Railway open contractor-ops-app > Variables and add "
+          "ARCH_RENDER_API_KEY (the same key the arch-render-plugin service uses). Nothing was rendered.")
+
+_presets_cache: dict[str, Any] = {"at": 0.0, "data": None}
+
+
+class RenderServiceError(ops.ServiceError):
+    status_code = 502
+
+
+class NotConfigured(ops.ServiceError):
+    status_code = 503
+
+
+def base_url() -> str:
+    return (os.environ.get("ARCH_RENDER_URL") or DEFAULT_URL).rstrip("/")
+
+
+def configured() -> bool:
+    return bool(os.environ.get("ARCH_RENDER_API_KEY"))
+
+
+def _call(method: str, path: str, payload: Optional[dict] = None, raw: bool = False, timeout: int = HTTP_TIMEOUT):
+    """One HTTP call to the render service: returns parsed JSON, or (bytes, mime) when raw. The only network call here."""
+    headers = {"X-API-Key": os.environ.get("ARCH_RENDER_API_KEY", "")}
+    data = None
+    if payload is not None:
+        data, headers["Content-Type"] = json.dumps(payload).encode("utf-8"), "application/json"
+    req = urllib.request.Request(base_url() + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read()
+            return (body, resp.headers.get("Content-Type") or "image/png") if raw else json.loads(body.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = exc.reason
+        if exc.code == 401:
+            raise RenderServiceError("The render service did not accept the key (ARCH_RENDER_API_KEY) - check it in Railway") from None
+        if exc.code == 404:
+            raise ops.NotFoundError("The render service does not have that render any more") from None
+        if exc.code == 422:
+            raise ops.ValidationError(f"The render service refused these options: {str(detail)[:400]}") from None
+        raise RenderServiceError(f"The render service answered {exc.code}: {str(detail)[:300]}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RenderServiceError(f"Could not reach the render service: {getattr(exc, 'reason', exc)}") from None
+    except ValueError:
+        raise RenderServiceError("The render service sent an unreadable reply") from None
+
+
+def _need_key() -> None:
+    if not configured():
+        raise NotConfigured(NO_KEY)
+
+
+def _raw_presets(force: bool = False) -> dict:
+    _need_key()
+    now = time.time()
+    if force or not _presets_cache["data"] or now - _presets_cache["at"] > PRESET_TTL:
+        _presets_cache["data"], _presets_cache["at"] = _call("GET", "/v1/presets"), now
+    return _presets_cache["data"]
+
+
+def clear_cache() -> None:
+    _presets_cache.update(at=0.0, data=None)
+
+
+# ----------------------------------------------------------------------------- dropdowns from the service's schema
+def _words(name: str) -> str:
+    s = re.sub(r"_(ft|in)$", r" (\1)", name).replace("_", " ").strip()
+    return s[:1].upper() + s[1:]
+
+
+def _asset_names(raw: dict) -> dict[str, str]:
+    out = {}
+    for group in (raw.get("curated_assets") or {}).values():
+        if isinstance(group, dict):
+            for code, info in group.items():
+                if isinstance(info, dict) and info.get("name"):
+                    out[code] = info["name"]
+    return out
+
+
+def _opt_label(v, assets: dict) -> str:
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if v in assets:
+        return f"{v} - {assets[v]}"
+    if v == "parametric":
+        return "Built-in (parametric)"
+    if v == "none":
+        return "None"
+    s = str(v).replace("_", " ").strip()
+    return s[:1].upper() + s[1:]
+
+
+def _enum(d: dict) -> Optional[list]:
+    if "enum" in d:
+        return list(d["enum"])
+    for alt in d.get("anyOf") or []:
+        if "enum" in alt:
+            return list(alt["enum"]) + ([None] if any(a.get("type") == "null" for a in d["anyOf"]) else [])
+    if d.get("const") is not None:
+        return [d["const"]]
+    return None
+
+
+def _fields(scene: dict, raw: dict) -> list[dict]:
+    assets, colors = _asset_names(raw), list((raw.get("named_colors") or {}).keys())
+    props = (scene.get("json_schema") or {}).get("properties") or {}
+    defaults = scene.get("defaults") or {}
+    out = []
+    for name, d in props.items():
+        if name in CONTROLLED:
+            continue
+        f = {"name": name, "label": _words(name), "help": d.get("description") or "", "default": defaults.get(name, d.get("default")),
+             "group": GROUP_OF.get(name) or ("Size" if name.endswith(("_ft", "_in")) or name in ("stories", "roof_pitch") else "Style & materials")}
+        ev = _enum(d)
+        if ev is not None:
+            f.update(kind="select", options=[{"value": v, "label": _opt_label(v, assets) if v is not None else "Automatic (from the choice above)"} for v in ev])
+        elif d.get("type") == "boolean":
+            f.update(kind="select", options=[{"value": True, "label": "Yes"}, {"value": False, "label": "No"}])
+        elif d.get("type") in ("integer", "number"):
+            f.update(kind="number", min=d.get("minimum"), max=d.get("maximum"), step=1 if d["type"] == "integer" else 0.5)
+        elif d.get("type") == "string" and name.endswith("_color"):
+            f.update(kind="color", options=[{"value": c, "label": _words(c)} for c in colors])
+        else:
+            continue                                                      # nothing else is offered in the tab
+        if name == "seed":
+            f.update(label="Variation number", help="Change it for a different landscaping / prop arrangement", group="Camera & light")
+        out.append(f)
+    order = {"Style & materials": 0, "Camera & light": 1, "Size": 2}
+    return sorted(out, key=lambda f: order[f["group"]])
+
+
+def options() -> dict:
+    """What the Rendering tab shows: connected or not, scene types and every option the deployed service accepts."""
+    base = {"configured": configured(), "service_url": base_url(), "stages": {k: f"{v['resolution_x']}x{v['resolution_y']}" for k, v in STAGES.items()},
+            "not_supported": list(NOT_SUPPORTED)}
+    if not configured():
+        return {**base, "ok": False, "message": NO_KEY, "scenes": []}
+    try:
+        raw = _raw_presets()
+    except ops.ServiceError as e:
+        return {**base, "ok": False, "message": str(e), "scenes": []}
+    scenes = [{"key": k, "label": SCENE_LABELS.get(k, _words(k)), "kind": "exterior" if k.startswith("exterior") else "interior",
+               "description": v.get("description") or "", "fields": _fields(v, raw)} for k, v in (raw.get("scene_types") or {}).items()]
+    return {**base, "ok": True, "message": "", "scenes": scenes}
+
+
+def _scene(raw: dict, scene_type: str) -> dict:
+    sc = (raw.get("scene_types") or {}).get(scene_type)
+    if not sc:
+        raise ops.ValidationError("scene_type must be one of: " + ", ".join(SCENE_LABELS.get(k, k) for k in (raw.get("scene_types") or {})))
+    return sc
+
+
+def clean_options(raw: dict, scene_type: str, opts: Optional[dict]) -> dict:
+    """Keep only options the service's schema has, with the right types and inside its ranges (dropdown values arrive as text)."""
+    sc = _scene(raw, scene_type)
+    props = (sc.get("json_schema") or {}).get("properties") or {}
+    colors = set((raw.get("named_colors") or {}).keys())
+    out: dict[str, Any] = {}
+    for k, v in (opts or {}).items():
+        if k in CONTROLLED or v in ("", None):
+            continue
+        d = props.get(k)
+        if d is None:
+            raise ops.ValidationError(f"'{_words(k)}' is not an option for {SCENE_LABELS.get(scene_type, scene_type)}")
+        ev = _enum(d)
+        if ev is not None:
+            match = [e for e in ev if e is not None and str(e).lower() == str(v).lower()]
+            if not match:
+                raise ops.ValidationError(f"{_words(k)}: pick one of the listed choices")
+            out[k] = match[0]
+        elif d.get("type") == "boolean":
+            out[k] = v if isinstance(v, bool) else str(v).lower() in ("true", "1", "yes")
+        elif d.get("type") in ("integer", "number"):
+            try:
+                n = float(v)
+            except (TypeError, ValueError):
+                raise ops.ValidationError(f"{_words(k)} must be a number") from None
+            lo, hi = d.get("minimum"), d.get("maximum")
+            if (lo is not None and n < lo) or (hi is not None and n > hi):
+                raise ops.ValidationError(f"{_words(k)} must be between {lo} and {hi}")
+            out[k] = int(n) if d["type"] == "integer" else n
+        elif d.get("type") == "string" and k.endswith("_color"):
+            s = str(v).strip()
+            if s not in colors and not re.fullmatch(r"#[0-9A-Fa-f]{6}", s):
+                raise ops.ValidationError(f"{_words(k)}: pick a listed color or enter #RRGGBB")
+            out[k] = s
+        else:
+            raise ops.ValidationError(f"'{_words(k)}' can't be set from the Rendering tab")
+    return out
+
+
+def stage_spec(raw: dict, scene_type: str, opts: dict, stage: str) -> dict:
+    props = (_scene(raw, scene_type).get("json_schema") or {}).get("properties") or {}
+    return {**opts, **{k: v for k, v in STAGES[stage].items() if k in props}}
+
+
+# ----------------------------------------------------------------------------- render jobs
+def _iso(d: Optional[datetime]) -> Optional[str]:
+    return d.replace(tzinfo=d.tzinfo or timezone.utc).isoformat() if d else None
+
+
+def _avg_seconds(db: Session, cid: int, stage: str) -> Optional[float]:
+    v = db.scalar(select(func.avg(m.RenderJob.render_seconds)).where(
+        m.RenderJob.company_id == cid, m.RenderJob.stage == stage, m.RenderJob.status == "succeeded", m.RenderJob.render_seconds.is_not(None)))
+    return round(float(v), 1) if v else None
+
+
+def serialize(r: m.RenderJob, job: Optional[m.Job] = None, final_of: Optional[dict] = None, avg: Optional[float] = None) -> dict:
+    job = job or r.job
+    now = datetime.now(timezone.utc)
+    started = r.created_at.replace(tzinfo=r.created_at.tzinfo or timezone.utc) if r.created_at else None
+    out = {"id": r.id, "job_id": r.job_id, "job_number": job.job_number if job else None, "job_name": job.name if job else None,
+           "stage": r.stage, "draft_id": r.draft_id, "scene_type": r.scene_type, "scene_label": SCENE_LABELS.get(r.scene_type, _words(r.scene_type)),
+           "options": r.options or {}, "note": r.note, "status": r.status, "error": r.error, "width": r.width, "height": r.height,
+           "render_seconds": r.render_seconds, "created_by": r.created_by, "channel": r.channel, "created_at": _iso(r.created_at),
+           "finished_at": _iso(r.finished_at), "approved_by": r.approved_by, "approved_at": _iso(r.approved_at), "photo_id": r.photo_id,
+           "elapsed_s": round((now - started).total_seconds()) if started and r.status not in TERMINAL else None,
+           "typical_s": avg, "image_url": f"/v1/renders/{r.id}/image" if r.status == "succeeded" else None,
+           "download_url": f"/v1/renders/{r.id}/image?download=1" if r.status == "succeeded" else None}
+    if r.stage == "draft":
+        out["final"] = final_of
+    return out
+
+
+def _get(db: Session, cid: int, render_id: int) -> m.RenderJob:
+    r = db.get(m.RenderJob, render_id)
+    if r is None or r.company_id != cid:
+        raise ops.NotFoundError("Rendering not found")
+    return r
+
+
+def _final_for(db: Session, draft: m.RenderJob) -> Optional[m.RenderJob]:
+    return db.scalar(select(m.RenderJob).options(defer(m.RenderJob.image_bytes)).where(
+        m.RenderJob.draft_id == draft.id, m.RenderJob.status != "failed").order_by(m.RenderJob.id.desc()))
+
+
+def _submit(db: Session, p, actor: str, channel: str, *, job: m.Job, scene_type: str, opts: dict, stage: str,
+            raw: dict, note: Optional[str], draft: Optional[m.RenderJob] = None) -> m.RenderJob:
+    spec = stage_spec(raw, scene_type, opts, stage)
+    res = _call("POST", "/v1/renders", {"scene_type": scene_type, "spec": spec, "sync": False})
+    r = m.RenderJob(company_id=p.company_id, job_id=job.id, stage=stage, draft_id=draft.id if draft else None, scene_type=scene_type,
+                    options=opts, spec=spec, note=(note or "").strip()[:300] or None, service_job_id=str(res.get("job_id") or ""),
+                    status=str(res.get("status") or "queued"), error=res.get("error"), width=spec.get("resolution_x"),
+                    height=spec.get("resolution_y"), created_by_user_id=getattr(p, "user_id", None), created_by=actor[:120], channel=channel)
+    db.add(r)
+    db.flush()
+    if not r.service_job_id:
+        r.status, r.error = "failed", "The render service did not return a job id"
+    ops.audit(db, p.company_id, f"render.{stage}", "render", r.id, actor, channel,
+              {"job_id": job.id, "scene_type": scene_type, "options": opts, "size": f"{r.width}x{r.height}",
+               "service_job_id": r.service_job_id, **({"draft_id": draft.id} if draft else {})})
+    return r
+
+
+def start_draft(db: Session, p, actor: str, channel: str, *, job_id, scene_type: str, options: Optional[dict] = None,
+                note: Optional[str] = None) -> dict:
+    """Make Draft: the fast low-resolution look for approval. Cheap; run as many as needed."""
+    try:
+        job = ops.get_job(db, p.company_id, int(job_id))
+    except (TypeError, ValueError):
+        raise ops.ValidationError("Pick the job first") from None
+    raw = _raw_presets()
+    opts = clean_options(raw, scene_type, options)
+    r = _submit(db, p, actor, channel, job=job, scene_type=scene_type, opts=opts, stage="draft", raw=raw, note=note)
+    db.commit()
+    return serialize(r, job)
+
+
+def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "web") -> dict:
+    """Approve & make Final: only from a finished draft, once, with the draft's exact options (Mark's rule)."""
+    draft = _get(db, p.company_id, render_id)
+    if draft.stage != "draft":
+        raise ops.ValidationError("Only a draft can be approved - finals are made from an approved draft")
+    if draft.status != "succeeded":
+        raise ops.ConflictError("Wait for the draft to finish and look at it before approving the final")
+    existing = _final_for(db, draft)
+    if existing is not None:
+        raise ops.ConflictError(f"This draft already has a final (rendering #{existing.id}, {existing.status})")
+    raw = _raw_presets()
+    opts = clean_options(raw, draft.scene_type, draft.options)
+    draft.approved_by, draft.approved_at = actor[:120], datetime.now(timezone.utc)
+    ops.audit(db, p.company_id, "render.approve", "render", draft.id, actor, channel, {"job_id": draft.job_id})
+    r = _submit(db, p, actor, channel, job=draft.job, scene_type=draft.scene_type, opts=opts, stage="final", raw=raw,
+                note=draft.note, draft=draft)
+    db.commit()
+    return serialize(r, draft.job)
+
+
+def _save_to_photos(db: Session, r: m.RenderJob) -> None:
+    """A finished FINAL goes into the job's files (Job Photos, type Other) so the office finds it with the job."""
+    ph = m.JobPhoto(company_id=r.company_id, job_id=r.job_id, uploaded_by_user_id=r.created_by_user_id,
+                    uploaded_by_name=(r.created_by or "Rendering")[:120], category="other",
+                    caption=f"Rendering - final {r.width}x{r.height}: {SCENE_LABELS.get(r.scene_type, r.scene_type)} (rendering #{r.id})"[:500],
+                    photo_bytes=r.image_bytes, photo_mime=r.image_mime or "image/png")
+    db.add(ph)
+    db.flush()
+    r.photo_id = ph.id
+    ops.audit(db, r.company_id, "render.saved", "render", r.id, r.created_by, r.channel or "web", {"job_id": r.job_id, "photo_id": ph.id})
+
+
+def refresh(db: Session, r: m.RenderJob) -> bool:
+    """Ask the service about a queued / running render; store the image when it succeeds. True when something changed."""
+    if r.status in TERMINAL or not r.service_job_id:
+        return False
+    try:
+        res = _call("GET", f"/v1/renders/{r.service_job_id}")
+    except ops.NotFoundError:
+        res = {"status": "failed", "error": "The render service lost this render (it may have been redeployed) - make it again"}
+    except ops.ServiceError:
+        return False                                             # service busy / unreachable: keep waiting, try next poll
+    st = str(res.get("status") or r.status)
+    if st == r.status and st not in TERMINAL:
+        return False
+    r.status = st
+    if st == "succeeded":
+        try:
+            data, mime = _call("GET", f"/v1/renders/{r.service_job_id}/image", raw=True)
+        except ops.ServiceError:
+            r.status = "running"                                 # image not ready to fetch yet: try again next poll
+            return False
+        r.image_bytes, r.image_mime = data, (mime or "image/png").split(";")[0]
+        r.render_seconds = res.get("render_seconds") or res.get("duration_s")
+        r.finished_at = datetime.now(timezone.utc)
+        ops.audit(db, r.company_id, "render.done", "render", r.id, r.created_by, r.channel or "web",
+                  {"job_id": r.job_id, "stage": r.stage, "render_seconds": r.render_seconds})
+        if r.stage == "final":
+            _save_to_photos(db, r)
+    elif st == "failed":
+        r.error = str(res.get("error") or "The render failed")[:2000]
+        r.finished_at = datetime.now(timezone.utc)
+        ops.audit(db, r.company_id, "render.failed", "render", r.id, r.created_by, r.channel or "web",
+                  {"job_id": r.job_id, "stage": r.stage, "error": r.error[:300]})
+    return True
+
+
+def _poll_open(db: Session, rows: list[m.RenderJob]) -> None:
+    changed = False
+    if configured():
+        for r in rows:
+            if r.status not in TERMINAL:
+                changed = refresh(db, r) or changed
+    if changed:
+        db.commit()
+
+
+def get_render(db: Session, p, render_id: int) -> dict:
+    r = _get(db, p.company_id, render_id)
+    _poll_open(db, [r])
+    fin = _final_for(db, r) if r.stage == "draft" else None
+    _poll_open(db, [fin] if fin else [])
+    return serialize(r, None, serialize(fin) if fin else None, _avg_seconds(db, p.company_id, r.stage))
+
+
+def list_renders(db: Session, p, job_id: Optional[int] = None, limit: int = 60) -> dict:
+    q = select(m.RenderJob).options(defer(m.RenderJob.image_bytes)).where(m.RenderJob.company_id == p.company_id)
+    if job_id:
+        q = q.where(m.RenderJob.job_id == int(job_id))
+    rows = list(db.scalars(q.order_by(m.RenderJob.id.desc()).limit(min(limit, 200))))
+    _poll_open(db, rows)
+    finals = {r.draft_id: r for r in rows if r.stage == "final" and r.status != "failed"}
+    avg = {s: _avg_seconds(db, p.company_id, s) for s in STAGES}
+    items = [serialize(r, None, serialize(finals[r.id]) if r.id in finals else None, avg[r.stage]) for r in rows]
+    return {"configured": configured(), "renders": items, "pending": sum(1 for r in rows if r.status not in TERMINAL)}
+
+
+def image(db: Session, p, render_id: int) -> tuple[bytes, str, str]:
+    r = _get(db, p.company_id, render_id)
+    if r.status != "succeeded" or not r.image_bytes:
+        raise ops.ConflictError("This rendering has no picture yet")
+    name = f"{(r.job.job_number if r.job else 'job')}-rendering-{r.id}-{r.stage}-{r.width}x{r.height}.png"
+    return r.image_bytes, r.image_mime or "image/png", re.sub(r"[^A-Za-z0-9._-]", "_", name)
+
+
+def activity(db: Session, p, job_id: Optional[int] = None, limit: int = 100) -> list[dict]:
+    """Who rendered what and when: the audit log rows for renderings (draft, approve, final, done, failed, saved)."""
+    rows = db.scalars(select(m.AuditLog).where(m.AuditLog.company_id == p.company_id, m.AuditLog.entity_type == "render")
+                      .order_by(m.AuditLog.id.desc()).limit(500))
+    out = []
+    for a in rows:
+        d = a.detail or {}
+        if job_id and d.get("job_id") != int(job_id):
+            continue
+        out.append({"id": a.id, "at": _iso(a.created_at), "actor": a.actor, "channel": a.channel, "action": a.action,
+                    "render_id": a.entity_id, "job_id": d.get("job_id"), "scene_type": d.get("scene_type"),
+                    "size": d.get("size"), "render_seconds": d.get("render_seconds"), "error": d.get("error")})
+        if len(out) >= limit:
+            break
+    return out
+
+
+# Ask AI hook (optional): services/ai_render.py registers request_render_draft / render_options with ai_assistant.

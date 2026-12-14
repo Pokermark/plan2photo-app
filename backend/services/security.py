@@ -119,6 +119,8 @@ ITEMS: tuple[tuple[str, str, str, Optional[str]], ...] = (
     ("Photos & Chat", "photos.view", "Job Photos - see photos", None),
     ("Photos & Chat", "photos.view_all", "Job Photos - every company photo", None),
     ("Photos & Chat", "chat.use", "Team Chat", None),
+    ("Renderings", "renders.view", "Rendering tab - see renderings, the render log and downloads", None),
+    ("Renderings", "renders.create", "Rendering tab - Make Draft / Approve & make Final", "save"),
     ("Company Setup", "users.manage", "User logins (Users & Roles)", "save"),
     ("Company Setup", "security.manage", "7-2-1 Security Groups / User List groups / window access", "save"),
     ("Company Setup", "integrations.manage", "JobTread connection and sync", "save"),
