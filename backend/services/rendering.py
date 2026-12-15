@@ -43,7 +43,8 @@ CONTROLLED = {"quality", "resolution_x", "resolution_y", "samples", "adaptive_th
 TERMINAL = ("succeeded", "failed")
 SCENE_LABELS = {"exterior_gulf_coast": "Exterior - Gulf Coast home", "interior_kitchen": "Interior - Kitchen",
                 "interior_bathroom": "Interior - Bathroom", "interior_living_room": "Interior - Living room",
-                "backyard_pool": "Backyard - Pool & landscape"}
+                "backyard_pool": "Backyard - Pool & landscape", "exterior_commercial": "Exterior - Commercial building",
+                "interior_commercial": "Interior - Commercial space"}
 EXTERIOR_SCENES = ("backyard_pool",)          # outdoor scenes whose key does not start with "exterior"
 GROUP_OF = {"camera_preset": "Camera & light", "time_of_day": "Camera & light", "lighting_mood": "Camera & light",
             "lighting_preset": "Camera & light", "seed": "Camera & light",

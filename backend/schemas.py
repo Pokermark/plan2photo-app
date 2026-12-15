@@ -210,6 +210,7 @@ class AiChatRequest(_Base):
     provider: Literal["grok", "claude", "chatgpt"]
     messages: list[AiMessage] = Field(min_length=1, max_length=60)
     job_id: Optional[int] = None
+    lang: Optional[Literal["en", "es"]] = None          # v8.24.0: the app's English | Español setting
 
 
 class AiConfirmRequest(_Base):

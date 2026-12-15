@@ -52,7 +52,7 @@ class FakeService:
         return dict(self.jobs[jid])
 
     def posts(self):
-        return [c[2] for c in self.calls if c[0] == "POST"]
+        return [c[2] for c in self.calls if c[0] == "POST" and c[1] == "/v1/renders"]     # v8.24.0: not the spec check
 
     def set(self, jid, status, **kw):
         self.jobs[jid].update(status=status, **kw)
@@ -254,7 +254,8 @@ def test_ask_ai_can_only_propose_a_draft(login, monkeypatch):
                                                                     "options": {"time_of_day": "morning"}})
         s.commit()
         pa = res["pending"]
-        assert "Draft rendering (800x450" in pa["summary"] and "Approve & make Final" in pa["summary"] and svc.posts() == []
+        card = pa.get("detail") or pa["summary"]                                   # v8.24.0: full card text in detail
+        assert "Draft rendering (800x450" in pa["summary"] and "Approve & make Final" in card and svc.posts() == []
     r = pm.post("/v1/ai/confirm", json={"action_id": pa["action_id"], "approve": True}).json()
     assert r["status"] == "executed" and svc.posts()[0]["spec"]["time_of_day"] == "morning"
     row = pm.get("/v1/renders").json()["renders"][0]
@@ -268,13 +269,13 @@ def test_frontend_spanish_version_and_hook():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="tab-rendering"' in html and 'data-perm="renders.view"' in html and "/rendering.js" in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.23.0" in sw and '"/rendering.js"' in sw
+    assert "co-shell-v8.24.0" in sw and '"/rendering.js"' in sw
     d = (FRONTEND / "i18n_dict.js").read_text()
     for en, es in (("Make Draft", "Hacer borrador"), ("Current draft", "Borrador actual"), ("Render log", "Registro de renderizados"),
                    ("✓ Approve & make Final", "✓ Aprobar y hacer versión final")):
         assert f'"{en}": "{es}"' in d
     from backend import __version__
-    assert __version__ == "8.23.0"
+    assert __version__ == "8.24.0"
     src = (ROOT / "backend" / "services" / "ai_assistant.py").read_text()
     assert "from . import ai_render" in src and "Nothing is registered for it yet" not in src
     from backend.services.security import ITEM_RIGHT

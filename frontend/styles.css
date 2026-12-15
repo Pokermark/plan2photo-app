@@ -175,6 +175,7 @@ body.ai-open{overflow:hidden}
 .aimsg.pending{border:1.5px solid var(--accent);background:var(--acc-bg);width:92%}
 .aipend-h{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:800;color:var(--accent2);margin-bottom:4px}.aipend-h.ok{color:var(--ok-fg)}
 .aipend-s{font-size:15px;font-weight:600}
+.aipend-s.aipend-long{white-space:pre-line;font-weight:500;font-size:14px;line-height:1.45}
 .aipend-a{display:flex;gap:8px;margin-top:10px}.aipend-a button{flex:1;min-height:46px;font-size:16px}
 .aimsg.done{border-color:var(--ok-bd);background:var(--ok-bg)}
 .aidots{display:inline-flex;gap:3px;vertical-align:middle}.aidots i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:aib 1s infinite ease-in-out}

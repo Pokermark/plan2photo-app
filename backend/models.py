@@ -313,6 +313,7 @@ class AiPendingAction(Base):
     tool: Mapped[str] = mapped_column(String(40))
     params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     summary: Mapped[str] = mapped_column(String(500), default="")
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)     # v8.24.0: full card text when longer than the summary
     status: Mapped[str] = mapped_column(String(12), default="pending")    # pending | executed | cancelled | expired
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

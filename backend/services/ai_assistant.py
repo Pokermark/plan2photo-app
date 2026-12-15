@@ -493,8 +493,11 @@ def run_tool(db: Session, p: Principal, provider: str, tool: str, args: Optional
     if TOOLS[tool].get("confirm"):
         summary, clean = _describe(db, p, tool, a)
         now = datetime.now(timezone.utc)
+        detail = None
+        if len(summary) > 500 or "\n" in summary:                     # v8.24.0: long cards (render summaries) keep every line
+            detail, summary = summary[:8000], (summary.split("\n")[0][:497] + ("..." if len(summary.split("\n")[0]) > 497 else ""))
         row = m.AiPendingAction(id=secrets.token_urlsafe(18), company_id=p.company_id, user_id=p.user_id, provider=provider,
-                                tool=tool, params=clean, summary=summary[:500], status="pending", created_at=now,
+                                tool=tool, params=clean, summary=summary[:500], detail=detail, status="pending", created_at=now,
                                 expires_at=now + pending_ttl())
         db.add(row)
         db.flush()
@@ -509,8 +512,8 @@ def run_tool(db: Session, p: Principal, provider: str, tool: str, args: Optional
 
 
 def serialize_pending(row: m.AiPendingAction) -> dict:
-    return {"action_id": row.id, "tool": row.tool, "summary": row.summary, "params": row.params, "provider": row.provider,
-            "status": row.status, "expires_at": row.expires_at.isoformat()}
+    return {"action_id": row.id, "tool": row.tool, "summary": row.summary, "detail": row.detail, "params": row.params,
+            "provider": row.provider, "status": row.status, "expires_at": row.expires_at.isoformat()}
 
 
 def _aware(dt: datetime) -> datetime:
@@ -571,8 +574,12 @@ def system_prompt(db: Session, p: Principal, job_id: Optional[int]) -> str:
         "- Checks, vendor payments and journal entries are DRAFTS: the user taps Confirm on the card before anything is saved; "
         "checks then wait in the register to be printed. Receipts and bills from photos / PDFs / emails are read with the "
         "'Read receipts & bills' button in Ask AI, reviewed on a list, and post only when the user approves them.\n"
-        "- Renderings: call render_options, then request_render_draft for a fast DRAFT (the user taps Confirm). You can never "
-        "start a final - the user looks at the draft and taps Approve & make Final on the Rendering tab.\n"
+        "- Renderings: call render_options with the scene_type to get every field (sizes, roof pitch, floors, units, door counts, "
+        "piling height, colors, materials, time of day, camera), then request_render_draft for a fast DRAFT with everything the user "
+        "asked for in options (plain color words and '6/12' are fine). The Confirm card lists what will be rendered and anything "
+        "substituted to the nearest available choice - point the user to it and let them correct before they tap Confirm. A metal "
+        "shop / barn / steel building / garage is exterior_commercial with building_type metal_shop. You can never start a final - "
+        "the user looks at the draft and taps Approve & make Final on the Rendering tab.\n"
         f"Today is {_today()}."
     )
     if job_id:
@@ -638,7 +645,7 @@ class _Run:
             self.tools_used.append(name)
         if "pending" in out:
             self.pending.append(out["pending"])
-            return {"status": "awaiting_user_confirmation", "summary": out["pending"]["summary"],
+            return {"status": "awaiting_user_confirmation", "summary": out["pending"].get("detail") or out["pending"]["summary"],
                     "note": "NOT executed. The user must tap Confirm on the card shown in the app."}, False
         res = out["result"]
         if isinstance(res, dict) and "_card" in res:          # v8.18.0: run_report -> a report card shown in the app
@@ -713,7 +720,7 @@ def check_rate(p: Principal) -> None:
     q.append(now)
 
 
-def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id: Optional[int] = None) -> dict:
+def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id: Optional[int] = None, lang: Optional[str] = None) -> dict:
     if provider not in PROVIDERS:
         raise AIError(f"Unknown provider '{provider}'. Use grok, claude or chatgpt.", 422)
     cfg = PROVIDERS[provider]
@@ -726,6 +733,9 @@ def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id:
     check_rate(p)
     run = _Run(db, p, provider)
     system = system_prompt(db, p, job_id)
+    if lang == "es":
+        system += ("\nThe app is set to Spanish (Español): answer in Spanish, and pass lang='es' to tools that take it so the "
+                   "Confirm cards are in Spanish.")
     reply = (_chat_anthropic if cfg["format"] == "anthropic" else _chat_openai)(run, provider, system, msgs)
     return {"reply": reply, "provider": provider, "model": provider_model(provider), "tools_used": run.tools_used,
             "blocked_tools": run.blocked, "pending_actions": run.pending, "reports": run.reports}

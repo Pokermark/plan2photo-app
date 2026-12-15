@@ -110,7 +110,7 @@
   /* ---------- chat ---------- */
   function renderPending(pa) {
     const el = addBubble("bot", "", "pending");
-    el.innerHTML = '<div class="aipend-h">Waiting for your OK</div><div class="aipend-s">' + esc(pa.summary) + "</div>" +
+    el.innerHTML = '<div class="aipend-h">Waiting for your OK</div><div class="aipend-s' + (pa.detail ? " aipend-long" : "") + '">' + esc(pa.detail || pa.summary) + "</div>" +
       '<div class="aipend-a"><button type="button" class="ok" data-act="yes">Confirm</button><button type="button" class="flag" data-act="no">Cancel</button></div>';
     el.querySelectorAll("button").forEach(b => b.addEventListener("click", () => resolvePending(pa, el, b.dataset.act === "yes")));
   }
@@ -141,6 +141,7 @@
     try {
       const body = { provider: A.provider, messages: A.history.slice(-20) };
       if (S.jobId) body.job_id = Number(S.jobId);
+      if (window.i18n && window.i18n.lang) body.lang = window.i18n.lang();         // v8.24.0: cards in the app's language
       const r = await api("/v1/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       wait.remove();
       const used = (r.tools_used || []).map(t => '<span class="aitool">Used: ' + esc(t) + "</span>").join("") +

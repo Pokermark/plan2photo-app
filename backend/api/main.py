@@ -1359,7 +1359,7 @@ def ai_providers(p: P):
 
 @v1.post("/ai/chat", tags=["ai"], summary="Ask AI: chat with Grok, Claude or ChatGPT using only your role's tools")
 def ai_chat(body: AiChatRequest, p: P, db: DB):
-    return ai_assistant.chat(db, p, body.provider, [x.model_dump() for x in body.messages], body.job_id)
+    return ai_assistant.chat(db, p, body.provider, [x.model_dump() for x in body.messages], body.job_id, lang=body.lang)
 
 
 @v1.post("/ai/confirm", tags=["ai"], summary="Ask AI: confirm (approve=true) or cancel a proposed approval")
