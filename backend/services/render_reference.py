@@ -20,6 +20,7 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from . import ai_assistant as ai
+from . import color_schemes as cs
 from . import operations as ops
 from . import photos as photo_svc
 from . import render_params as rp
@@ -79,7 +80,7 @@ def _prompt(raw: dict, scene_hint: Optional[str], instructions: str, suggest_col
         "shown and from the written instructions. Reply with ONE JSON object only, no prose:\n"
         '{"scene_type": one of the keys below, "options": {field: value}, "read": ["short line per thing you actually read, '
         'e.g. \'width 40 ft (dimension string on the front elevation)\'"], "guessed": ["short line per value you had to guess"], '
-        '"unclear": ["things you could not read"], "cannot_build": ["features the fields below cannot express, e.g. a cupola, '
+        '"unclear": ["things you could not read"], "colors": {"walls": "wall / siding color if shown or written, else null", "roof": "roof color or null", "trim": "trim color or null"}, "cannot_build": ["features the fields below cannot express, e.g. a cupola, '
         'curved wall, wrap-around porch, custom dormer"]}\n'
         "Rules: use feet for _ft fields; roof_pitch is rise per 12 (6/12 -> 6); colors may be plain words; only use field names "
         "listed; never invent a dimension that is not written - put an estimate in guessed instead. EVERY value you mention in read "
@@ -166,6 +167,14 @@ def read_reference(db: Session, p, actor: str, *, job_id, files: list[tuple[str,
     if suggest_colors:                                         # a color suggestion never changes sizes or anything else
         cf = {f["name"] for f in rp.field_catalog(raw, scene)["fields"] if f["kind"] == "color" or f["name"].startswith("roof_metal")}
         opts_in = {k: v for k, v in opts_in.items() if k in cf}
+    cat_names = {f["name"] for f in rp.field_catalog(raw, scene)["fields"] if f["kind"] == "color"}
+    cols = got.get("colors") if isinstance(got.get("colors"), dict) else {}
+    for role, key in (("body", "walls"), ("roof", "roof"), ("trim", "trim")):                   # a color the model reported but forgot to set
+        val = cols.get(key)
+        if isinstance(val, str) and val.strip() and val.strip().lower() not in ("null", "none", "unknown"):
+            fname = next((n for n in cs.ROLE_FIELDS[role] if n in cat_names), None)
+            if fname and not opts_in.get(fname):
+                opts_in = {**opts_in, fname: val.strip()}
     notes, guessed = [], _lines(got.get("guessed"))
     try:
         norm = rp.normalize(raw, scene, opts_in)

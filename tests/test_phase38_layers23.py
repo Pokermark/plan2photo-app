@@ -270,3 +270,15 @@ def test_rendering_tab_lists_requests_in_both_languages():
     D = (ROOT / "frontend" / "i18n_dict.js").read_text()
     for en in ("In progress", "Delivered", "Requested", "No custom render requests for this job."):
         assert json.dumps(en) + ":" in D, en
+
+
+def test_wall_color_the_model_reported_but_forgot_to_set_is_filled_in(login, monkeypatch):
+    FakeService(monkeypatch)
+    forgot = json.loads(json.dumps(READ))
+    forgot["options"].pop("facade_color")
+    forgot["colors"] = {"walls": "ocean blue", "roof": "galvalume", "trim": None}
+    FakeVision(monkeypatch, forgot)
+    pm = login("pm")
+    d = pm.post("/v1/renders/reference", data={"job_id": str(a_job(pm)["id"])}, files=[("files", ("s.png", PNG, "image/png"))]).json()
+    assert d["options"]["facade_color"] == "ocean_blue" and d["options"]["trim_color"] == "dark_bronze"      # trim stays as read
+    assert d["options"].get("roof_color") == "galvalume"
