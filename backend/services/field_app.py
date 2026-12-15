@@ -23,13 +23,15 @@ from . import geofence, timeclock
 
 # (HTTP method, path pattern) a Field App Only login may call. Everything else under /v1 is refused with 403.
 FIELD_ONLY_ROUTES: tuple[tuple[str, "re.Pattern[str]"], ...] = tuple((meth, re.compile(rx)) for meth, rx in (
-    ("GET", r"^/v1/field/(jobs|recent|csi-suggest|my-week)/?$"),
-    ("POST", r"^/v1/field/notes/?$"),
+    ("GET", r"^/v1/field/(jobs|recent|csi-suggest|my-week|daily-log)/?$"),
+    ("POST", r"^/v1/field/(notes|daily-log)/?$"),
     ("GET", r"^/v1/timeclock/active/?$"),
     ("POST", r"^/v1/timeclock/clock-(in|out)/?$"),
     ("POST", r"^/v1/receipts/?$"),
     ("POST", r"^/v1/receipts/scan/?$"),
     ("POST", r"^/v1/job-photos/?$"),
+    ("GET", r"^/v1/ai/providers/?$"),                       # v8.28.0: Ask AI in Calhoun Field (phone tools only - FIELD_APP_TOOLS)
+    ("POST", r"^/v1/ai/(chat|confirm)/?$"),
 ))
 MAX_NOTE = 2000
 FIELD_PERMS_ANY = ("timeclock.use", "receipts.submit", "photos.upload", "dailylogs.write")
@@ -213,3 +215,92 @@ def my_week(session: Session, p: Principal, offset: int = 0, now: Optional[datet
             "days": days, "total_hours": total, "regular_hours": round(reg, 2), "overtime_hours": round(max(0.0, total - 40.0), 2),
             "open_punch": any(not pu.clock_out_at for _d, pu, _h in rows), "approved_hours": round(appr, 2),
             "pending_hours": round(pend, 2)}
+
+
+# ============================================================================= v8.28.0: daily log from the phone
+WEATHER = ("Clear", "Partly Cloudy", "Cloudy", "Rain", "Storms", "Wind", "Fog", "Hot", "Cold")
+_LOG_TEXT = ("work_completed", "delays_issues", "safety_notes", "materials_delivered", "visitors")
+
+
+def daily_log(session: Session, p: Principal, job_id: int, day: Optional[str] = None) -> dict:
+    """Today's (or day's) daily log for a job, as the crew sees it: weather, counts, the text so far and the photo count."""
+    job = ops.get_job(session, p.company_id, job_id)
+    d = (day or field_ops.today_local().isoformat())[:10]
+    lg = session.scalar(select(m.DailyLog).where(m.DailyLog.company_id == p.company_id, m.DailyLog.job_id == job.id,
+                                                 m.DailyLog.log_date == d))
+    pics = field_ops.photos_by_day(session, p.company_id, job.id, d, d).get(d, [])
+    base = {"job_id": job.id, "job_number": job.job_number, "job_name": job.name, "log_date": d, "photo_count": len(pics),
+            "weather_choices": list(WEATHER)}
+    if lg is None:
+        return {**base, "exists": False, "weather": None, "temp_high_f": None, "weather_delay": False, "crew_count": None,
+                "sub_count": None, **{k: "" for k in _LOG_TEXT}}
+    return {**base, "exists": True, "id": lg.id, "weather": lg.weather, "temp_high_f": lg.temp_high_f,
+            "weather_delay": bool(lg.weather_delay), "crew_count": lg.crew_count, "sub_count": lg.sub_count,
+            **{k: getattr(lg, k) or "" for k in _LOG_TEXT}}
+
+
+def save_daily_log(session: Session, p: Principal, actor: str, channel: str, data: dict) -> dict:
+    """Start or add to the day's log. Weather / temperature / counts are set (latest wins); text is ADDED as a stamped line
+    ("[2:15 PM Luis] ...") so two people (or an offline re-send) never wipe each other's words. Re-sending the same queued
+    entry is ignored (same stamp + name + text)."""
+    job = ops.get_job(session, p.company_id, int(data.get("job_id") or 0))
+    who = (p.display_name or actor or "Field")[:120]
+    when = None
+    if data.get("logged_at"):
+        try:
+            when = datetime.fromisoformat(str(data["logged_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            when = None
+    when = when or datetime.now(timezone.utc)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    local = when.astimezone(field_ops.LOCAL_TZ)
+    day = str(data.get("log_date") or local.date().isoformat())[:10]
+    weather = data.get("weather")
+    if weather not in (None, "") and weather not in WEATHER:
+        raise ops.ValidationError("Pick the weather from the list")
+    nums = {}
+    for k, lo, hi in (("crew_count", 0, 500), ("sub_count", 0, 500), ("temp_high_f", -20, 130)):
+        v = data.get(k)
+        if v in (None, ""):
+            continue
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            raise ops.ValidationError(f"{k.replace('_', ' ')} must be a whole number")
+        if not lo <= v <= hi:
+            raise ops.ValidationError(f"{k.replace('_', ' ')} must be between {lo} and {hi}")
+        nums[k] = v
+    texts = {k: " ".join(str(data.get(k) or "").split())[:MAX_NOTE] for k in _LOG_TEXT}
+    if not any(texts.values()) and not nums and not weather and data.get("weather_delay") is None:
+        raise ops.ValidationError("Fill in at least one thing (weather, crew count or what was done)")
+    lg = session.scalar(select(m.DailyLog).where(m.DailyLog.company_id == p.company_id, m.DailyLog.job_id == job.id,
+                                                 m.DailyLog.log_date == day))
+    created = lg is None
+    if created:
+        lg = m.DailyLog(company_id=p.company_id, job_id=job.id, log_date=day, created_by=who, weather=weather or "Clear",
+                        weather_delay=bool(data.get("weather_delay") or False), crew_count=nums.get("crew_count", 0),
+                        sub_count=nums.get("sub_count", 0), temp_high_f=nums.get("temp_high_f"), work_completed="")
+        session.add(lg)
+    else:
+        if weather:
+            lg.weather = weather
+        if data.get("weather_delay") is not None:
+            lg.weather_delay = bool(data.get("weather_delay"))
+        for k, v in nums.items():
+            setattr(lg, k, v)
+    stamp = local.strftime("%-I:%M %p")
+    added = []
+    for k, t in texts.items():
+        if not t:
+            continue
+        line = f"[{stamp} {who}] {t}"
+        cur = getattr(lg, k) or ""
+        if line in cur:
+            continue                                         # an offline re-send that already went through
+        setattr(lg, k, (cur.rstrip() + "\n" + line).strip())
+        added.append(k)
+    session.flush()
+    ops.audit(session, p.company_id, "field.daily_log", "daily_log", lg.id, actor, channel,
+              {"job_id": job.id, "log_date": day, "created": created, "added": added, **nums, "weather": weather})
+    return daily_log(session, p, job.id, day)

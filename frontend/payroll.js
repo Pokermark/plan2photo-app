@@ -249,6 +249,8 @@
     if (go("[data-premp]", b => openEmp(b.dataset.premp))) return;
     if (go("[data-prtab]", b => openTable(b.dataset.prtab))) return;
     if (go("[data-prrep]", b => showRep(b.dataset.prrep))) return;
+    if (go("[data-prws]", b => { const k = b.dataset.prws, y = $("#prRepYear").value || new Date().getFullYear();
+      return openPdf(api("/v1/payroll/worksheets/" + k + ".pdf?year=" + y + (k === "941" ? "&quarter=" + $("#prRepQ").value : ""))); })) return;
     if (t.closest("button, input, select, a")) return;
     go("[data-prrun]", b => openRun(b.dataset.prrun));
   }

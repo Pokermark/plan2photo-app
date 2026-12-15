@@ -155,6 +155,17 @@ EXPECTED["pm"] = EXPECTED["pm"] | RENDER
 EXPECTED["superintendent"] = EXPECTED["superintendent"] | {"render_options"}   # look only: no Save right on renders
 
 
+V828 = {  # v8.28.0: the assistant can do the whole program per role (every change still waits for Confirm)
+    'owner': {'add_budget_line', 'approve_po_change_order', 'approve_sub_change_order', 'assistant_task_list', 'bank_rec_status', 'budget_alerts', 'convert_estimate_to_job', 'create_commitment', 'create_customer_invoice', 'create_job', 'create_pay_app', 'create_payroll_run', 'create_po_change_order', 'create_sub_change_order', 'field_jobs', 'finalize_payroll_run', 'finish_bank_rec', 'get_document_links', 'import_estimate_file', 'job_cost_by_code', 'list_commitments', 'list_daily_logs', 'list_estimates', 'list_invoices', 'list_pay_apps', 'list_payroll_runs', 'list_po_change_orders', 'list_punches_needing_review', 'list_sub_change_orders', 'match_bank_statement', 'month_end_checklist', 'my_daily_log', 'my_week', 'open_screen', 'payroll_report', 'recalc_payroll_run', 'reclass_cost_code', 'record_bank_fee', 'review_miscodes', 'review_punch', 'save_bank_rec', 'save_daily_log', 'search_help', 'set_invoice_status', 'suggest_cost_code', 'update_commitment_billing', 'update_job', 'update_pay_app_lines', 'update_pay_app_status', 'void_check', 'void_commitment', 'void_invoice', 'void_journal_entry', 'void_paycheck', 'void_po_change_order', 'void_sub_change_order', 'wip_summary'},
+    'pm': {'add_budget_line', 'approve_po_change_order', 'approve_sub_change_order', 'assistant_task_list', 'budget_alerts', 'convert_estimate_to_job', 'create_commitment', 'create_customer_invoice', 'create_job', 'create_pay_app', 'create_po_change_order', 'create_sub_change_order', 'field_jobs', 'get_document_links', 'import_estimate_file', 'job_cost_by_code', 'list_commitments', 'list_daily_logs', 'list_estimates', 'list_invoices', 'list_pay_apps', 'list_po_change_orders', 'list_punches_needing_review', 'list_sub_change_orders', 'month_end_checklist', 'my_daily_log', 'my_week', 'open_screen', 'reclass_cost_code', 'review_miscodes', 'review_punch', 'save_daily_log', 'search_help', 'set_invoice_status', 'suggest_cost_code', 'update_commitment_billing', 'update_job', 'update_pay_app_lines', 'update_pay_app_status', 'void_commitment', 'void_invoice', 'void_po_change_order', 'void_sub_change_order', 'wip_summary'},
+    'bookkeeper': {'assistant_task_list', 'bank_rec_status', 'budget_alerts', 'convert_estimate_to_job', 'create_commitment', 'create_customer_invoice', 'create_pay_app', 'create_payroll_run', 'create_po_change_order', 'field_jobs', 'finalize_payroll_run', 'finish_bank_rec', 'get_document_links', 'import_estimate_file', 'job_cost_by_code', 'list_commitments', 'list_daily_logs', 'list_estimates', 'list_invoices', 'list_pay_apps', 'list_payroll_runs', 'list_po_change_orders', 'list_sub_change_orders', 'log_receipt', 'match_bank_statement', 'month_end_checklist', 'my_daily_log', 'open_screen', 'payroll_report', 'recalc_payroll_run', 'reclass_cost_code', 'record_bank_fee', 'review_miscodes', 'save_bank_rec', 'search_help', 'set_invoice_status', 'suggest_cost_code', 'update_commitment_billing', 'update_pay_app_lines', 'update_pay_app_status', 'void_check', 'void_commitment', 'void_invoice', 'void_journal_entry', 'void_paycheck', 'wip_summary'},
+    'superintendent': {'assistant_task_list', 'budget_alerts', 'field_jobs', 'get_document_links', 'import_estimate_file', 'job_cost_by_code', 'list_daily_logs', 'list_estimates', 'list_sub_change_orders', 'my_daily_log', 'my_week', 'open_screen', 'review_miscodes', 'save_daily_log', 'search_help', 'suggest_cost_code'},
+    'field': {'assistant_task_list', 'field_jobs', 'get_document_links', 'list_daily_logs', 'my_daily_log', 'my_week', 'open_screen', 'save_daily_log', 'search_help', 'suggest_cost_code'},
+}
+for _r, _t in V828.items():
+    EXPECTED[_r] = EXPECTED[_r] | _t
+
+
 @pytest.mark.parametrize("role", ["owner", "pm", "bookkeeper", "superintendent", "field"])
 def test_role_tool_filtering(login, role):
     j = login(role).get("/v1/ai/providers").json()
@@ -184,7 +195,7 @@ def test_grok_openai_format_loop(login, monkeypatch):
     assert first["url"] == "https://api.x.ai/v1/chat/completions" and first["headers"]["Authorization"] == "Bearer xai-test-key"
     assert first["payload"]["model"] == "grok-4.3" and first["payload"]["messages"][0]["role"] == "system"
     sysmsg = first["payload"]["messages"][0]["content"]
-    assert "1.0362694" in sysmsg and "85%" in sysmsg and "MasterFormat" in sysmsg and "Never invent" in sysmsg
+    assert "1.0362694" in sysmsg and "90%" in sysmsg and "MasterFormat" in sysmsg and "Never invent" in sysmsg
     names = {t["function"]["name"] for t in first["payload"]["tools"]}
     assert names == EXPECTED["owner"]
     res = tool_msgs(second)
@@ -299,7 +310,8 @@ def test_field_log_receipt_and_timesheet_forced_to_self(login, monkeypatch):
         ("log_timesheet", {"job_id": 1, "csi_code": "06", "regular_hours": 8, "employee_id": other_emp["id"]})), oa_text("Logged.")])
     j = chat(c, "grok", "log it").json()
     assert j["tools_used"] == ["log_receipt", "log_timesheet"]
-    rc, ts = tool_msgs(llm.calls[1])
+    assert [x["tool"] for x in j["pending_actions"]] == ["log_receipt", "log_timesheet"]      # v8.28.0: changes wait for Confirm
+    rc, ts = [c.post("/v1/ai/confirm", json={"action_id": x["action_id"], "approve": True}).json()["result"] for x in j["pending_actions"]]
     assert rc["submitted_by"] == me["display_name"] and rc["submitted_by_user_id"] == me["user_id"] and rc["status"] == "pending"
     assert ts["employee_id"] == me["employee_id"] and "hourly_rate_snapshot" not in ts and "labor_cost" not in ts
     owner = login("owner")
@@ -471,7 +483,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.27.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.28.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "navigator.onLine"):
         assert needle in js

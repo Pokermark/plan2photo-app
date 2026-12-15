@@ -451,10 +451,10 @@ def test_photos_survive_restart(login, env):
 # ----------------------------------------------------------------------------- health, OpenAPI, version, frontend
 def test_version_health_and_openapi(app_):
     from backend import __version__
-    assert __version__ == "8.27.0"
-    assert re.search(r'^version = "8\.27\.0"', (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(), re.M)
+    assert __version__ == "8.28.0"
+    assert re.search(r'^version = "8\.28\.0"', (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(), re.M)
     with TestClient(app_) as c:
-        assert c.get("/health").json()["version"] == "8.27.0"
+        assert c.get("/health").json()["version"] == "8.28.0"
         spec = c.get("/openapi.json").json()
         assert {"post", "get"} <= set(spec["paths"]["/v1/job-photos"])
         assert "delete" in spec["paths"]["/v1/job-photos/{photo_id}"]
@@ -486,6 +486,6 @@ def test_frontend_wiring():
     assert "navigator.geolocation.getCurrentPosition(pos" in js and "() => {}" in js     # denied GPS never blocks
     assert ".phbtn" in css and ".phgrid" in css and ".phpill" in css
     # service worker: new cache name, photos.js precached, photo API never cached
-    assert "co-shell-v8.27.0" in sw and '"/photos.js"' in sw
+    assert "co-shell-v8.28.0" in sw and '"/photos.js"' in sw
     assert "job-photos" not in sw
     assert "/photos.js" in html

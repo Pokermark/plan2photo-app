@@ -174,3 +174,19 @@ body.can-install .biginstall small::before { content: "\2713  "; }
 .wkdays small{display:block;font-size:10px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wknote{font-size:13px;font-weight:600;opacity:.85;margin:8px 0 0}
 @media (max-width:360px){.wkdays{gap:2px}.wkdays li{font-size:12px;padding:5px 1px}.wkdays b{font-size:14px}}
+
+/* v8.28.0: daily log + Ask sheets */
+.grid2f{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex;align-items:center;gap:8px}
+.dltoday{font-size:.92rem;margin:4px 0 8px;opacity:.9}.dltoday pre{white-space:pre-wrap;font:inherit;margin:4px 0 0;max-height:160px;overflow:auto}
+.aklog{display:flex;flex-direction:column;gap:8px;min-height:120px;margin-bottom:10px}
+.akmsg{padding:10px 12px;border-radius:12px;max-width:94%;line-height:1.4}
+.akmsg.me{align-self:flex-end;background:#002366;color:#fff}
+.akmsg.bot{align-self:flex-start;background:#F3EBD6;color:#0a1633}
+.akmsg.err{background:#fde2e1}
+.akcard{white-space:pre-wrap;margin:6px 0}
+.akacts{display:flex;gap:8px}
+.akform{display:flex;gap:8px;align-items:flex-end}.akform textarea{flex:1}
+#sheetDaily label.chk{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}
+#sheetDaily label.chk input[type=checkbox]{width:30px;height:30px;min-height:0;flex:0 0 auto;margin:0;padding:0}
+#sheetDaily .grid2f{align-items:end}

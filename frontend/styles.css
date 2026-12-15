@@ -944,3 +944,22 @@ button.danger{border-color:var(--bad);color:var(--bad);background:transparent}
 .rnkind{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:4px 14px;font:inherit;cursor:pointer}
 .rnkind[aria-pressed="true"]{border-color:var(--accent2);box-shadow:0 0 0 2px var(--accent2)}
 .rnkind:focus-visible{outline:3px solid var(--accent2);outline-offset:1px}
+
+/* v8.28.0: Ask AI full screen, attachments, download chips, second-confirm cards; budget alerts; PO change orders; help panel */
+.ai-drawer.full{width:100vw;border-left:none}
+.ai-drawer.full .ai-log{padding-left:max(16px,calc((100vw - 980px)/2));padding-right:max(16px,calc((100vw - 980px)/2))}
+.ai-drawer.full .aimsg{max-width:880px}
+.ai-att{margin:0 12px 6px;padding:6px 10px;border:1px dashed var(--accent);border-radius:8px;font-size:.88rem;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ai-att .icon{margin-left:auto}
+.ai-links{display:flex;flex-wrap:wrap;gap:6px}
+.aimsg.second{border-color:var(--bad-bd)}.aimsg.second .aipend-h{color:var(--bad-fg)}
+.aimsg.finish .aipend-h{color:var(--warn-fg)}
+.help-panel{margin:10px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.help-panel summary{cursor:pointer;font-weight:600}
+.help-panel ol{margin:8px 0 0 18px;line-height:1.5}
+.pco-box{margin-top:12px}.pco-box h4{margin:6px 0}
+.bi-enter select{max-width:220px}
+#aiActTable td,#aiActTable th{white-space:normal;vertical-align:top;text-align:left}#aiActTable td small{display:block;max-width:420px}#aiActTable .ai-act-prompt{min-width:180px;max-width:320px}#aiActTable td:first-child{white-space:nowrap}
+@media (max-width:640px){.ai-headbtns #aiFull{display:none}}
+
+@media (max-width:640px){.ai-chips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;max-height:none}.ai-form .aiattach{min-width:34px;padding:0 4px}}

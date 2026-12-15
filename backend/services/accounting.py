@@ -289,7 +289,9 @@ def list_commitments(session: Session, company_id: int, job_id: int, kind: Optio
         q = q.where(m.Commitment.status == status)
     rows = list(session.scalars(q.order_by(m.Commitment.csi_division, m.Commitment.id)))
     subs = _subcode_map(session, company_id, (c.subcode_id for c in rows))
-    return [serialize_commitment(c, subs.get(c.subcode_id)) for c in rows]
+    from . import commit_cos                                  # v8.28.0: PO change-order log totals
+    tots = commit_cos.totals_by_commitment(session, company_id, [c.id for c in rows])
+    return [commit_cos.enrich(serialize_commitment(c, subs.get(c.subcode_id)), tots[c.id]) for c in rows]
 
 
 def _next_commitment_number(session: Session, company_id: int, job_id: int, kind: str) -> str:
@@ -373,6 +375,11 @@ def update_commitment(session: Session, company_id: int, commitment_id: int, cha
         c.issued_date = _opt_date(changes["issued_date"], "issued_date")
     if "notes" in changes:
         c.notes = changes["notes"] or None
+    if changes.get("approved_co_amount") is not None:          # v8.28.0: once a PO has a change-order log, the log rules
+        from . import commit_cos
+        if commit_cos.log_totals(session, company_id, c.id)["count"] and \
+                _money_in(changes["approved_co_amount"], "approved_co_amount", allow_negative=True) != money(_d(c.approved_co_amount)):
+            raise ValidationError("This commitment has a change-order log - add a PO change order (PCO) instead of typing the amount")
     _apply_commitment_money(c, changes, creating=False)
     session.flush()
     audit(session, company_id, "commitment.update", "commitment", c.id, actor, channel, changes)
@@ -381,6 +388,9 @@ def update_commitment(session: Session, company_id: int, commitment_id: int, cha
 
 def delete_commitment(session: Session, company_id: int, commitment_id: int, actor: str = "unknown", channel: str = "api") -> dict:
     c = get_commitment(session, company_id, commitment_id)
+    from . import commit_cos
+    if commit_cos.log_totals(session, company_id, c.id)["count"]:     # v8.28.0: keep the change-order history
+        raise ValidationError("This commitment has PO change orders - void it instead of deleting it")
     info = serialize_commitment(c)
     session.delete(c)
     session.flush()

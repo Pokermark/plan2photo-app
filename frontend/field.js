@@ -85,7 +85,7 @@ async function oqRun(mode, fn) {
 const queueAll = async () => { try { return (await oqRun("readonly", st => st.getAll())) || []; } catch (_) { return []; } };
 const queueDel = id => oqRun("readwrite", st => st.delete(id));
 const queuePut = item => oqRun("readwrite", st => st.put(item));
-/* kind: punch_in / punch_out {body}, receipt {fields, file, fileName}, photo {body}, note {body} */
+/* kind: punch_in / punch_out {body}, receipt {fields, file, fileName}, photo {body}, note {body}, dailylog {body} (v8.28.0) */
 async function queueAdd(item) {
   item.queued_at = new Date().toISOString();
   item.user = F.me ? F.me.username : null;
@@ -104,6 +104,7 @@ async function sendQueued(item) {
     return fetch("/v1/receipts", { method: "POST", body: fd, headers: h, credentials: "same-origin" });
   }
   if (item.kind === "photo") return fetch("/v1/job-photos", { method: "POST", headers: json, body: JSON.stringify(item.body), credentials: "same-origin" });
+  if (item.kind === "dailylog") return fetch("/v1/field/daily-log", { method: "POST", headers: json, body: JSON.stringify(item.body), credentials: "same-origin" });
   return fetch("/v1/field/notes", { method: "POST", headers: json, body: JSON.stringify(item.body), credentials: "same-origin" });
 }
 async function syncQueue(manual = false) {
@@ -185,7 +186,7 @@ async function loadJobs() {
   try { F.jobs = await api("/v1/field/jobs"); lsSet(LS.jobs, JSON.stringify(F.jobs)); }
   catch (e) { if (e.auth) throw e; F.jobs = jget(LS.jobs, []); }
   const opts = F.jobs.length ? F.jobs.map(j => "<option value='" + j.id + "'>" + esc(jobLabel(j)) + "</option>").join("") : "<option value=''>" + esc(tt("noJobs")) + "</option>";
-  ["#ckJob", "#rcJob", "#phJob", "#ntJob"].forEach(s => { const el = $(s), v = el.value; el.innerHTML = opts; el.value = v || lsGet(LS.job, ""); if (!el.value && F.jobs[0]) el.value = F.jobs[0].id; });
+  ["#ckJob", "#rcJob", "#phJob", "#ntJob", "#dlJob"].forEach(s => { const el = $(s), v = el.value; el.innerHTML = opts; el.value = v || lsGet(LS.job, ""); if (!el.value && F.jobs[0]) el.value = F.jobs[0].id; });
 }
 /* Which punch is open? The server's, then replay anything saved on the phone (in order). */
 async function currentPunch() {
@@ -216,6 +217,7 @@ async function renderHome() {
   clearInterval(F.timer); tick();
   if (on) F.timer = setInterval(tick, 1000);
   $("#btnReceipt").hidden = !can("receipts.submit"); $("#btnPhoto").hidden = !can("photos.upload"); $("#btnNote").hidden = !can("dailylogs.write");
+  $("#btnDaily").hidden = !can("dailylogs.write"); checkAsk();
   $("#btnClock").hidden = !can("timeclock.use");
 }
 function tick() { $("#stTimer").textContent = F.punch && F.punch.clock_in_at ? hms(Date.now() - Date.parse(F.punch.clock_in_at)) : "00:00:00"; }
@@ -287,7 +289,7 @@ function setPhoto(slot, file, prevSel, lblSel, btnSel, doneText, idleText) {
   }).catch(err => { F.photos[slot] = null; lbl.textContent = idleText; $(btnSel).classList.remove("ok"); toast(err.message, true); return null; });
 }
 const pickJobDefault = () => (F.punch && jobById(F.punch.job_id) ? String(F.punch.job_id) : lsGet(LS.job, "") || (F.jobs[0] ? String(F.jobs[0].id) : ""));
-function setJobSelects() { const v = pickJobDefault(); ["#rcJob", "#phJob", "#ntJob", "#ckJob"].forEach(s => { if ([...$(s).options].some(o => o.value === v)) $(s).value = v; }); }
+function setJobSelects() { const v = pickJobDefault(); ["#rcJob", "#phJob", "#ntJob", "#ckJob", "#dlJob"].forEach(s => { if ([...$(s).options].some(o => o.value === v)) $(s).value = v; }); }
 
 /* clock in / out */
 /* Cost code (Auto-CSI from plain words, from the job's budget) - used by the clock sheet and the receipt sheet. */
@@ -556,6 +558,87 @@ $("#btnClock").addEventListener("click", openClock);
 $("#btnReceipt").addEventListener("click", openReceipt);
 $("#btnPhoto").addEventListener("click", openPhoto);
 $("#btnNote").addEventListener("click", openNote);
+
+/* v8.28.0: daily log - weather / counts are set (latest wins), text is added with your name; queued when offline */
+async function showDaily() {
+  const jid = $("#dlJob").value, box = $("#dlToday");
+  if (!jid) { box.textContent = ""; return; }
+  if (!navigator.onLine) { box.textContent = tt("dlOffline"); return; }
+  try {
+    const d = await api("/v1/field/daily-log?job_id=" + jid);
+    const bits = [];
+    if (d.weather) bits.push(tt("dlWeatherIs", { w: codeTitle(d.weather) }));
+    if (d.crew_count != null) bits.push(tt("dlCrewIs", { n: d.crew_count }));
+    if (d.photo_count) bits.push(tt("dlPhotos", { n: d.photo_count }));
+    box.innerHTML = "<b>" + esc(tt("dlSoFar")) + "</b> " + esc(bits.join(" · ") || tt("dlEmpty")) + (d.work_completed ? "<pre>" + esc(d.work_completed) + "</pre>" : "");
+  } catch (e) { box.textContent = ""; }
+}
+function openDaily() { $("#dailyForm").reset(); setJobSelects(); openSheet("sheetDaily"); showDaily(); }
+$("#dlJob").addEventListener("change", showDaily);
+$("#dailyForm").addEventListener("submit", async ev => {
+  ev.preventDefault(); if (F.busy) return;
+  const body = { job_id: +$("#dlJob").value, client_id: uuid(), logged_at: new Date().toISOString() };
+  const num = s => { const v = $(s).value; return v === "" ? null : +v; };
+  if ($("#dlWeather").value) body.weather = $("#dlWeather").value;
+  if ($("#dlDelay").checked) body.weather_delay = true;
+  [["crew_count", "#dlCrew"], ["sub_count", "#dlSubs"], ["temp_high_f", "#dlTemp"]].forEach(([k, sel]) => { const v = num(sel); if (v !== null) body[k] = v; });
+  [["work_completed", "#dlWork"], ["delays_issues", "#dlIssues"], ["safety_notes", "#dlSafety"], ["materials_delivered", "#dlDeliv"]].forEach(([k, sel]) => { const v = $(sel).value.trim(); if (v) body[k] = v; });
+  if (!body.job_id) { toast(tt("needJob"), true); return; }
+  if (Object.keys(body).length <= 3) { toast(tt("dlNeedSomething"), true); return; }
+  lsSet(LS.job, String(body.job_id));
+  F.busy = true; $("#dlSubmit").disabled = true;
+  try {
+    try {
+      if (!navigator.onLine) { const err = new Error("offline"); err.offline = true; throw err; }
+      await api("/v1/field/daily-log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      toast(tt("dlSaved"));
+    } catch (err) { if (!err.offline) throw err; await queueAdd({ kind: "dailylog", body }); toast(tt("dlQueued")); }
+    closeSheets();
+  } catch (e) { fail(e); }
+  finally { F.busy = false; $("#dlSubmit").disabled = false; await reloadAll(); }
+});
+$("#btnDaily").addEventListener("click", openDaily);
+
+/* v8.28.0: Ask AI on the phone - the server allows only the phone tools; every change is a card to confirm */
+const AK = { history: [], ready: false };
+async function checkAsk() {
+  try { const d = await api("/v1/ai/providers"); AK.ready = (d.providers || []).some(p => p.configured) && (d.allowed_tools || []).length > 0; }
+  catch (e) { AK.ready = false; }
+  $("#btnAsk").hidden = !AK.ready;
+}
+function akAdd(cls, html) { const el = document.createElement("div"); el.className = "akmsg " + cls; el.innerHTML = html; $("#akLog").appendChild(el); el.scrollIntoView({ block: "end" }); return el; }
+function akPending(pa) {
+  const el = akAdd("bot pend", "<b>" + esc(tt("akWaiting")) + "</b><div class='akcard'>" + esc(pa.detail || pa.summary) + "</div><div class='akacts'><button type='button' class='btn primary small' data-y>" +
+    esc(tt("akConfirm")) + "</button> <button type='button' class='btn small' data-n>" + esc(tt("akCancel")) + "</button></div>");
+  const go = async yes => {
+    el.querySelectorAll("button").forEach(b => (b.disabled = true));
+    try {
+      const r = await api("/v1/ai/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action_id: pa.action_id, approve: yes,
+        lang: window.i18n && window.i18n.lang ? window.i18n.lang() : "en" }) });
+      if (r.status === "needs_second_confirmation" && r.pending) { el.remove(); akPending(r.pending); return; }
+      el.innerHTML = "<b>" + esc(yes ? tt("akDone") : tt("akCancelled")) + "</b><div class='akcard'>" + esc(r.summary) + "</div>";
+      AK.history.push({ role: "assistant", content: (yes ? "[Confirmed by user] " : "[Cancelled by user] ") + r.summary });
+      if (yes) reloadAll();
+    } catch (e) { el.querySelectorAll("button").forEach(b => (b.disabled = false)); fail(e); }
+  };
+  el.querySelector("[data-y]").onclick = () => go(true); el.querySelector("[data-n]").onclick = () => go(false);
+}
+$("#btnAsk").addEventListener("click", () => { openSheet("sheetAsk"); if (!$("#akLog").children.length) akAdd("bot", esc(tt("akHello"))); setTimeout(() => $("#akInput").focus(), 50); });
+$("#askForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const text = $("#akInput").value.trim(); if (!text) return;
+  if (!navigator.onLine) { toast(tt("akOffline"), true); return; }
+  $("#akInput").value = ""; akAdd("me", esc(text)); AK.history.push({ role: "user", content: text });
+  const wait = akAdd("bot", "…"); $("#akSend").disabled = true;
+  try {
+    const body = { messages: AK.history.slice(-16), lang: window.i18n && window.i18n.lang ? window.i18n.lang() : "en" };
+    const jid = pickJobDefault(); if (jid) body.job_id = +jid;
+    const r = await api("/v1/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    wait.remove(); akAdd("bot", esc(r.reply).replace(/\n/g, "<br>")); AK.history.push({ role: "assistant", content: r.reply });
+    (r.pending_actions || []).forEach(akPending);
+  } catch (e) { wait.remove(); AK.history.pop(); akAdd("bot err", esc(e.message)); }
+  finally { $("#akSend").disabled = false; }
+});
 
 /* ---------- boot ---------- */
 async function boot() {

@@ -1023,6 +1023,35 @@ def post_field_note(body: _FieldNoteBody, db: DB, p: P, actor: ACTOR):
     return field_app_svc.add_note(db, p, actor[0], actor[1], job_id=body.job_id, body=body.body, client_id=body.client_id)
 
 
+class _FieldDailyLogBody(_PinBase):
+    job_id: int
+    log_date: Optional[str] = None
+    logged_at: Optional[str] = None
+    weather: Optional[str] = None
+    weather_delay: Optional[bool] = None
+    crew_count: Optional[int] = None
+    sub_count: Optional[int] = None
+    temp_high_f: Optional[int] = None
+    work_completed: Optional[str] = None
+    delays_issues: Optional[str] = None
+    safety_notes: Optional[str] = None
+    materials_delivered: Optional[str] = None
+    visitors: Optional[str] = None
+    client_id: Optional[str] = None
+
+
+@v1.get("/field/daily-log", tags=["field-app"], dependencies=[_FIELD_ANY],
+        summary="v8.28.0 Calhoun Field: a job's daily log for a day (weather, crew, work done, notes, photo count)")
+def get_field_daily_log(db: DB, p: P, job_id: int, day: Optional[str] = None):
+    return field_app_svc.daily_log(db, p, job_id, day)
+
+
+@v1.post("/field/daily-log", tags=["field-app"], dependencies=[need("dailylogs.write")],
+         summary="v8.28.0 Calhoun Field: start or add to the day's daily log (text is added with your name and time, never replaced)")
+def post_field_daily_log(body: _FieldDailyLogBody, db: DB, p: P, actor: ACTOR):
+    return field_app_svc.save_daily_log(db, p, actor[0], actor[1], body.model_dump(exclude={"pin"}, exclude_none=True))
+
+
 # ----------------------------------------------------------------------------- change orders
 @v1.get("/change-orders", tags=["change orders"], dependencies=[need("change_orders.view")])
 def get_change_orders(db: DB, cid: CID, job_id: Optional[int] = None,
@@ -1417,12 +1446,20 @@ def ai_providers(p: P):
 
 @v1.post("/ai/chat", tags=["ai"], summary="Ask AI: chat with Grok using only your role's tools")
 def ai_chat(body: AiChatRequest, p: P, db: DB):
-    return ai_assistant.chat(db, p, body.provider, [x.model_dump() for x in body.messages], body.job_id, lang=body.lang)
+    return ai_assistant.chat(db, p, body.provider, [x.model_dump() for x in body.messages], body.job_id, lang=body.lang,
+                             attachment=body.attachment.model_dump() if body.attachment else None)
 
 
 @v1.post("/ai/confirm", tags=["ai"], summary="Ask AI: confirm (approve=true) or cancel a proposed approval")
 def ai_confirm(body: AiConfirmRequest, p: P, db: DB):
-    return ai_assistant.confirm_action(db, p, body.action_id, body.approve)
+    return ai_assistant.confirm_action(db, p, body.action_id, body.approve, lang=body.lang)
+
+
+@v1.get("/ai/activity", tags=["ai"], dependencies=[need("audit.view")],
+        summary="v8.28.0: Assistant activity - every Ask AI action (who, when, what they asked, the tool, summary, record ids)")
+def ai_activity(db: DB, cid: CID, user_id: Optional[int] = None, kind: Optional[str] = None,
+                limit: int = Query(200, ge=1, le=1000), before_id: Optional[int] = None):
+    return ai_assistant.activity(db, cid, user_id, kind, limit, before_id)
 
 
 # ----------------------------------------------------------------------------- Phase 34 (v8.18.0): AI receipt / bill reader
@@ -1844,7 +1881,8 @@ def get_commitments(job_id: int, db: DB, cid: CID, kind: Optional[Literal["po", 
 
 def _commitment_out(db, cid, c):
     sc = db.get(m.CostSubcode, c.subcode_id) if c.subcode_id else None
-    return acct.serialize_commitment(c, sc)
+    from ..services import commit_cos
+    return commit_cos.enrich(acct.serialize_commitment(c, sc), commit_cos.log_totals(db, cid, c.id))
 
 
 @v1.post("/jobs/{job_id}/commitments", status_code=201, tags=["accounting"], dependencies=[ACCT, AP_ENTER])
@@ -1864,6 +1902,64 @@ def get_commitment_pdf(commitment_id: int, db: DB, cid: CID):
     pdf, name = documents.commitment_pdf(db, cid, commitment_id)
     return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"',
                                                                         "Cache-Control": "no-store"})
+
+
+# ----------------------------------------------------------------------------- v8.28.0: PO / commitment change-order log
+class _PcoBody(_PinBase):
+    amount: str
+    description: str
+
+
+class _PcoVoid(_PinBase):
+    note: Optional[str] = None
+
+
+@v1.get("/commitment-change-orders", tags=["accounting"], dependencies=[ACCT, AP_VIEW],
+        summary="PO / commitment change orders (PCO-001...; pending / approved / void) for a job or one commitment")
+def get_commitment_change_orders(db: DB, cid: CID, job_id: Optional[int] = None, commitment_id: Optional[int] = None,
+                                 status: Optional[Literal["pending", "approved", "void"]] = None):
+    from ..services import commit_cos
+    return commit_cos.list_cos(db, cid, job_id, commitment_id, status)
+
+
+@v1.post("/commitments/{commitment_id}/change-orders", status_code=201, tags=["accounting"], dependencies=[ACCT, AP_ENTER],
+         summary="Add a change to a PO / commitment (pending until approved; a negative amount is a deduct)")
+def post_commitment_change_order(commitment_id: int, body: _PcoBody, db: DB, cid: CID, actor: ACTOR):
+    from ..services import commit_cos
+    return commit_cos.serialize(commit_cos.create_co(db, cid, commitment_id, amount=body.amount, description=body.description,
+                                                     actor=actor[0], channel=actor[1]))
+
+
+@v1.post("/commitment-change-orders/{pco_id}/approve", tags=["accounting"], dependencies=[ACCT, need("change_orders.approve")],
+         summary="Approve a PO change order: its amount is added to the commitment's approved changes (committed cost)")
+def post_commitment_change_order_approve(pco_id: int, db: DB, cid: CID, actor: ACTOR):
+    from ..services import commit_cos
+    return commit_cos.serialize(commit_cos.approve_co(db, cid, pco_id, actor[0], actor[1]))
+
+
+@v1.post("/commitment-change-orders/{pco_id}/void", tags=["accounting"], dependencies=[ACCT, need("change_orders.approve")],
+         summary="Void a PO change order (an approved one is taken back out of committed cost; never deleted)")
+def post_commitment_change_order_void(pco_id: int, body: _PcoVoid, db: DB, cid: CID, actor: ACTOR):
+    from ..services import commit_cos
+    return commit_cos.serialize(commit_cos.void_co(db, cid, pco_id, body.note, actor[0], actor[1]))
+
+
+# ----------------------------------------------------------------------------- v8.28.0: budget alerts
+_BUDGET_SEE = need("costing.full", "costing.budget")
+
+
+@v1.get("/jobs/{job_id}/budget-alerts", tags=["job costing"], dependencies=[_BUDGET_SEE],
+        summary="Cost codes at 90% or more of budget, counting actual cost + open commitments")
+def get_job_budget_alerts(job_id: int, db: DB, cid: CID):
+    from ..services import budget_alerts
+    return budget_alerts.job_alerts(db, cid, job_id)
+
+
+@v1.get("/budget-alerts", tags=["job costing"], dependencies=[_BUDGET_SEE],
+        summary="Every job's cost codes at 90% / 100% of budget (actual + committed)")
+def get_budget_alerts(db: DB, cid: CID, include_completed: bool = False):
+    from ..services import budget_alerts
+    return budget_alerts.company_alerts(db, cid, include_completed)
 
 
 @v1.delete("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT, AP_ENTER])
@@ -2926,6 +3022,30 @@ def get_bankrec_pdf(rec_id: int, db: DB, cid: CID):
     return _pdf_resp(pay_svc.rec_report_pdf(db, cid, rec_id), f"bank-reconciliation-{rec_id}.pdf")
 
 
+class _BankItemBody(_PinBase):
+    cash_account: int
+    amount: str
+    entry_date: str
+    description: str = ""
+    gl_account: int
+
+
+@v1.get("/bankrec/item-accounts", tags=["cash"], dependencies=[need("bankrec.manage")],
+        summary="v8.28.0: GL accounts a bank-only line (fee, interest) can be entered to, with the defaults (8900 / 9100)")
+def get_bankrec_item_accounts(db: DB, cid: CID):
+    from ..services import bank_import
+    _gl_sync(db, cid)                                       # makes sure the default chart exists
+    return bank_import.item_accounts(db, cid)
+
+
+@v1.post("/bankrec/bank-item", status_code=201, tags=["cash"], dependencies=[need("bankrec.manage"), need("gl.journal")],
+         summary="v8.28.0: enter a 'Not in the books' bank line (fee / interest) as a journal entry; returns the cash line to tick")
+def post_bankrec_bank_item(body: _BankItemBody, db: DB, cid: CID, actor: ACTOR):
+    from ..services import bank_import
+    _gl_sync(db, cid)
+    return bank_import.record_bank_item(db, cid, body.model_dump(exclude={"pin"}), actor[0], actor[1])
+
+
 # ============================================================================= Phase 30 (v8.14.0): payroll (Sage 5-x)
 from ..services import payroll as pr_svc  # noqa: E402
 
@@ -3067,6 +3187,23 @@ def get_payroll_report(kind: str, db: DB, cid: CID, p: P, actor: ACTOR, year: in
         ops.audit(db, cid, "payroll.export", "payroll_report", None, actor[0], actor[1], {"kind": kind, "year": year, "quarter": quarter})
     body = pr_svc.to_csv(d["rows"]) if d.get("rows") else pr_svc.summary_csv(d)
     return Response(body, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="payroll-{kind}-{year}.csv"'})
+
+
+@v1.get("/payroll/worksheets/{kind}.pdf", tags=["payroll"], dependencies=[PR_VIEW],
+        summary="v8.28.0: printable WORKSHEETS (not official forms) - 941 (quarter), w2 (year), ms-89-140 (year)")
+def get_payroll_worksheet(kind: Literal["941", "w2", "ms-89-140"], db: DB, cid: CID, p: P, actor: ACTOR,
+                          year: int = Query(2026, ge=2000, le=2100), quarter: int = Query(1, ge=1, le=4), reveal: bool = False):
+    from ..services import payroll_forms
+    if kind == "941":
+        pdf, name = payroll_forms.f941_pdf(db, cid, year, quarter)
+    elif kind == "w2":
+        rv = bool(reveal and p.can("payroll.setup"))
+        pdf, name = payroll_forms.w2_pdf(db, cid, year, rv)
+        if rv:
+            ops.audit(db, cid, "payroll.export", "payroll_report", None, actor[0], actor[1], {"kind": "w2-pdf", "year": year})
+    else:
+        pdf, name = payroll_forms.ms_89140_pdf(db, cid, year)
+    return _pdf_resp(pdf, name)
 
 
 # ============================================================================= Phase 32 (v8.16.0): Reports menu

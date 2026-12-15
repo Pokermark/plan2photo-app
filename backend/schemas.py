@@ -211,11 +211,22 @@ class AiChatRequest(_Base):
     messages: list[AiMessage] = Field(min_length=1, max_length=60)
     job_id: Optional[int] = None
     lang: Optional[Literal["en", "es"]] = None          # v8.24.0: the app's English | Español setting
+    attachment: Optional["AiAttachment"] = None          # v8.28.0: a file the user dropped in the chat (read as text in the browser)
+
+
+class AiAttachment(_Base):
+    filename: str = Field(default="", max_length=200)
+    text: str = Field(default="", max_length=400_000)    # CSV / OFX / QFX / QBO / estimate CSV or JSON, as text
+    kind: Optional[Literal["bank_statement", "estimate", "other"]] = None
 
 
 class AiConfirmRequest(_Base):
     action_id: str = Field(min_length=4, max_length=80)
     approve: bool
+    lang: Optional[Literal["en", "es"]] = None          # v8.28.0: the card language for a second confirmation
+
+
+AiChatRequest.model_rebuild()
 
 
 # ============================================================================= Phase 5

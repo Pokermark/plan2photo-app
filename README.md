@@ -6,6 +6,10 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.28.0 - Ask AI does the whole program (Dec 15, 2026)
+
+PO change-order log (calculated committed cost), one-tap bank fee/interest entry from an imported statement, 941 / W-2 / MS 89-140 worksheet PDFs, 90% / 100% budget alerts (incl. committed), the Calhoun Field daily log (offline), and Spanish for GL / CSI labels. Ask AI can now do every task through the same permission-checked services: every change is a preview card plus Confirm, voids need two confirmations, nothing is deleted, and every action is logged (Setup > Assistant activity). Knowledge base in backend/knowledge/ (regenerate with `python -m backend.knowledge.build`). Details: docs/CHANGELOG-v8.28.0.md.
+
 ## Rules built in
 | Rule | Where |
 |---|---|

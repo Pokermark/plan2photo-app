@@ -602,7 +602,9 @@ def test_ai_time_punch_tool_blocked_for_field(login, seeded, monkeypatch):
 def test_ai_log_timesheet_without_csi_is_auto_classified(login, seeded, monkeypatch):
     f = login("field")
     out, seen = _chat_with_tool(f, monkeypatch, "log_timesheet", {"job_id": job_id(f), "regular_hours": 3, "notes": "colando losa"})
-    res = json.loads([m_ for m_ in seen[1]["messages"] if m_["role"] == "tool"][0]["content"])
+    pend = out["pending_actions"]                              # v8.28.0: the change waits for Confirm
+    assert len(pend) == 1 and pend[0]["tool"] == "log_timesheet"
+    res = f.post("/v1/ai/confirm", json={"action_id": pend[0]["action_id"], "approve": True}).json()["result"]
     assert res["csi_code"] == "03" and "labor_cost" not in res
 
 
@@ -633,7 +635,7 @@ def test_frontend_wired_for_phase5():
     for needle in ("punch_in", "punch_out", "/v1/timeclock/clock-in", "/v1/timeclock/clock-out", "co:queue-changed"):
         assert needle in off, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.27.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
+    assert "co-shell-v8.28.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
     css = (FRONTEND / "styles.css").read_text()
     assert ".clockbtn" in css and ".clocktimer" in css
     assert "Who is clocked in right now?" in (FRONTEND / "ai_drawer.js").read_text()

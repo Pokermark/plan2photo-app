@@ -1750,3 +1750,67 @@ class AppMeta(Base):
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     value: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+# ============================================================================= v8.28.0 (all additive: three new tables, nothing else changes)
+COMMIT_CO_STATUSES = ("pending", "approved", "void")
+
+
+class CommitmentChangeOrder(Base):
+    """v8.28.0: a numbered change order to a PO / commitment (PCO-001...). Approving adds its amount to the commitment's
+    approved_co_amount (the amount before is kept); voiding an approved one takes it back out. Nothing is ever deleted.
+    Committed cost on the job (original + approved changes) then comes from this log instead of a typed number."""
+    __tablename__ = "commitment_change_orders"
+    __table_args__ = (UniqueConstraint("commitment_id", "pco_number", name="uq_commit_co_number"),
+                      _check_in("commitment_change_orders", "status", COMMIT_CO_STATUSES))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    commitment_id: Mapped[int] = mapped_column(ForeignKey("commitments.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    pco_number: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(Text, default="")
+    amount: Mapped[Decimal] = mapped_column(MONEY)                        # negative = deduct
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
+    changes_before: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)   # approved_co_amount before this one
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    voided_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    voided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    commitment: Mapped[Commitment] = relationship()
+
+
+class AiActionLog(Base):
+    """v8.28.0: one row per Ask AI action (read, proposed, confirmed, cancelled, failed): who, when, what they asked,
+    which tool, the plain summary and the record ids it touched. Owners see it on Setup > Assistant activity."""
+    __tablename__ = "ai_action_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    user_name: Mapped[str] = mapped_column(String(120), default="")
+    role: Mapped[str] = mapped_column(String(30), default="")
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    tool: Mapped[str] = mapped_column(String(60), default="")
+    kind: Mapped[str] = mapped_column(String(12), default="read")       # read | proposed | confirmed | cancelled | failed | denied
+    summary: Mapped[str] = mapped_column(Text, default="")
+    record_ids: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    action_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class VendorCodeDefault(Base):
+    """v8.28.0: cost-code memory - the CSI division a person confirmed for a vendor (learned from approvals and Ask AI
+    confirmations). Used as a suggestion only; the person always confirms."""
+    __tablename__ = "vendor_code_defaults"
+    __table_args__ = (UniqueConstraint("company_id", "vendor_key", name="uq_vendor_code_default"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    vendor_key: Mapped[str] = mapped_column(String(200))
+    vendor_name: Mapped[str] = mapped_column(String(200), default="")
+    csi_code: Mapped[str] = mapped_column(String(2))
+    confirmations: Mapped[int] = mapped_column(Integer, default=1)
+    last_by: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

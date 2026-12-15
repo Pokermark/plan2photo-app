@@ -112,6 +112,12 @@
       <p class="dd-hint" id="ddHint">Tap or click any <b>underlined number</b> to see the records behind it. Tap a record to see its receipt, invoice or document.</p>
       <p class="fine" id="costNote">Actual = approved + pending (field-submitted). Flagged items are excluded until resolved.</p>
     </div>
+    <div class="panel" id="budgetAlertsPanel" data-perm="costing.full|costing.budget" hidden>
+      <div class="panel-h"><h2>Budget alerts <span class="tag rejected" id="baCount"></span></h2>
+        <span class="acct-toolbar"><button type="button" class="ghost sm" id="baAll">All jobs</button></span></div>
+      <p class="fine">Cost codes at 90% or more of budget, counting actual cost plus open commitments (committed but not billed yet). The same list is in Reports &gt; Budget Alerts.</p>
+      <div class="tablewrap"><table class="costing" id="baTable"></table></div>
+    </div>
     <div class="panel" id="subUploadsPanel" data-perm="subs.view">
       <h2>&#128193; Subcontractor Uploads <small class="fine">(COIs, W-9s, invoices, progress photos for this job)</small></h2>
       <div id="subUploads" class="queue compact"></div>
@@ -825,6 +831,14 @@
   </section>
 
   <section id="tab-setup" class="tab">
+    <div class="panel" id="aiActivityPanel" data-perm="audit.view" hidden>
+      <div class="panel-h"><h2>Assistant activity</h2>
+        <span class="acct-toolbar"><label class="gl-inline">Show <select id="aiActKind"><option value="">Everything</option><option value="confirmed">Confirmed changes</option>
+          <option value="proposed">Proposed (waiting)</option><option value="cancelled">Cancelled</option><option value="denied">Not allowed</option><option value="failed">Failed</option>
+          <option value="read">Look-ups</option></select></label> <button type="button" class="ghost sm" id="aiActRefresh">Refresh</button></span></div>
+      <p class="fine">Every Ask AI action: who, when, what they asked, what the assistant did and the records it touched. Changes only happen after the person taps Confirm.</p>
+      <div class="tablewrap"><table class="costing" id="aiActTable"></table></div>
+    </div>
     <div class="setupgrid">
       <div class="panel" data-perm="jobs.manage">
         <h2>Jobs &amp; Budgets &middot; New Job</h2>
@@ -1150,6 +1164,19 @@
           <button type="button" class="primary" id="recFinal" data-perm="bankrec.manage">Finish Reconciliation</button></div>
         <p class="fine">Check off each check, EFT and deposit that shows on the bank statement. The reconciliation can be finished when the difference is zero. Only the most recent finished statement can be reopened.</p>
         <p class="fine">Faster: download the statement from your bank's website as CSV (or OFX / QFX / QuickBooks QBO) and tap Import bank statement. Matches are checked for you to review; nothing is saved until you press Save or Finish.</p>
+        <details class="help-panel" id="recHelp">
+          <summary>How to import a bank statement</summary>
+          <ol>
+            <li><b>Download the statement.</b> Sign in to your bank's website, open the account's transactions, pick the statement period and choose Download / Export. Pick CSV (Excel), or OFX, QFX (Quicken) or QBO (QuickBooks). A PDF statement can't be read - use one of these.</li>
+            <li><b>Pick the cash account and the statement date</b> above (the last day on the statement), and type the statement's ending balance (or use the bank ending balance after importing).</li>
+            <li><b>Tap Import bank statement</b> and choose the file. Nothing is saved yet.</li>
+            <li><b>Matched</b> = same check number and amount, or the same amount within a few days. Tap Tick the matched items.</li>
+            <li><b>Check these</b> = probably the same item, but something differs (amount on a check, or two items with the same amount). Look at each one and tick it yourself.</li>
+            <li><b>Not in the books</b> = on the bank but not in Contractor Ops: usually bank fees, interest, or a deposit not entered yet. For a fee or interest, tap Enter it, pick the GL account (Bank Charges 8900 and Interest Income 9100 are the defaults) and it is entered and ticked for you. Enter other items (a deposit, a check) on their normal screens.</li>
+            <li><b>Check the difference.</b> When it is $0.00, tap Finish Reconciliation. Save (trial) keeps your ticks as a draft so you can come back; Finish locks the statement and makes the report.</li>
+            <li>Prefer not to click? Open Ask AI, tap the file button (&#128196;), attach the statement and say "reconcile this statement" - it does the same steps and asks you to confirm each one.</li>
+          </ol>
+        </details>
       </div>
       <div class="panel">
         <div class="panel-h"><h2>Reconciliation History</h2></div>
@@ -1221,8 +1248,13 @@
           <button type="button" class="ghost sm" data-prrep="ms-withholding">MS withholding</button>
           <button type="button" class="ghost sm" data-prrep="ms-ui">MS unemployment wages</button>
           <button type="button" class="ghost sm" data-prrep="w2">W-2 data</button></div>
+        <div class="rec-tools" id="prWsBtns"><span class="fine">Printable worksheets (PDF):</span>
+          <button type="button" class="ghost sm" data-prws="941">941 worksheet (PDF)</button>
+          <button type="button" class="ghost sm" data-prws="w2">W-2 worksheet (PDF)</button>
+          <button type="button" class="ghost sm" data-prws="ms-89-140">MS 89-140 worksheet (PDF)</button></div>
         <div class="tablewrap"><table class="costing gl-table" id="prRep"></table></div>
         <div class="acts pay-acts"><button type="button" class="ghost sm" id="prRepCsv" hidden>Download CSV</button></div>
+        <p class="fine">The PDF worksheets are labeled WORKSHEET - NOT AN OFFICIAL FORM: copy the figures to the real forms or give them to your payroll service.</p>
         <p class="fine">Data for your payroll service or tax preparer. Nothing is e-filed. Full Social Security numbers appear only in CSV downloads, and only for Payroll Setup users.</p>
       </div>
       <div class="panel">
@@ -1841,7 +1873,8 @@
 <aside id="aiDrawer" class="ai-drawer" role="dialog" aria-modal="true" aria-labelledby="aiTitle" aria-hidden="true">
   <header class="ai-head">
     <div class="ai-title"><span class="ai-spark" aria-hidden="true">&#10022;</span><h2 id="aiTitle">Ask AI</h2></div>
-    <div class="ai-headbtns"><button type="button" class="ghost sm" id="aiClear" title="Start a new chat">New chat</button>
+    <div class="ai-headbtns"><button type="button" class="ghost sm" id="aiFull" title="Full screen" aria-pressed="false">Full screen</button>
+      <button type="button" class="ghost sm" id="aiClear" title="Start a new chat">New chat</button>
       <button type="button" class="icon" id="aiClose" aria-label="Close Ask AI">&times;</button></div>
   </header>
   <div class="ai-sub">
@@ -1852,9 +1885,12 @@
   <div id="aiSetup" class="ai-note setup" role="status" hidden></div>
   <div id="aiLog" class="ai-log" aria-live="polite"></div>
   <div id="aiChips" class="ai-chips"></div>
+  <div id="aiAtt" class="ai-att" hidden></div>
   <form id="aiForm" class="ai-form">
     <button type="button" id="aiAttach" class="aiattach" data-perm="renders.create" title="Attach a sketch, photo or PDF plan page for a rendering" aria-label="Attach a sketch, photo or PDF plan page for a rendering">&#128206;</button>
     <input type="file" id="aiAttachIn" accept="image/*,application/pdf" multiple hidden>
+    <button type="button" id="aiFile" class="aiattach" title="Attach a file: bank statement (CSV, OFX, QFX, QBO), estimate (CSV, JSON, DXF) or a receipt / bill photo or PDF" aria-label="Attach a file">&#128196;</button>
+    <input type="file" id="aiFileIn" accept=".csv,.ofx,.qfx,.qbo,.txt,.json,.dxf,image/*,application/pdf" hidden>
     <textarea id="aiInput" rows="1" maxlength="4000" aria-label="Message"></textarea>
     <button class="primary" id="aiSend" type="submit">Send</button>
   </form>
@@ -1892,5 +1928,6 @@
 <script src="/reports.js"></script>
 <script src="/rendering.js"></script>
 <script src="/takeoff.js"></script>
+<script src="/v828.js"></script>
 </body>
 </html>

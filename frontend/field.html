@@ -65,6 +65,8 @@
     <button type="button" class="big clock" id="btnClock"><span class="ico" aria-hidden="true">&#9201;</span><span id="btnClockLbl">Clock In</span></button>
     <button type="button" class="big" id="btnReceipt"><span class="ico" aria-hidden="true">&#129534;</span><span>Receipt</span></button>
     <button type="button" class="big" id="btnPhoto"><span class="ico" aria-hidden="true">&#128247;</span><span>Photo</span></button>
+    <button type="button" class="big" id="btnDaily"><span class="ico" aria-hidden="true">&#128203;</span><span>Daily log</span></button>
+    <button type="button" class="big" id="btnAsk" hidden><span class="ico" aria-hidden="true">&#10022;</span><span>Ask</span></button>
     <button type="button" class="big" id="btnNote"><span class="ico" aria-hidden="true">&#128221;</span><span>Note</span></button>
   </div>
   <section class="myweek" id="myWeek" aria-live="polite">
@@ -166,6 +168,41 @@
     <label>Your note<textarea id="ntBody" rows="6" maxlength="2000" placeholder="Example: Delivery came short 4 sheets of 5/8 drywall." required></textarea></label>
     <button type="submit" class="btn primary huge" id="ntSubmit">Send Note</button>
   </form>
+</section>
+
+<!-- v8.28.0: daily log (weather, crew, work done, notes) - works offline -->
+<section class="sheet" id="sheetDaily" hidden aria-labelledby="dlTitle">
+  <div class="shead"><button type="button" class="back" data-close>&larr; Back</button><h1 id="dlTitle">Daily log</h1></div>
+  <form id="dailyForm" class="sbody" autocomplete="off">
+    <label>Job<select id="dlJob"></select></label>
+    <div id="dlToday" class="dltoday" data-no-i18n aria-live="polite"></div>
+    <label>Weather<select id="dlWeather"><option value="">(no change)</option><option value="Clear">Clear</option><option value="Partly Cloudy">Partly Cloudy</option>
+      <option value="Cloudy">Cloudy</option><option value="Rain">Rain</option><option value="Storms">Storms</option><option value="Wind">Wind</option><option value="Fog">Fog</option>
+      <option value="Hot">Hot</option><option value="Cold">Cold</option></select></label>
+    <label class="chk"><input type="checkbox" id="dlDelay"> <span>Weather delay today</span></label>
+    <div class="grid2f">
+      <label>Our crew on site<input id="dlCrew" type="number" inputmode="numeric" min="0" max="500"></label>
+      <label>Sub workers on site<input id="dlSubs" type="number" inputmode="numeric" min="0" max="500"></label>
+    </div>
+    <label>High temperature (&deg;F)<input id="dlTemp" type="number" inputmode="numeric" min="-20" max="130"></label>
+    <label>Work done today<textarea id="dlWork" rows="4" maxlength="4000" placeholder="Example: Set trusses on building B, started roof sheathing."></textarea></label>
+    <label>Delays or problems<textarea id="dlIssues" rows="2" maxlength="4000"></textarea></label>
+    <label>Safety notes<textarea id="dlSafety" rows="2" maxlength="4000"></textarea></label>
+    <label>Deliveries<textarea id="dlDeliv" rows="2" maxlength="4000"></textarea></label>
+    <p class="fine">Your words are added to today's log with your name and the time - nothing anyone else wrote is replaced. Take job photos with the Photo button; they show on the log.</p>
+    <button type="submit" class="btn primary huge" id="dlSubmit">Save daily log</button>
+  </form>
+</section>
+
+<!-- v8.28.0: Ask AI in Calhoun Field (phone tools only: daily log, my hours, receipts, cost codes, how-to) -->
+<section class="sheet" id="sheetAsk" hidden aria-labelledby="akTitle">
+  <div class="shead"><button type="button" class="back" data-close>&larr; Back</button><h1 id="akTitle">Ask</h1></div>
+  <div class="sbody">
+    <div id="akLog" class="aklog" aria-live="polite"></div>
+    <form id="askForm" class="akform"><textarea id="akInput" rows="2" maxlength="2000" placeholder="Example: add to today's log - 5 guys, rain in the morning, poured the slab"></textarea>
+      <button type="submit" class="btn primary" id="akSend">Send</button></form>
+    <p class="fine">Changes are shown first. Nothing is saved until you tap Confirm.</p>
+  </div>
 </section>
 
 <div id="toast" role="status" aria-live="polite"></div>

@@ -1,4 +1,4 @@
-"""v8.27.0 (Dec 15 round): bank statement import + auto-match for 1-5 Bank Reconciliation, printable Change Order /
+"""v8.28.0 (Dec 15 round): bank statement import + auto-match for 1-5 Bank Reconciliation, printable Change Order /
 Purchase Order / Subcontract PDFs, subcontract change orders, the Calhoun Field "My hours this week" card, Spanish fixes."""
 import io
 import re

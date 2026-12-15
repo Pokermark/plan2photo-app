@@ -280,3 +280,68 @@ def match_statement(session: Session, cid: int, account: int, statement_date: da
             "note": "Nothing is saved yet. Tick the matches on the reconciliation, then Save or Finish as usual. "
                     "Bank lines with no match (bank fees, interest, deposits not entered yet) need a journal entry or a "
                     "deposit in the books first."}
+
+
+
+# ============================================================================= v8.28.0: one-tap bank fee / interest entry
+FEE_DEFAULT, INTEREST_DEFAULT = 8900, 9100                 # Bank Charges, Interest Income (default chart of accounts)
+_ITEM_TYPES = ("admin_expense", "overhead_expense", "other_expense", "other_income", "equipment_expense", "operating_income")
+
+
+def item_accounts(session: Session, cid: int) -> dict:
+    """GL accounts a bank-only line can go to (expenses / other income; never cash, AR, AP or dedicated accounts)."""
+    from . import gl
+    accts = [a for a in gl._accounts(session, cid).values() if a.active and not a.dedicated and a.account_type in _ITEM_TYPES]
+    accts.sort(key=lambda a: a.number)
+    nums = {a.number for a in accts}
+
+    def pick(default: int, words: tuple[str, ...]) -> Optional[int]:
+        if default in nums:
+            return default
+        for a in accts:
+            if any(w in (a.short_name or "").lower() for w in words):
+                return a.number
+        return None
+    return {"accounts": [{"number": a.number, "name": a.short_name, "type": a.account_type} for a in accts],
+            "fee_default": pick(FEE_DEFAULT, ("bank", "service charge")), "interest_default": pick(INTEREST_DEFAULT, ("interest income",))}
+
+
+def record_bank_item(session: Session, cid: int, data: dict, actor: str, channel: str = "api") -> dict:
+    """Post a journal entry for a bank line that is not in the books (fee, interest, a deposit not entered yet...).
+    amount < 0 = money out of the bank (debit the GL account, credit cash); amount > 0 = money in (debit cash, credit GL).
+    Returns the entry and the cash line id so the reconciliation can tick it cleared."""
+    from sqlalchemy import select
+    from .. import models as m
+    from . import gl
+    cash = int(data.get("cash_account") or 0)
+    accts = gl._accounts(session, cid)
+    ca = accts.get(cash)
+    if ca is None or ca.account_type != "cash":
+        raise ValidationError("Pick the cash (bank) account first")
+    amt = _money(data.get("amount"))
+    if amt is None or amt == 0:
+        raise ValidationError("The bank line has no amount")
+    d = _date(data.get("entry_date") or data.get("date"))
+    if d is None:
+        raise ValidationError("The bank line needs a date (YYYY-MM-DD)")
+    choices = item_accounts(session, cid)
+    acct = data.get("gl_account") or (choices["fee_default"] if amt < 0 else choices["interest_default"])
+    if not acct:
+        raise ValidationError("Pick the GL account for this line")
+    acct = int(acct)
+    if acct not in {a["number"] for a in choices["accounts"]}:
+        raise ValidationError(f"Account {acct} can't take a bank fee / interest entry - pick an expense or other-income account")
+    desc = " ".join(str(data.get("description") or ("Bank service charge" if amt < 0 else "Interest earned")).split())[:200]
+    a = abs(amt)
+    lines = ([{"account": acct, "debit": str(a), "memo": desc}, {"account": cash, "credit": str(a), "memo": desc}] if amt < 0 else
+             [{"account": cash, "debit": str(a), "memo": desc}, {"account": acct, "credit": str(a), "memo": desc}])
+    entry = gl.create_journal_entry(session, cid, {"entry_date": d.isoformat(), "description": desc,
+                                                   "reference": "Bank statement", "lines": lines}, actor, channel)
+    session.flush()
+    line_id = session.scalar(select(m.JournalLine.id).where(m.JournalLine.entry_id == entry["id"],
+                                                            m.JournalLine.account_id == ca.id).limit(1))
+    from .operations import audit
+    audit(session, cid, "bankrec.bank_item", "journal_entry", entry["id"], actor, channel,
+          {"cash_account": cash, "gl_account": acct, "amount": str(amt), "date": d.isoformat(), "description": desc})
+    return {"entry": entry, "entry_id": entry["id"], "entry_number": entry.get("entry_number"), "cash_line_id": line_id,
+            "gl_account": acct, "amount": float(amt), "date": d.isoformat(), "description": desc}

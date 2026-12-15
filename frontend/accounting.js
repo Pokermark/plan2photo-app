@@ -149,15 +149,17 @@
   async function renderCommitments() {
     const t = $("#acctCmtTable");
     if (!S.jobId) { t.innerHTML = "<tr><td class='empty'>Pick a job first.</td></tr>"; return; }
-    const [rows] = await Promise.all([api("/v1/jobs/" + S.jobId + "/commitments"), loadSubcodes()]);
+    const [rows, , pcos] = await Promise.all([api("/v1/jobs/" + S.jobId + "/commitments"), loadSubcodes(),
+      api("/v1/commitment-change-orders?job_id=" + S.jobId).catch(() => [])]);
     const T = { o: 0, c: 0, r: 0, b: 0, h: 0, m: 0 };
     rows.filter(x => x.status === "open" || x.status === "closed").forEach(x => { T.o += x.original_amount; T.c += x.approved_co_amount; T.r += x.revised_amount; T.b += x.billed_to_date; T.h += x.retainage_held; T.m += x.remaining_commitment; });
     t.innerHTML = "<tr><th>Commitment</th><th>Division</th><th>Original</th><th>Change Orders</th><th>Revised</th><th>Billed</th><th>Retainage Held</th><th>Remaining</th><th>Status</th><th></th></tr>" +
       (rows.map(x => "<tr><td class='div' data-dd-rec='commitment' data-dd-id='" + x.id + "' data-dd-job='" + S.jobId + "' tabindex='0' role='button' title='Show the details and documents for this record'><b>" + esc(x.number) + "</b> " + esc(x.vendor_name) + "<small>" + esc(x.kind_label) + " &middot; " + esc(CT_LABEL[x.cost_type] || x.cost_type) +
         (x.subcode ? " &middot; " + esc(x.subcode) : "") + (x.description ? " &middot; " + esc(x.description) : "") + "</small></td><td>" + esc(x.csi_division) +
-        "</td><td>" + money(x.original_amount) + "</td><td>" + money(x.approved_co_amount) + "</td><td>" + money(x.revised_amount) + "</td><td>" + money(x.billed_to_date) +
+        "</td><td>" + money(x.original_amount) + "</td><td>" + money(x.approved_co_amount) + coLogNote(x) + "</td><td>" + money(x.revised_amount) + "</td><td>" + money(x.billed_to_date) +
         "<small>" + pct(x.percent_billed) + "</small></td><td>" + money(x.retainage_held) + "<small>" + x.retainage_pct + "%</small></td><td>" + money(x.remaining_commitment) +
         "</td><td>" + tag(ST_TAG[x.status], x.status) + "</td><td class='acts'>" +
+        (x.status !== "void" ? "<button type='button' class='ghost sm' data-cmt-co='" + x.id + "' title='Add a numbered PO change order (pending until approved)'>+ Change</button>" : "") +
         "<button type='button' class='ghost sm' data-cmt-bill='" + x.id + "'>Update billed</button>" +
         "<button type='button' class='ghost sm' data-cmt-pdf='" + x.id + "' title='" + (x.kind === "subcontract" ? "Subcontract for the sub to sign" : "Purchase order for the vendor") + "'>PDF</button>" +
         (x.status !== "closed" ? "<button type='button' class='ghost sm' data-cmt-st='closed' data-id='" + x.id + "'>Close</button>" : "<button type='button' class='ghost sm' data-cmt-st='open' data-id='" + x.id + "'>Reopen</button>") +
@@ -165,6 +167,30 @@
         "</td></tr>").join("") || "<tr><td colspan='10' class='empty'>No POs or subcontracts on this job yet.</td></tr>") +
       (rows.length ? "<tr class='total'><td>Total (open + closed)</td><td></td><td>" + money(T.o) + "</td><td>" + money(T.c) + "</td><td>" + money(T.r) + "</td><td>" + money(T.b) +
         "</td><td>" + money(T.h) + "</td><td>" + money(T.m) + "</td><td></td><td></td></tr>" : "");
+    renderPcos(rows, pcos || []);
+  }
+
+  /* v8.28.0: PO / commitment change-order log - committed cost is calculated from approved PCOs, not typed */
+  function coLogNote(x) {
+    if (!x.co_log_count && !x.co_typed_before_log) return "";
+    return "<small>" + (x.co_log_count ? "<span>" + x.co_log_count + "</span> <span>in the PCO log</span>" + (x.co_log_pending ? " &middot; <span>" + x.co_log_pending + "</span> <span>pending</span>" : "") : "") +
+      (x.co_typed_before_log ? (x.co_log_count ? " &middot; " : "") + "<span>" + money(x.co_typed_before_log) + "</span> <span>typed before the log</span>" : "") + "</small>";
+  }
+  function renderPcos(rows, pcos) {
+    let box = $("#acctPcoBox");
+    if (!box) {
+      box = document.createElement("div"); box.id = "acctPcoBox"; box.className = "pco-box";
+      const t = $("#acctCmtTable"); (t.closest(".tablewrap") || t).insertAdjacentElement("afterend", box);
+    }
+    const by = {}; rows.forEach(r => { by[r.id] = r; });
+    box.innerHTML = "<h4>PO change orders</h4><p class='hint'>Each change to a PO or subcontract commitment gets a number (PCO-001...). Approving one adds it to committed cost; voiding takes it back out. Nothing is deleted.</p>" +
+      "<table class='grid'><tr><th>PCO</th><th>Commitment</th><th>Description</th><th>Amount</th><th>Committed after</th><th>Status</th><th></th></tr>" +
+      (pcos.map(c => { const cm = by[c.commitment_id] || {}; return "<tr><td><b>" + esc(c.label) + "</b><small>" + esc((c.created_by || "") + " " + (c.created_at || "").slice(0, 10)) + "</small></td><td>" +
+        esc((cm.number || "") + " " + (cm.vendor_name || "")) + "</td><td>" + esc(c.description) + (c.void_note ? "<small><span>Void note</span>: " + esc(c.void_note) + "</small>" : "") + "</td><td>" + money(c.amount) +
+        "</td><td>" + (c.status === "approved" ? money(c.committed_after) : "") + "</td><td>" + tag(c.status === "approved" ? "approved" : c.status === "void" ? "flagged" : "pending", c.status) + "</td><td class='acts'>" +
+        (c.status === "pending" ? "<button type='button' class='sm' data-pco-ok='" + c.id + "'>Approve</button>" : "") +
+        (c.status !== "void" ? "<button type='button' class='flag sm' data-pco-void='" + c.id + "'>Void</button>" : "") + "</td></tr>"; }).join("") ||
+        "<tr><td colspan='7' class='empty'>No PO change orders on this job yet. Use + Change on a commitment.</td></tr>") + "</table>";
   }
 
   async function patch(path, body) { return api(path, { method: "PATCH", headers: JSONH, body: JSON.stringify(body) }); }
@@ -439,8 +465,31 @@
         toast(c.number + " added - " + money(c.revised_amount)); e.target.reset(); renderCommitments().catch(fail);
       } catch (err) { fail(err); }
     });
+    document.addEventListener("click", async e => {
+      const b = e.target.closest("#acctPcoBox button"); if (!b) return;
+      try {
+        if (b.dataset.pcoOk) {
+          if (!confirm("Approve this PO change order? Its amount is added to committed cost.")) return;
+          await api("/v1/commitment-change-orders/" + b.dataset.pcoOk + "/approve", { method: "POST" }); toast("PO change order approved");
+        } else if (b.dataset.pcoVoid) {
+          const note = prompt("Void this PO change order? An approved one is taken back out of committed cost. Reason (optional):");
+          if (note == null) return;
+          await api("/v1/commitment-change-orders/" + b.dataset.pcoVoid + "/void", { method: "POST", headers: JSONH, body: JSON.stringify({ note: note || null }) }); toast("PO change order voided");
+        } else return;
+        renderCommitments().catch(fail);
+      } catch (err) { fail(err); }
+    });
     $("#acctCmtTable").addEventListener("click", async e => {
       const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.cmtCo) {
+        const amt = prompt("PO change order amount ($) - use a minus sign for a deduct"); if (amt == null || n(amt) === undefined) return;
+        const desc = prompt("What changed?"); if (!desc) return;
+        try {
+          const c = await api("/v1/commitments/" + b.dataset.cmtCo + "/change-orders", { method: "POST", headers: JSONH, body: JSON.stringify({ amount: n(amt), description: desc }) });
+          toast(c.label + " added (pending approval)"); renderCommitments().catch(fail);
+        } catch (err) { fail(err); }
+        return;
+      }
       if (b.dataset.cmtPdf) {
         const w = window.open("", "_blank");
         try { const res = await api("/v1/commitments/" + b.dataset.cmtPdf + "/pdf"); const url = URL.createObjectURL(await res.blob()); if (w) w.location = url; else window.location = url; }

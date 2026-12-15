@@ -733,6 +733,13 @@ def set_receipt_status(session: Session, company_id: int, receipt_id: int, statu
     old = r.status
     _review(r, status, reviewed_by, note)
     change = _apply_csi_override(session, company_id, r, "receipt", csi_code, reviewed_by or "Office", channel)
+    if status == "approved":                                 # v8.28.0: remember the vendor's confirmed cost code (suggestion only)
+        try:
+            from .cost_coding import learn
+            with session.begin_nested():
+                learn(session, company_id, r.vendor, r.csi_code, reviewed_by or "Office")
+        except Exception:                                    # never block an approval on the suggestion memory
+            pass
     session.flush()
     audit(session, company_id, f"receipt.{status}", "receipt", r.id, reviewed_by or "Office", channel,
           {"from": old, "to": status, "note": note, **({"csi_override": change} if change else {})})

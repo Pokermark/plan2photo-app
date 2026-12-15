@@ -155,7 +155,7 @@ def test_security_screen_lists_the_setting_per_group_and_per_user(login):
 
 
 # ----------------------------------------------------------------------------- server lock-down
-ALLOWED = {("GET", "/v1/field/jobs"), ("GET", "/v1/field/my-week"), ("GET", "/v1/field/recent"), ("GET", "/v1/field/csi-suggest"), ("POST", "/v1/field/notes"), ("GET", "/v1/timeclock/active"),
+ALLOWED = {("GET", "/v1/field/jobs"), ("GET", "/v1/field/my-week"), ("GET", "/v1/field/daily-log"), ("POST", "/v1/field/daily-log"), ("GET", "/v1/ai/providers"), ("POST", "/v1/ai/chat"), ("POST", "/v1/ai/confirm"), ("GET", "/v1/field/recent"), ("GET", "/v1/field/csi-suggest"), ("POST", "/v1/field/notes"), ("GET", "/v1/timeclock/active"),
            ("POST", "/v1/timeclock/clock-in"), ("POST", "/v1/timeclock/clock-out"), ("POST", "/v1/receipts"),
            ("POST", "/v1/receipts/scan"), ("POST", "/v1/job-photos")}
 
@@ -189,7 +189,8 @@ def test_field_only_cannot_reach_costing_accounting_pay_or_job_detail(fieldonly)
     for url in ("/v1/jobs", f"/v1/jobs/{jid}", "/v1/jobs/overview", f"/v1/jobs/{jid}/costing", f"/v1/jobs/{jid}/budget-lines",
                 f"/v1/jobs/{jid}/contract", f"/v1/jobs/{jid}/drilldown", f"/v1/jobs/{jid}/accounting/ledger", f"/v1/jobs/{jid}/invoices",
                 "/v1/employees", "/v1/crew", "/v1/timesheets", "/v1/receipts", "/v1/approvals", "/v1/audit-log", "/v1/cost-codes",
-                "/v1/companies", "/v1/security", "/v1/auth/users", "/v1/chat/channels", "/v1/ai/providers", "/v1/timeclock/punches",
+                "/v1/companies", "/v1/security", "/v1/auth/users", "/v1/chat/channels", "/v1/timeclock/punches",   # v8.28.0: /v1/ai/providers is allowed (Ask in Calhoun Field, phone tools only)
+               
                 "/v1/timeclock/map", "/v1/job-photos", f"/v1/jobs/{jid}/daily-logs", f"/v1/jobs/{jid}/schedule", "/v1/gl/accounts",
                 "/v1/gl/trial-balance"):
         r = f.get(url)
@@ -369,7 +370,7 @@ def test_field_page_manifest_icons_and_worker(anon):
     sw = anon.get("/field-sw.js")
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
     assert sw.headers["service-worker-allowed"] == "/field" and sw.headers["cache-control"] == "no-cache"
-    assert 'const VERSION = "co-field-v8.27.0"' in sw.text
+    assert 'const VERSION = "co-field-v8.28.0"' in sw.text
     # a field-only login with no session can't read anything: the page itself holds no data
     assert anon.get("/v1/field/jobs").status_code == 401
 
@@ -384,7 +385,7 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
     js = (FRONTEND / "field.js").read_text()
     assert 'register("/field-sw.js", { scope: "/field", updateViaCache: "none" })' in js and "controllerchange" in js
     main = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.27.0"' in main
+    assert 'const VERSION = "co-shell-v8.28.0"' in main
     assert 'startsWith("co-field-")' in main                                            # the main worker never wipes the field caches
     assert '"/field"' in main and '"/tabbar.js"' in main
 

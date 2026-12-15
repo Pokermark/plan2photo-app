@@ -58,6 +58,8 @@ CATALOG: tuple[tuple[str, str, str, str, tuple[str, ...], str, tuple[str, ...]],
      "One job's budget, committed and actual cost by CSI division, split by cost type.", ("job_id", "start", "end")),
     ("wip-schedule", "4.3", "4", "WIP Schedule (Over / Under Billing)", ("reports.jobcost", "costing.full"),
      "Work in progress: contract, estimated cost, % complete, earned revenue, billed and over / under billing.", ("as_of", "status")),
+    ("budget-alerts", "4.4", "4", "Budget Alerts (90% / 100% incl. committed)", ("reports.jobcost",),
+     "Cost codes at 90% or more of the revised budget, counting actual cost plus open commitments (POs, subcontracts).", ("status",)),
     ("payroll-register", "5.1", "5", "Payroll Register", ("payroll.view",),
      "Finished paychecks for a date range: hours, gross, withholding, employer taxes and net.", ("start", "end")),
 )
@@ -886,7 +888,29 @@ def payroll_register(session: Session, cid: int, p, q: dict) -> dict:
 RUNNERS = {"trial-balance": trial_balance, "balance-sheet": balance_sheet, "income-statement": income_statement,
            "gl-detail": gl_detail, "ar-aging": ar_aging, "ap-aging": ap_aging, "vendor-payments": vendor_payments,
            "1099-summary": summary_1099, "job-cost-summary": job_cost_summary, "job-cost-division": job_cost_division,
-           "wip-schedule": wip_schedule, "payroll-register": payroll_register}
+           "wip-schedule": wip_schedule, "payroll-register": payroll_register, "budget-alerts": None}
+
+
+def budget_alerts_report(session: Session, cid: int, p, q: dict) -> dict:
+    """v8.28.0 4.4: every cost code at 90% / 100% of budget, counting committed cost (services/budget_alerts.py)."""
+    from .budget_alerts import company_alerts
+    st = (q.get("status") or "active").lower()
+    d = company_alerts(session, cid, include_completed=(st == "all"))
+    cols = [_col("job", "Job"), _col("code", "Cost code"), _col("level", "Alert"), _col("pct", "% of budget", "pct"),
+            _col("budget", "Revised budget", "money"), _col("actual", "Actual", "money"), _col("open", "Open commitments", "money"),
+            _col("exposure", "Actual + open", "money"), _col("over", "Over (under) budget", "money")]
+    rows = [_row("row", {"job": a["job_number"] + " " + a["job_name"], "code": a["label"],
+                         "level": "Over budget" if a["level"] == "over" else "Near (90%+)", "pct": a["percent"],
+                         "budget": a["budget"], "actual": a["actual"], "open": a["open_commitments"], "exposure": a["exposure"],
+                         "over": a["over_by"]},
+                 drill={"kind": "report", "key": "job-cost-division", "params": {"job_id": a["job_id"]}}) for a in d["alerts"]]
+    summary = [{"label": "Over budget", "value": d["over"], "kind": "num"}, {"label": "Near budget (90%+)", "value": d["near"], "kind": "num"},
+               {"label": "Jobs checked", "value": d["jobs_checked"], "kind": "num"}]
+    return _doc("budget-alerts", "Active jobs" if st != "all" else "All jobs", cols, rows, {"status": st}, summary,
+                ["Exposure = actual cost + open (unbilled) commitments, by CSI cost code. Alerts at 90% and 100% of the revised budget."])
+
+
+RUNNERS["budget-alerts"] = budget_alerts_report
 
 
 def run(session: Session, cid: int, p, key: str, q: dict) -> dict:

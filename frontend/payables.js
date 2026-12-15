@@ -316,7 +316,9 @@
       h += "<tr><td>" + esc(r.date) + "</td><td>" + esc(r.description) + (r.check_number ? " <small class='gl-num'>#" + esc(r.check_number) + "</small>" : "") +
         "</td><td class='num" + (r.amount < 0 ? " acct-neg" : "") + "'>" + money(r.amount) + "</td><td>" + badge(r) +
         (m ? " <small><span translate='no'>" + esc(m.book_date || "") + (m.book_check_number ? " #" + esc(m.book_check_number) : "") + " " + esc(m.book_description || "") + "</span>" +
-          " &middot; " + why(m) + "</small>" : " <small>" + esc(L("Enter it in the books (bank fee, interest, deposit not entered yet)")) + "</small>") + "</td></tr>";
+          " &middot; " + why(m) + "</small>" : " <small>" + esc(L("Enter it in the books (bank fee, interest, deposit not entered yet)")) + "</small>" +
+          (r._entered ? " <span class='tag approved'>" + esc(L("Entered and ticked")) + "</span>" : can("bankrec.manage") && can("gl.journal") ?
+            " <span class='bi-enter' data-bi-row='" + d.rows.indexOf(r) + "'><button type='button' class='ghost sm' data-bi-open='" + d.rows.indexOf(r) + "'>" + esc(L("Enter it")) + "</button></span>" : "")) + "</td></tr>";
     }
     if (!d.rows.length) h += "<tr><td colspan='4' class='fine'>" + esc(L("No bank lines on or before the statement date.")) + "</td></tr>";
     h += "</tbody></table></div>";
@@ -329,6 +331,28 @@
     if (b2) b2.onclick = () => tick(sure.concat(check));
     if (b3) b3.onclick = () => { $("#recBal").value = d.ending_balance.toFixed(2); recCalc(); };
     $("#recImpClose").onclick = () => { P.imp = null; drawImport(); };
+    box.querySelectorAll("[data-bi-open]").forEach(btn => { btn.onclick = () => openBankItem(+btn.dataset.biOpen).catch(fail); });
+  }
+  /* v8.28.0: one-tap journal entry for a 'Not in the books' line (bank fee -> 8900, interest -> 9100), then tick it */
+  async function openBankItem(i) {
+    const r = P.imp.rows[i], cell = $("#recImport [data-bi-row='" + i + "']");
+    if (!P.biAccts) P.biAccts = await api("/v1/bankrec/item-accounts");
+    const A = P.biAccts, def = r.amount < 0 ? A.fee_default : A.interest_default;
+    cell.innerHTML = "<select data-bi-acct aria-label='" + esc(L("GL account")) + "'>" + A.accounts.map(a => "<option value='" + a.number + "'" + (a.number === def ? " selected" : "") + ">" +
+      a.number + " " + esc(a.name) + "</option>").join("") + "</select> <button type='button' class='primary sm' data-bi-go>" + esc(L("Enter and tick")) + "</button>";
+    cell.querySelector("[data-bi-go]").onclick = async () => {
+      const acct = +cell.querySelector("[data-bi-acct]").value;
+      if (!confirm(L("Make a journal entry for this bank line and tick it cleared?") + "\n" + r.date + "  " + money(Math.abs(r.amount)) + "  " + r.description)) return;
+      try {
+        const out = await api("/v1/bankrec/bank-item", { method: "POST", headers: JSONH, body: JSON.stringify({ cash_account: +$("#recAcct").value,
+          amount: String(r.amount), entry_date: r.date, description: r.description, gl_account: acct }) });
+        const keep = new Set(P.recSel);
+        const d = await api("/v1/bankrec?cash_account=" + $("#recAcct").value + "&statement_date=" + $("#recDate").value + (P.rec.id ? "&rec_id=" + P.rec.id : ""));
+        P.rec = d; P.recSel = keep; if (out.cash_line_id) P.recSel.add(out.cash_line_id);
+        r._entered = true; drawRec(); drawImport();
+        toast(L("Journal entry") + " " + (out.entry_number || "") + " - " + L("ticked cleared"));
+      } catch (e) { fail(e); }
+    };
   }
   async function renderHist() {
     const h = await api("/v1/bankrec/history?cash_account=" + ($("#recAcct").value || 1000));

@@ -6,10 +6,10 @@
     grok: { label: "Grok (xAI)", env: "XAI_API_KEY", model: "XAI_MODEL" },
   };
   const CHIPS = {
-    owner: ["Summarize job costing", "What's waiting for approval?", "MS tax on a $25k commercial CO", "Which divisions are over 85% of budget?", "Who is clocked in right now?"],
-    bookkeeper: ["AP aging", "What do we owe Home Depot?", "Which bills are due this week?", "Income statement Q4 vs last year", "What's waiting for approval?", "Job cost by division for this job this month"],
-    superintendent: ["Show budget vs actual by division", "Which divisions are over 85% of budget?", "Who is on the crew?", "Who is clocked in right now?"],
-    field: ["Show my recent receipts", "Show my hours this week", "Which CSI division for lumber?", "What jobs can I log hours to?"],
+    owner: ["What can you do for me?", "Do month-end with me", "Budget alerts on all jobs", "What's waiting for approval?", "Check this job for miscoded costs", "MS tax on a $25k commercial CO", "Who is clocked in right now?"],
+    bookkeeper: ["What can you do for me?", "Reconcile the bank statement", "Run payroll for last week", "941 worksheet for this quarter", "AP aging", "Which bills are due this week?", "Do month-end with me", "What's waiting for approval?"],
+    superintendent: ["Budget alerts on this job", "Add to today's daily log", "Show budget vs actual by division", "Who is clocked in right now?"],
+    field: ["Add to today's daily log", "Show my hours this week", "Which CSI division for lumber?", "Show my recent receipts"],
   };
   CHIPS.pm = CHIPS.owner;
 
@@ -107,20 +107,27 @@
 
   /* ---------- chat ---------- */
   function renderPending(pa) {
-    const el = addBubble("bot", "", "pending");
-    el.innerHTML = '<div class="aipend-h">Waiting for your OK</div><div class="aipend-s' + (pa.detail ? " aipend-long" : "") + '">' + esc(pa.detail || pa.summary) + "</div>" +
-      '<div class="aipend-a"><button type="button" class="ok" data-act="yes">Confirm</button><button type="button" class="flag" data-act="no">Cancel</button></div>';
+    const el = addBubble("bot", "", "pending" + (pa.second ? " second" : pa.finish ? " finish" : ""));
+    const head = pa.second ? "Second confirmation - this voids / reverses" : pa.double ? "Waiting for your OK (a void needs two confirmations)" :
+      pa.finish ? "Closing step - check the totals, then confirm" : "Waiting for your OK";
+    el.innerHTML = '<div class="aipend-h">' + esc(head) + '</div><div class="aipend-s' + (pa.detail ? " aipend-long" : "") + '">' + esc(pa.detail || pa.summary) + "</div>" +
+      '<div class="aipend-a"><button type="button" class="ok" data-act="yes">' + esc(pa.second ? "Yes, void it" : "Confirm") + '</button><button type="button" class="flag" data-act="no">Cancel</button></div>';
     el.querySelectorAll("button").forEach(b => b.addEventListener("click", () => resolvePending(pa, el, b.dataset.act === "yes")));
   }
   async function resolvePending(pa, el, yes) {
     el.querySelectorAll("button").forEach(b => (b.disabled = true));
     try {
       const r = await api("/v1/ai/confirm", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action_id: pa.action_id, approve: yes }) });
+        body: JSON.stringify({ action_id: pa.action_id, approve: yes, lang: (window.i18n && window.i18n.lang) ? window.i18n.lang() : undefined }) });
+      if (r.status === "needs_second_confirmation" && r.pending) {
+        el.className = "aimsg bot done"; el.innerHTML = '<div class="aipend-h">First confirmation given</div><div class="aipend-s">' + esc(r.summary) + "</div>";
+        renderPending(r.pending); return;
+      }
       el.className = "aimsg bot done";
       el.innerHTML = yes ? '<div class="aipend-h ok">Done</div><div class="aipend-s">' + esc(r.summary) + "</div>"
                          : '<div class="aipend-h">Cancelled</div><div class="aipend-s">' + esc(r.summary) + " - nothing was changed.</div>";
       A.history.push({ role: "assistant", content: (yes ? "[Confirmed by user] " : "[Cancelled by user] ") + r.summary });
+      if (yes) { renderLinks(r.links || (r.result && r.result._links) || []); if (r.nav) goScreen(r.nav, false); }
       if (yes && typeof refreshAll === "function") refreshAll();
     } catch (e) {
       if (e.offline) { el.querySelectorAll("button").forEach(b => (b.disabled = false)); toast("You're offline - try again when you have signal.", true); return; }
@@ -138,6 +145,7 @@
     const wait = addBubble("bot", '<span class="aidots"><i></i><i></i><i></i></span> ' + esc(providerLabel(A.provider)) + " is thinking…", "wait");
     try {
       const body = { provider: A.provider, messages: A.history.slice(-20) };
+      if (A.att) { body.attachment = A.att; A.att = null; drawAtt(); }
       if (S.jobId) body.job_id = Number(S.jobId);
       if (window.i18n && window.i18n.lang) body.lang = window.i18n.lang();         // v8.24.0: cards in the app's language
       const r = await api("/v1/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -147,6 +155,8 @@
       addBubble("bot", md(r.reply) + (used ? '<div class="aitools">' + used + "</div>" : ""));
       A.history.push({ role: "assistant", content: r.reply });
       (r.reports || []).forEach(renderReport);
+      renderLinks(r.links || []);
+      if (r.nav) goScreen(r.nav, true);
       (r.pending_actions || []).forEach(renderPending);
     } catch (e) {
       wait.remove(); A.history.pop();
@@ -156,6 +166,56 @@
       if (/not set up yet/i.test(msg)) load();
     } finally { A.busy = false; updateState(); if (!input.disabled) input.focus(); }
   }
+  /* ---------- v8.28.0: downloads, opening screens, data files, full screen ---------- */
+  function renderLinks(links) {
+    if (!links || !links.length) return;
+    const el = addBubble("bot", '<div class="ai-links">' + links.map((l, i) => '<button type="button" class="ghost sm" data-ln="' + i + '">&#11015; <span>' + esc(l.label) + "</span></button>").join("") + "</div>", "links");
+    el.addEventListener("click", ev => { const b = ev.target.closest("[data-ln]"); if (!b) return; const l = links[+b.dataset.ln];
+      const fn = /\.csv|format=csv|\/csv\b/.test(l.url) ? (l.label.replace(/[^\w.-]+/g, "-") + ".csv") : null; openBlob(l.url, fn); });
+  }
+  function goScreen(nav, offer) {
+    const t = document.querySelector('#tabs [data-tab="' + nav.tab + '"]');
+    const run = () => {
+      if (nav.job_id && $("#jobSelect")) { $("#jobSelect").value = String(nav.job_id); $("#jobSelect").dispatchEvent(new Event("change")); }
+      if (t) t.click();
+      if (nav.sub) setTimeout(() => { const s = document.querySelector('[data-acct-sub="' + nav.sub + '"],[data-fo-sub="' + nav.sub + '"],[data-cl-sub="' + nav.sub + '"],[data-est-sub="' + nav.sub + '"],[data-sec-sub="' + nav.sub + '"]'); if (s) s.click(); }, 120);
+    };
+    run();
+    if (offer) {
+      const el = addBubble("bot", '<button type="button" class="ghost sm" data-goscreen>' + esc("Show me the screen") + "</button>", "links");
+      el.querySelector("[data-goscreen]").addEventListener("click", () => { run(); if (drawer.classList.contains("full")) setFull(false); closeDrawer(); });
+    }
+  }
+  function drawAtt() {
+    const box = $("#aiAtt"); if (!box) return;
+    if (!A.att) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    box.innerHTML = "&#128196; <b translate='no'>" + esc(A.att.filename) + "</b> <span>" + esc("attached - it goes with your next message") + "</span> <button type='button' class='icon' data-attx aria-label='Remove the file'>&times;</button>";
+    box.querySelector("[data-attx]").onclick = () => { A.att = null; drawAtt(); };
+  }
+  async function attachFile(file) {
+    if (!file) return;
+    const name = file.name || "file", low = name.toLowerCase();
+    if (/\.(png|jpe?g|gif|webp|heic|pdf)$/.test(low) || /^image\//.test(file.type)) {
+      addBubble("bot", "<p>" + esc("Photos and PDFs of receipts or bills are read with Read receipts & bills - it puts them on a review list and nothing posts until you approve.") + "</p>");
+      if (can("receipts.submit")) openDocs();
+      return;
+    }
+    if (file.size > 2000000) { toast("The file is too large (2 MB max).", true); return; }
+    const text = await file.text();
+    const kind = /\.(ofx|qfx|qbo)$/.test(low) || /(date|posted).*(amount|debit|credit)/i.test(text.slice(0, 600)) ? "bank_statement" :
+      /\.(json|dxf)$/.test(low) || /(csi|division|quantity|unit cost|description)/i.test(text.slice(0, 400)) ? "estimate" : "other";
+    A.att = { filename: name, text, kind };
+    drawAtt();
+    if (!input.value.trim()) input.value = (window.i18n && window.i18n.tr ? window.i18n.tr : x => x)(kind === "bank_statement" ? "Reconcile this bank statement" : kind === "estimate" ? "Import this estimate" : "");
+    autosize(); input.focus();
+  }
+  function setFull(on) {
+    drawer.classList.toggle("full", on); document.body.classList.toggle("ai-full", on);
+    const b = $("#aiFull"); if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "Exit full screen" : "Full screen"; }
+    localStorage.setItem("co.ai.full", on ? "1" : "");
+  }
+
   function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; }
 
   /* ---------- v8.18.0: report cards (run_report) ---------- */
@@ -404,6 +464,12 @@
     drawer.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); attachRef(e.dataTransfer.files); } });
   }
 
+  const fileIn = $("#aiFileIn");
+  if (fileIn) {
+    $("#aiFile").addEventListener("click", () => fileIn.click());
+    fileIn.addEventListener("change", e => { attachFile(e.target.files[0]).catch(err => toast(err.message, true)); e.target.value = ""; });
+  }
+  if ($("#aiFull")) { $("#aiFull").addEventListener("click", () => setFull(!drawer.classList.contains("full"))); if (localStorage.getItem("co.ai.full")) setFull(true); }
   $("#askAiBtn").addEventListener("click", () => (A.open ? closeDrawer() : openDrawer()));
   $("#aiClose").addEventListener("click", closeDrawer);
   $("#aiBackdrop").addEventListener("click", closeDrawer);
