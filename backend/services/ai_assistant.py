@@ -580,6 +580,13 @@ def system_prompt(db: Session, p: Principal, job_id: Optional[int]) -> str:
         "substituted to the nearest available choice - point the user to it and let them correct before they tap Confirm. A metal "
         "shop / barn / steel building / garage is exterior_commercial with building_type metal_shop. You can never start a final - "
         "the user looks at the draft and taps Approve & make Final on the Rendering tab.\n"
+        "- When the user attaches a sketch / photo / plan page, the app reads it and sends you what it read: use those values in "
+        "request_render_draft with reference_photo_id, read_from_picture and guessed, and ask about anything unclear.\n"
+        "- If the user attaches a photo and asks for a palette / color scheme, the app reads it in color-scheme mode and sends you suggested "
+        "color values (only color fields): use them, say what drove the choice, and the user can still change any color.\n"
+        "- If something truly can't be built by the render service (a one-off feature or custom geometry no field covers), say so "
+        "plainly, offer to send it to Chief of Staff, and only if they say yes call request_custom_render with everything known. "
+        "Still offer the closest draft the service CAN make.\n"
         f"Today is {_today()}."
     )
     if job_id:

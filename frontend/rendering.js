@@ -1,4 +1,4 @@
-/* Contractor Ops v8.19.0 (Phase 35): Rendering tab. Vanilla JS; uses app.js helpers ($, $$, esc, api, S, can, toast, fail).
+/* Contractor Ops v8.19.0 (Phase 35), v8.25.0 / v8.26.0 (Phase 38): Rendering tab. Vanilla JS; uses app.js helpers ($, $$, esc, api, S, can, toast, fail).
    No AI needed: pick the job and options (the dropdowns come from the render service's own presets), Make Draft (fast,
    800x450), look at it, then Approve & make Final (1920x1080). A final only ever runs from a finished, approved draft -
    the server enforces it. While anything is rendering the tab checks every few seconds. */
@@ -6,10 +6,10 @@
 (function () {
   const root = $("#tab-rendering");
   if (!root) return;
-  const R = { opts: null, renders: [], current: null, timer: null, loading: false };
+  const R = { opts: null, renders: [], current: null, timer: null, loading: false, cleared: false, afterNew: null, revText: "", revFile: null, revInfo: null, scheme: "", style: "", aiScheme: null };
   const jobSel = $("#rnJob"), sceneSel = $("#rnScene"), fieldsBox = $("#rnFields"), draftBtn = $("#rnDraft");
   const ACT = { "render.draft": "Draft started", "render.approve": "Draft approved", "render.final": "Final started",
-                "render.done": "Finished", "render.failed": "Failed", "render.saved": "Saved to Job Photos" };
+                "render.done": "Finished", "render.discarded": "Draft discarded", "render.revise": "Draft revised", "render.deleted": "Final deleted", "render.failed": "Failed", "render.saved": "Saved to Job Photos" };
   const STATUS = { queued: "Waiting in line", running: "Rendering now", succeeded: "Done", failed: "Failed" };
   const when = iso => { try { return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (_) { return iso || ""; } };
   const secs = s => (s == null ? "" : s < 90 ? Math.round(s) + " s" : (s / 60).toFixed(1) + " min");
@@ -26,17 +26,136 @@
 
   function scene() { return ((R.opts && R.opts.scenes) || []).find(s => s.key === sceneSel.value); }
 
+  /* v8.26.0: color / material swatch picker. A real (hidden) <select data-f> keeps the value so collect() and the tests still work;
+     the visible control is a button that opens an inline chip grid (role=listbox) - big touch targets for a phone, arrow keys /
+     Home / End / Enter / Escape on a desktop. Swatches come from the render service's own hex (or thumbnail image); the server
+     falls back to a name -> hex table. */
+  const HEXRE = /^#[0-9A-Fa-f]{3,8}$/, IMGRE = /^(https?:\/\/|data:image\/(png|jpeg|webp|gif);base64,|\/)[^\s"'<>()]+$/;
+  function chip(o) {
+    const img = o && typeof o.swatch === "string" && IMGRE.test(o.swatch), hx = o && typeof o.hex === "string" && HEXRE.test(o.hex);
+    const st = img ? "background-image:url(" + o.swatch + ");background-size:cover" : hx ? "background:" + o.hex : "";
+    return '<i class="swchip' + (st ? "" : " none") + '" aria-hidden="true"' + (st ? ' style="' + esc(st) + '"' : "") + "></i>";
+  }
+  function swatchField(f, opts, cur) {
+    const sel = opts.find(o => String(o.value) === String(cur)) || opts[0] || { value: "", label: "" };
+    const id = "sw-" + f.name;
+    return '<div class="swpick" data-sw="' + f.name + '"><select data-f="' + f.name + '" class="swnative" hidden tabindex="-1" aria-hidden="true">' +
+      opts.map(o => '<option value="' + esc(o.value == null ? "" : String(o.value)) + '"' + (o === sel ? " selected" : "") + ">" + esc(o.label) + "</option>").join("") + "</select>" +
+      '<button type="button" class="swbtn" id="' + id + '" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="' + id + "-l " + id + '">' + chip(sel) +
+      '<span class="swlabel">' + esc(sel.label) + '</span><span class="swcaret" aria-hidden="true">&#9662;</span></button>' +
+      '<div class="swlist" role="listbox" aria-labelledby="' + id + '-l" hidden>' + opts.map(o =>
+        '<button type="button" role="option" class="swopt" tabindex="-1" data-v="' + esc(o.value == null ? "" : String(o.value)) + '" aria-selected="' + (o === sel) + '">' + chip(o) +
+        '<span class="swlabel">' + esc(o.label) + "</span></button>").join("") + "</div></div>";
+  }
+  function swClose(box, focus) {
+    const l = $(".swlist", box), b = $(".swbtn", box);
+    l.hidden = true; b.setAttribute("aria-expanded", "false"); if (focus) b.focus();
+  }
+  function swOpen(box) {
+    $$(".swpick").forEach(x => { if (x !== box) swClose(x); });
+    const l = $(".swlist", box), b = $(".swbtn", box);
+    l.hidden = false; b.setAttribute("aria-expanded", "true");
+    const cur = $('.swopt[aria-selected="true"]', l) || $(".swopt", l); if (cur) { cur.tabIndex = 0; cur.focus({ preventScroll: false }); cur.scrollIntoView({ block: "nearest" }); }
+  }
+  function swChoose(box, btn) {
+    const sel = $(".swnative", box), v = btn.dataset.v;
+    sel.value = v;
+    $$(".swopt", box).forEach(x => x.setAttribute("aria-selected", String(x === btn)));
+    $(".swbtn", box).innerHTML = btn.querySelector(".swchip").outerHTML + '<span class="swlabel">' + btn.querySelector(".swlabel").innerHTML + '</span><span class="swcaret" aria-hidden="true">&#9662;</span>';
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    swClose(box, true);
+  }
+  fieldsBox.addEventListener("click", ev => {
+    const box = ev.target.closest(".swpick"); if (!box) return;
+    const o = ev.target.closest(".swopt");
+    if (o) swChoose(box, o);
+    else if (ev.target.closest(".swbtn")) ($(".swlist", box).hidden ? swOpen(box) : swClose(box));
+  });
+  fieldsBox.addEventListener("keydown", ev => {
+    const box = ev.target.closest(".swpick"); if (!box) return;
+    const opts = $$(".swopt", box), i = opts.indexOf(document.activeElement);
+    if (ev.target.closest(".swbtn") && ["ArrowDown", "ArrowUp"].includes(ev.key)) { ev.preventDefault(); swOpen(box); return; }
+    if (i < 0) return;
+    const go = n => { ev.preventDefault(); opts.forEach(x => (x.tabIndex = -1)); opts[n].tabIndex = 0; opts[n].focus(); };
+    if (ev.key === "ArrowDown" || ev.key === "ArrowRight") go(Math.min(opts.length - 1, i + 1));
+    else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") go(Math.max(0, i - 1));
+    else if (ev.key === "Home") go(0);
+    else if (ev.key === "End") go(opts.length - 1);
+    else if (ev.key === "Escape") { ev.preventDefault(); swClose(box, true); }
+    else if (ev.key === "Tab") swClose(box);
+  });
+  document.addEventListener("click", ev => { if (!ev.target.closest(".swpick")) $$(".swpick").forEach(x => swClose(x)); });
+
+  /* v8.26.0: Color scheme picker - palette cards (name + swatch strip), filter by style; tapping one fills every color field of the
+     scene at once, and each color can still be changed below. Palettes come from the render service's presets when it has them,
+     otherwise the app's built-in list (sc.schemes). "Suggest from a photo" asks the AI to propose colors for a picture. */
+  const STYLES = { coastal: "Coastal", warm: "Warm", modern: "Modern", farmhouse: "Farmhouse", traditional: "Traditional" };
+  function schemesFor(sc) { return (R.aiScheme && R.aiScheme.scene === sc.key ? [R.aiScheme.card] : []).concat(sc.schemes || []); }
+  function schemeBox(sc) {
+    const all = schemesFor(sc);
+    if (!all.length) return "";
+    const styles = [...new Set(all.map(x => x.style).filter(Boolean))];
+    const shown = all.filter(x => !R.style || x.style === R.style || x.key === "ai-photo");
+    return '<fieldset class="rnset rnschemes"><legend>Color scheme</legend>' +
+      '<p class="fine">Pick a scheme to fill every color at once. You can still change any single color below.</p>' +
+      '<div class="rnstyles" role="group" aria-label="Filter by style"><button type="button" class="rnstyle" data-style="" aria-pressed="' + (!R.style) + '">All</button>' +
+      styles.map(x => '<button type="button" class="rnstyle" data-style="' + esc(x) + '" aria-pressed="' + (R.style === x) + '">' + esc(STYLES[x] || x) + "</button>").join("") + "</div>" +
+      '<div class="rnschemegrid" role="group" aria-label="Color schemes">' + shown.map(x =>
+        '<button type="button" class="rnscheme" data-scheme="' + esc(x.key) + '" aria-pressed="' + (R.scheme === x.key) + '"><span class="rnstrip" aria-hidden="true">' +
+        x.swatches.map(h => '<i style="background:' + esc(HEXRE.test(h) ? h : "transparent") + '"></i>').join("") + '</span><span class="rnsname">' + esc(x.label) + "</span>" +
+        (x.style ? '<span class="fine">' + esc(STYLES[x.style] || x.style) + "</span>" : "") + "</button>").join("") + "</div>" +
+      '<div class="rnacts"><label class="btnlink">&#128247; Suggest colors from a photo<input type="file" id="rnSuggestFile" accept="image/*" hidden></label>' +
+      '<span class="fine" id="rnSuggestBusy" role="status"></span></div><div id="rnSuggestOut"></div></fieldset>';
+  }
+  fieldsBox.addEventListener("click", ev => {
+    const st = ev.target.closest(".rnstyle"), cd = ev.target.closest(".rnscheme");
+    if (st) { R.style = st.dataset.style; renderFields(collect()); return; }
+    if (!cd) return;
+    const sc = scene(), x = sc && schemesFor(sc).find(y => y.key === cd.dataset.scheme);
+    if (!x) return;
+    R.scheme = x.key; renderFields(Object.assign({}, collect(), x.values));
+  });
+  fieldsBox.addEventListener("change", async ev => {
+    if (ev.target.id !== "rnSuggestFile") return;
+    const f = ev.target.files[0]; ev.target.value = "";
+    if (!f) return;
+    if (!jobSel.value) { openNew("Name the project first - then your photo is read.", null); return; }
+    $("#rnSuggestBusy").textContent = "Reading the photo...";
+    try {
+      const fd = new FormData(); fd.append("job_id", jobSel.value); fd.append("scene_type", sceneSel.value); fd.append("suggest_colors", "1"); fd.append("lang", lang());
+      fd.append("instructions", "Suggest a color scheme that suits this"); fd.append("files", f, f.name);
+      const res = await api("/v1/renders/reference", { method: "POST", body: fd });
+      const sc = scene(), vals = {};
+      const colorNames = new Set((sc ? sc.fields : []).filter(g => g.kind === "color" || /^roof_/.test(g.name)).map(g => g.name));
+      Object.keys(res.options || {}).forEach(k => { if (colorNames.has(k)) vals[k] = res.options[k]; });
+      if (!Object.keys(vals).length) { toast("The AI could not suggest colors from that photo"); return; }
+      R.aiScheme = { scene: sceneSel.value, card: { key: "ai-photo", label: "Suggested from your photo", style: "", swatches: Object.values(vals).filter(v => HEXRE.test(String(v))).slice(0, 6), values: vals, source: "ai" } };
+      R.scheme = "ai-photo"; renderFields(Object.assign({}, collect(), vals));
+      const note = $("#rnSuggestOut"); if (note) note.innerHTML = '<div class="rnrefcard">' + list("Why these colors", res.read) + list("Guessed - check these", res.guessed) + '<p class="fine">Saved to Job Photos. Change any color below, then Make Draft.</p></div>';
+    } catch (e) { fail(e); }
+    const b = $("#rnSuggestBusy"); if (b) b.textContent = "";
+  });
+
   function renderFields(values) {
     const sc = scene();
     $("#rnSceneDesc").textContent = sc ? sc.description : "";
     if (!sc) { fieldsBox.innerHTML = ""; return; }
     const groups = {};
     sc.fields.forEach(f => (groups[f.group] = groups[f.group] || []).push(f));
-    fieldsBox.innerHTML = Object.keys(groups).map(g => '<fieldset class="rnset"><legend>' + esc(g) + '</legend><div class="rngrid">' +
+    fieldsBox.innerHTML = schemeBox(sc) + Object.keys(groups).map(g => '<fieldset class="rnset"><legend>' + esc(g) + '</legend><div class="rngrid">' +
       groups[g].map(f => {
-        const cur = values && f.name in values ? values[f.name] : f.default;
-        let input;
-        if (f.kind === "number") {
+        let cur = values && f.name in values ? values[f.name] : f.default;
+        let input, wrap = "label";
+        const withSw = (f.kind === "color" || f.kind === "select") && (f.options || []).some(o => o.hex || o.swatch);
+        if (withSw) {
+          const opts = (f.options || []).slice();
+          if (cur && HEXRE.test(String(cur)) && !opts.some(o => String(o.value) === String(cur))) {       // a scheme's hex that is a named color: show its name
+            const same = opts.find(o => o.hex && String(o.hex).toUpperCase() === String(cur).toUpperCase());
+            if (same) cur = same.value;
+          }
+          if (cur && !opts.some(o => String(o.value) === String(cur))) opts.unshift({ value: cur, label: String(cur), hex: HEXRE.test(String(cur)) ? String(cur) : null });
+          input = swatchField(f, opts, cur); wrap = "div";
+        } else if (f.kind === "number") {
           input = '<input type="number" data-f="' + f.name + '" value="' + esc(cur == null ? "" : cur) + '"' + (f.min != null ? ' min="' + f.min + '"' : "") +
             (f.max != null ? ' max="' + f.max + '"' : "") + ' step="' + (f.step || 1) + '" inputmode="decimal">';
         } else {
@@ -45,8 +164,8 @@
           input = '<select data-f="' + f.name + '">' + opts.map(o => '<option value="' + esc(o.value == null ? "" : String(o.value)) + '"' +
             (String(o.value) === String(cur) || (o.value == null && cur == null) ? " selected" : "") + ">" + esc(o.label) + "</option>").join("") + "</select>";
         }
-        return '<label class="rnfield" title="' + esc(f.help || "") + '"><span>' + esc(f.label) + "</span>" + input +
-          (f.kind === "number" && f.min != null && f.name !== "seed" ? '<small class="fine">' + f.min + " - " + f.max + "</small>" : "") + "</label>";
+        return "<" + wrap + ' class="rnfield" title="' + esc(f.help || "") + '"><span' + (withSw ? ' id="sw-' + f.name + '-l"' : "") + ">" + esc(f.label) + "</span>" + input +
+          (f.kind === "number" && f.min != null && f.name !== "seed" ? '<small class="fine">' + f.min + " - " + f.max + "</small>" : "") + "</" + wrap + ">";
       }).join("") + "</div></fieldset>").join("");
   }
 
@@ -72,6 +191,7 @@
   function updateButtons() {
     const ok = R.opts && R.opts.ok;
     draftBtn.disabled = !ok || !jobSel.value || !mayMake() || R.loading;
+    $("#rnRef").hidden = !mayMake(); $("#rnCustNew").hidden = !mayMake(); newBtn.hidden = !canNew();
     $("#rnNeed").textContent = !mayMake() ? "Your security group needs the Save right on Renderings to start renders." : !jobSel.value ? "Pick the job first." : "";
   }
 
@@ -90,11 +210,16 @@
 
   function renderCurrent() {
     const box = $("#rnCurrent");
-    const d = R.renders.find(r => r.id === R.current && r.stage === "draft") || R.renders.find(r => r.stage === "draft");
+    const d = R.cleared ? null : R.renders.find(r => r.id === R.current && r.stage === "draft") || R.renders.find(r => r.stage === "draft");
+    if (R.cleared && !d) { box.innerHTML = '<p class="fine">Draft discarded. Pick the options above and tap Make Draft to start a new one, or tap a picture in the Gallery.</p>'; return; }
     if (!d) { box.innerHTML = '<p class="fine">No drafts for this job yet. Pick the options above and tap Make Draft.</p>'; return; }
     R.current = d.id;
     let h = '<div class="rncur-h"><b>' + esc(d.scene_label) + '</b> <span class="rntag">Draft</span> <span class="fine">#' + d.id + " &middot; " + esc(d.created_by) + " &middot; " + esc(when(d.created_at)) + "</span></div>";
     if (d.note) h += '<p class="fine">' + esc(d.note) + "</p>";
+    const ri = R.revInfo && R.revInfo.id === d.id ? R.revInfo : null;
+    if (ri) h += '<div class="rnrefcard"><b>Changes made (revision of #' + ri.of + ")</b><ul>" + (ri.changed.length ? ri.changed : ["(see the options)"]).map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" +
+      (ri.cannot_build.length ? "<b>The render service can't build</b><ul>" + ri.cannot_build.map(x => "<li>" + esc(x) + "</li>").join("") + '</ul><p class="fine">Left out of this draft. Ask the AI assistant to send it to Chief of Staff as a custom rendering.</p>' : "") +
+      '<p class="fine">The earlier draft is still in the Gallery below - tap it to go back.</p></div>';
     if (d.status === "succeeded") h += pic(d, "rnimg");
     else if (d.status === "failed") h += '<p class="rnerr">' + esc(d.error || "The render failed") + "</p>";
     else h += progress(d);
@@ -106,6 +231,10 @@
       h += '<a class="btnlink" href="' + d.download_url + '">&#8681; Download draft</a></div>';
       if (!f) h += '<p class="fine">The Full HD final (1920x1080) only runs after you approve this draft.</p>';
     }
+    if (mayMake() && !f && d.status !== "queued" && d.status !== "running") h += '<div class="rnrevise"><label class="rnfield"><span>Changes to make</span><textarea id="rnRevText" rows="2" maxlength="1000" placeholder="e.g. darker roof, add palm trees, make the door red">' + esc(R.revText) + '</textarea></label>' +
+      '<div class="rnacts"><label class="btnlink">&#128206; Attach a marked-up photo<input type="file" id="rnRevFile" accept="image/*" hidden></label><span class="fine" id="rnRevPicked">' + esc(R.revFile ? R.revFile.name : "") + '</span>' +
+      '<button type="button" class="primary" data-rn="revise" data-id="' + d.id + '">Revise draft</button><span class="fine" id="rnRevBusy" role="status"></span></div></div>';
+    if (mayMake() && !f) h += '<div class="rnacts"><button type="button" class="danger" data-rn="discard" data-id="' + d.id + '">&#128465; Discard draft</button></div>';
     if (f) {
       h += '<div class="rnfinal"><div class="rncur-h"><span class="rntag ok">Final</span> <span class="fine">#' + f.id + " &middot; " +
         '<span>Approved by</span> ' + esc(d.approved_by || f.created_by) + " &middot; " + esc(when(d.approved_at || f.created_at)) + "</span></div>";
@@ -113,6 +242,7 @@
         (f.photo_id ? '<span class="fine">Saved to Job Photos</span>' : "") + "</div>";
       else if (f.status === "failed") h += '<p class="rnerr">' + esc(f.error || "The render failed") + "</p>";
       else h += progress(f);
+      if (mayMake()) h += '<div class="rnacts"><button type="button" class="danger" data-rn="delfinal" data-id="' + f.id + '">&#128465; Delete final</button></div>';
       h += "</div>";
     }
     box.innerHTML = h;
@@ -126,7 +256,9 @@
       '<div class="rncard-b"><span class="rntag' + (r.stage === "final" ? " ok" : "") + '">' + (r.stage === "final" ? "Final" : "Draft") + "</span> " +
       '<span class="fine">' + esc(r.width + "x" + r.height) + "</span><br><span>" + esc(r.scene_label) + '</span><br><span class="fine">' + esc(r.created_by) + " &middot; " + esc(when(r.created_at)) +
       (r.render_seconds ? " &middot; " + esc(secs(r.render_seconds)) : "") + "</span>" +
-      (r.status === "succeeded" ? '<br><a href="' + r.download_url + '">&#8681; Download</a>' : "") + "</div></div>").join("");
+      (r.status === "succeeded" ? '<br><a href="' + r.download_url + '">&#8681; Download</a>' : "") +
+      (mayMake() ? '<br><button type="button" class="linkbtn danger" data-rn="' + (r.stage === "final" ? "delfinal" : "discard") + '" data-id="' + r.id + '">&#128465; ' +
+        (r.stage === "final" ? "Delete final" : "Discard draft") + "</button>" : "") + "</div></div>").join("");
   }
 
   async function loadLog() {
@@ -142,14 +274,14 @@
 
   async function loadJob() {
     clearTimeout(R.timer);
-    if (!jobSel.value) { R.renders = []; renderCurrent(); renderGallery(); loadLog(); return; }
+    if (!jobSel.value) { R.renders = []; renderCurrent(); renderGallery(); loadLog(); loadCustom(); return; }
     try {
       const res = await api("/v1/renders?job_id=" + jobSel.value);
       R.renders = res.renders || [];
       renderCurrent(); renderGallery();
       if (res.pending) R.timer = setTimeout(() => { if (visible()) loadJob(); }, 4000);
     } catch (e) { fail(e); }
-    loadLog();
+    loadLog(); loadCustom();
   }
 
   draftBtn.addEventListener("click", async () => {
@@ -158,7 +290,7 @@
     try {
       const r = await api("/v1/renders/draft", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ job_id: +jobSel.value, scene_type: sceneSel.value, options: collect(), note: $("#rnNoteIn").value }) });
-      R.current = r.id; toast("Draft started");
+      R.current = r.id; R.cleared = false; toast("Draft started");
       await loadJob();
       $("#rnCurrent").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) { fail(e); }
@@ -172,17 +304,195 @@
       b.disabled = true;
       try { await api("/v1/renders/" + b.dataset.id + "/approve", { method: "POST" }); toast("Final started"); await loadJob(); }
       catch (e) { fail(e); b.disabled = false; }
+    } else if (b && (b.dataset.rn === "discard" || b.dataset.rn === "delfinal")) {
+      const fin = b.dataset.rn === "delfinal", id = +b.dataset.id;
+      if (!confirm(fin ? "Delete this final? Its copy in Job Photos stays." : "Discard this draft?")) return;
+      b.disabled = true;
+      try {
+        await api("/v1/renders/" + id + (fin ? "?confirm_final=true" : ""), { method: "DELETE" });
+        toast(fin ? "Final deleted" : "Draft discarded");
+        if (!fin && (R.current === id || !R.current)) { R.cleared = true; R.current = null; }
+        await loadJob();
+      } catch (e) { fail(e); b.disabled = false; }
+    } else if (b && b.dataset.rn === "revise") {
+      const text = ($("#rnRevText").value || "").trim();
+      if (!text && !R.revFile) { toast("Write the changes to make, or attach a marked-up picture"); return; }
+      b.disabled = true; $("#rnRevBusy").textContent = "Reading your changes...";
+      try {
+        const fd = new FormData(); fd.append("changes", text); fd.append("lang", lang());
+        if (R.revFile) fd.append("files", R.revFile, R.revFile.name);
+        const res = await api("/v1/renders/" + b.dataset.id + "/revise", { method: "POST", body: fd });
+        R.revText = ""; R.revFile = null; R.cleared = false; R.current = res.render.id;
+        R.revInfo = { id: res.render.id, of: res.revision_of, changed: res.changed || [], cannot_build: res.cannot_build || [] };
+        toast("Revision started"); await loadJob();
+      } catch (e) { fail(e); b.disabled = false; $("#rnRevBusy").textContent = ""; }
     } else if (b && b.dataset.rn === "reuse") {
       const d = R.renders.find(r => r.id === +b.dataset.id);
       if (d) { sceneSel.value = d.scene_type; renderFields(d.options); root.scrollIntoView({ behavior: "smooth", block: "start" }); }
     } else if (card && !ev.target.closest("a")) {
-      R.current = +card.dataset.pick; renderCurrent();
+      R.current = +card.dataset.pick; R.cleared = false; renderCurrent();
       $("#rnCurrent").scrollIntoView({ behavior: "smooth", block: "start" });
     }
   });
 
-  jobSel.addEventListener("change", () => { localStorage.setItem("co.rnjob", jobSel.value); R.current = null; updateButtons(); loadJob(); });
-  sceneSel.addEventListener("change", () => { localStorage.setItem("co.rnscene", sceneSel.value); renderFields(); });
+
+  /* ---------------------------------------------------------------- v8.25.0 (Layer 2): sketches / photos / PDF plan pages
+     Drag and drop on a desktop, file or camera picker on a phone, plus a written-instructions box. Everything goes through
+     POST /v1/renders/reference (the app's AI reads it into the fields), the summary is shown, and nothing renders until the
+     person taps Confirm & make Draft. The pictures are kept in the job's photos. */
+  const REF = { files: [], last: null };
+  const lang = () => (window.i18n && window.i18n.lang ? window.i18n.lang() : "en");
+  function showPicked() { $("#rnRefPicked").textContent = REF.files.map(f => f.name).join(", "); }
+  function addFiles(list) {
+    const ok = Array.from(list || []).filter(f => /^image\//.test(f.type) || f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+    if (Array.from(list || []).length && !ok.length) { toast("Only pictures (JPG, PNG...) and PDF plan pages"); return; }
+    REF.files = REF.files.concat(ok).slice(0, 4); showPicked();
+  }
+  const drop = $("#rnDrop");
+  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => addFiles(e.dataTransfer && e.dataTransfer.files));
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#rnRefFiles").click(); } });
+  $("#rnRefFiles").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+  $("#rnRefCam").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+
+  function list(title, items) {
+    return items && items.length ? "<b>" + esc(title) + "</b><ul>" + items.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "";
+  }
+  function refCard(res) {
+    let h = '<div class="rnrefcard"><div class="aipend-h">Check this before the draft</div>';
+    if ((res.references || []).length) h += '<div class="rnrefthumbs">' + res.references.map(r => '<a href="' + r.image_url + '" target="_blank" rel="noopener"><img src="' + r.image_url + '" alt=""></a>').join("") +
+      '</div><p class="fine">Saved to Job Photos.</p>';
+    h += '<p class="rnsum">' + esc(res.summary) + "</p>";
+    h += list("Read from the picture", res.read) + list("Guessed - check these", res.guessed) + list("Could not read", res.unclear);
+    if ((res.cannot_build || []).length) h += list("The render service can't build", res.cannot_build) +
+      '<p class="fine">The draft leaves these out. You can send the whole thing to Chief of Staff for a custom rendering.</p>';
+    h += '<p class="fine">Change any field below if something is wrong, then confirm.</p><div class="rnacts">' +
+      '<button type="button" class="primary" data-rn="refdraft">Confirm &amp; make Draft</button>' +
+      ((res.cannot_build || []).length ? '<button type="button" data-rn="refcustom">Send to Chief of Staff</button>' : "") +
+      '<button type="button" data-rn="refclear">Clear</button></div></div>';
+    return h;
+  }
+  $("#rnRefRead").addEventListener("click", async () => {
+    const text = $("#rnRefText").value.trim();
+    if (!REF.files.length && !text) { toast("Add a sketch, photo or plan page, or write what you want"); return; }
+    if (!jobSel.value) { openNew("Name the project - then your drawing is read automatically.", () => $("#rnRefRead").click()); return; }
+    const b = $("#rnRefRead"); b.disabled = true; $("#rnRefBusy").textContent = "Reading...";
+    try {
+      const fd = new FormData();
+      fd.append("job_id", jobSel.value); fd.append("instructions", text); fd.append("lang", lang());
+      REF.files.forEach(f => fd.append("files", f, f.name));
+      const res = await api("/v1/renders/reference", { method: "POST", body: fd });
+      REF.last = res; REF.files = []; showPicked();
+      if ([...sceneSel.options].some(o => o.value === res.scene_type)) sceneSel.value = res.scene_type;
+      renderFields(res.options);
+      const ids = (res.references || []).map(r => "#" + r.photo_id).join(", ");
+      if (ids) $("#rnNoteIn").value = ("From reference picture (job photo " + ids + ")").slice(0, 300);
+      $("#rnRefOut").innerHTML = refCard(res);
+    } catch (e) { fail(e); }
+    b.disabled = false; $("#rnRefBusy").textContent = "";
+  });
+
+  /* ---------------------------------------------------------------- v8.26.0 (Layer 3): custom render requests */
+  const CST = { requested: ["Requested", "req"], in_progress: ["In progress", "prog"], delivered: ["Delivered", "del"], cancelled: ["Cancelled", "can"] };
+  async function loadCustom() {
+    const box = $("#rnCustom");
+    if (!jobSel.value) { box.innerHTML = ""; return; }
+    try {
+      const res = await api("/v1/custom-renders?status=all&job_id=" + jobSel.value);
+      box.innerHTML = (res.requests || []).length ? res.requests.map(c => {
+        const st = CST[c.status] || [c.status, ""];
+        return '<div class="rncust"><span class="rntag ' + st[1] + '">' + esc(st[0]) + "</span> <b>" + esc(c.title) + '</b> <span class="fine">#' + c.id +
+          " &middot; " + esc(c.requested_by || "") + " &middot; " + esc(when(c.created_at)) + "</span>" +
+          (c.cannot_build && c.cannot_build.length ? '<br><span class="fine">' + esc(c.cannot_build.join("; ")) + "</span>" : "") +
+          (c.status_note ? '<br><span class="fine">' + esc(c.status_note) + "</span>" : "") +
+          (c.delivered_image ? '<a href="' + c.delivered_image + '" target="_blank" rel="noopener"><img src="' + c.delivered_image + '" alt="" loading="lazy"></a>' : "") + "</div>";
+      }).join("") : '<p class="fine">No custom render requests for this job.</p>';
+    } catch (e) { box.innerHTML = ""; }
+  }
+  async function sendCustom(title, cant, extra) {
+    const res = REF.last && String(REF.last.job_id) === jobSel.value ? REF.last : null;
+    const body = { job_id: +jobSel.value, title, view: $("#rnCustView").value.trim(), scene_type: sceneSel.value || null,
+      parameters: collect(), cannot_build: cant, notes: [extra, $("#rnRefText").value.trim()].filter(Boolean).join("\n"),
+      reference_photo_ids: res ? (res.references || []).map(r => r.photo_id) : [] };
+    const r = await api("/v1/custom-renders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    toast("Sent to Chief of Staff"); loadCustom(); return r;
+  }
+  $("#rnCustSend").addEventListener("click", async () => {
+    const title = $("#rnCustTitle").value.trim();
+    if (!jobSel.value) { toast("Pick the job first."); return; }
+    if (!title) { toast("Say what needs to be rendered"); return; }
+    const b = $("#rnCustSend"); b.disabled = true;
+    try {
+      await sendCustom(title, $("#rnCustCant").value.split(/;|\n/).map(x => x.trim()).filter(Boolean), $("#rnCustNotes").value.trim());
+      ["#rnCustTitle", "#rnCustView", "#rnCustCant", "#rnCustNotes"].forEach(id => ($(id).value = "")); $("#rnCustNew").open = false;
+    } catch (e) { fail(e); }
+    b.disabled = false;
+  });
+  root.addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-rn]");
+    if (!b) return;
+    if (b.dataset.rn === "refdraft") { draftBtn.click(); }
+    else if (b.dataset.rn === "refclear") { REF.last = null; $("#rnRefOut").innerHTML = ""; $("#rnRefText").value = ""; }
+    else if (b.dataset.rn === "refcustom" && REF.last) {
+      b.disabled = true;
+      try {
+        const t = ($("#rnRefText").value.trim() || REF.last.summary.split("\n")[0]).slice(0, 200);
+        await sendCustom(t, REF.last.cannot_build || [], (REF.last.read || []).concat(REF.last.guessed || []).join("\n"));
+      } catch (e) { fail(e); b.disabled = false; }
+    }
+  });
+
+
+  /* ---------------------------------------------------------------- v8.26.0: start a project right from the Rendering tab
+     "+ New project" makes a normal job (POST /v1/jobs, needs the Jobs right) and selects it. Dropping a drawing or typing
+     instructions with no project picked opens this form first and then carries on with the read. */
+  const newBtn = $("#rnNewBtn"), newForm = $("#rnNewForm");
+  const canNew = () => can("jobs.manage") && mayMake();
+  function openNew(msg, then) {
+    if (!canNew()) { toast("Ask the office to create the project (it needs the Jobs right)."); return; }
+    R.afterNew = then || null; newForm.hidden = false; $("#rnNewMsg").textContent = msg || "";
+    if (!$("#rnNewName").value) $("#rnNewName").value = ($("#rnRefText").value.trim().split(/[.\n]/)[0] || "").slice(0, 60);
+    $("#rnNewName").focus(); newForm.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function nextNumber() {
+    let n = 0;
+    (S.jobs || []).forEach(j => { const m = /^RND-(\d+)$/.exec(j.job_number || ""); if (m) n = Math.max(n, +m[1]); });
+    return "RND-" + String(n + 1).padStart(3, "0");
+  }
+  newBtn.addEventListener("click", () => (newForm.hidden ? openNew() : (newForm.hidden = true)));
+  $("#rnNewCancel").addEventListener("click", () => { newForm.hidden = true; R.afterNew = null; });
+  newForm.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const name = $("#rnNewName").value.trim();
+    if (!name) { toast("Name the project"); return; }
+    const b = $("#rnNewSave"); b.disabled = true;
+    try {
+      let job = null;
+      for (let tries = 0; tries < 3 && !job; tries++) {
+        try {
+          job = await api("/v1/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+            job_number: nextNumber(), name, project_type: $("#rnNewType").value, client_name: $("#rnNewClient").value.trim(),
+            city_state: $("#rnNewAddr").value.trim(), status: "bidding" }) });
+        } catch (e) { if (!/already exists/i.test(e.message)) throw e; S.jobs = await api("/v1/jobs"); }
+      }
+      if (!job) throw new Error("Could not make a job number - try again");
+      S.jobs = await api("/v1/jobs");
+      if (typeof loadRefs === "function") { S.jobId = String(job.id); localStorage.setItem("co.job", S.jobId); await loadRefs(); }
+      fillJobs(); jobSel.value = String(job.id); localStorage.setItem("co.rnjob", jobSel.value);
+      newForm.hidden = true; ["#rnNewName", "#rnNewClient", "#rnNewAddr"].forEach(id => ($(id).value = ""));
+      R.current = null; R.cleared = false; updateButtons(); await loadJob();
+      toast("Project created");
+      const then = R.afterNew; R.afterNew = null; if (then) then();
+    } catch (e) { fail(e); }
+    b.disabled = false;
+  });
+
+  $("#rnAskAi").addEventListener("click", () => { const b = $("#askAiBtn"); if (b) b.click(); });   // back-and-forth with the assistant, right from this tab
+  root.addEventListener("input", ev => { if (ev.target.id === "rnRevText") R.revText = ev.target.value; });
+  root.addEventListener("change", ev => { if (ev.target.id === "rnRevFile") { R.revFile = ev.target.files[0] || null; $("#rnRevPicked").textContent = R.revFile ? R.revFile.name : ""; ev.target.value = ""; } });
+  jobSel.addEventListener("change", () => { localStorage.setItem("co.rnjob", jobSel.value); R.current = null; R.cleared = false; updateButtons(); loadJob(); });
+  sceneSel.addEventListener("change", () => { localStorage.setItem("co.rnscene", sceneSel.value); R.scheme = ""; R.style = ""; renderFields(); });
 
   async function enter() {
     fillJobs();

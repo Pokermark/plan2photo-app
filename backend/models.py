@@ -1614,6 +1614,33 @@ class RenderJob(Base):
     job: Mapped[Job] = relationship()
 
 
+class CustomRenderRequest(Base):
+    """v8.26.0 (Phase 38, Layer 3): a rendering the render service can't build (one-off feature, custom geometry), handed to
+    Chief of Staff with a structured brief. requested -> in_progress -> delivered (picture saved into the job's photos) or cancelled."""
+    __tablename__ = "custom_render_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="requested", index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    view: Mapped[str] = mapped_column(String(120), default="")
+    scene_type: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    parameters: Mapped[dict] = mapped_column(JSON, default=dict)
+    cannot_build: Mapped[list] = mapped_column(JSON, default=list)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reference_photo_ids: Mapped[list] = mapped_column(JSON, default=list)
+    brief: Mapped[dict] = mapped_column(JSON, default=dict)
+    requested_by: Mapped[str] = mapped_column(String(120), default="")
+    requested_by_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    channel: Mapped[str] = mapped_column(String(10), default="web")
+    status_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    delivered_photo_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    job: Mapped[Job] = relationship()
+
+
 # ============================================================================= Phase 36 (v8.20.0): On-Screen Takeoff
 class TakeoffAssembly(Base):
     """Company library: one measurement (linear / area / count / wall) -> several estimate items with editable factors."""

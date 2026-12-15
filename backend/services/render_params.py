@@ -133,6 +133,25 @@ YES = {"yes", "y", "true", "on", "1", "with", "si", "sí"}
 NO = {"no", "n", "false", "off", "0", "without", "none"}
 
 
+MATERIAL_WORDS = (                       # (words the person says, a word the service's choice contains)
+    (("comp shingle", "comp shingles", "composition", "composition shingle", "asphalt", "asphalt shingle", "architectural shingle",
+      "architectural asphalt", "dimensional shingle", "shingle", "shingles", "3 tab", "three tab"), "shingle"),
+    (("metal", "standing seam", "metal roof", "tin", "galvalume"), "metal"),
+    (("tile", "clay tile", "concrete tile"), "tile"),
+)
+
+
+def _material_choice(s: str, choices: list):
+    """'comp shingle' / 'asphalt' / 'architectural' -> a choice whose name has 'shingle' (when the service offers one)."""
+    for words, stem in MATERIAL_WORDS:
+        if any(re.search(r"\b" + re.escape(w) + r"\b", s) for w in words):
+            hit = [c for c in choices if isinstance(c, str) and stem in c.lower()]
+            if hit:
+                a = [c for c in hit if "architect" in c.lower()]
+                return (a or hit)[0]
+    return None
+
+
 def _enum(d: dict) -> Optional[list]:
     if "enum" in d:
         return list(d["enum"])
@@ -269,6 +288,9 @@ def _choice(v: Any, choices: list, name: str, default: Any = None) -> tuple[Any,
     for word, val in sorted(CHOICE_WORDS.items(), key=lambda kv: -len(kv[0])):        # a synonym inside a longer phrase
         if val in choices and re.search(r"\b" + re.escape(word) + r"\b", s):
             return val, f"{name.replace('_', ' ')}: '{v}' -> {str(val).replace('_', ' ')} (nearest choice)"
+    mat = _material_choice(s, choices)                                  # roof / siding material words -> the choice that names it
+    if mat is not None:
+        return mat, f"{name.replace('_', ' ')}: '{v}' -> {str(mat).replace('_', ' ')}"
     known = CHOICE_WORDS.get(s) or next((val for w, val in CHOICE_WORDS.items() if re.search(r"\b" + re.escape(w) + r"\b", s)), None)
     if known and default in choices:                                  # a real option, just not offered for this scene
         return default, (f"{name.replace('_', ' ')}: '{v}' ({str(known).replace('_', ' ')}) is not offered here - using "

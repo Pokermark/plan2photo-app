@@ -54,7 +54,7 @@ def test_pool_scene_dropdowns_and_groups(login, monkeypatch):
     pl = POOL["json_schema"]["properties"]["pool_length_ft"]
     assert f["pool_length_ft"]["kind"] == "number" and (f["pool_length_ft"]["min"], f["pool_length_ft"]["max"]) == (pl["minimum"], pl["maximum"])
     assert not {"resolution_x", "resolution_y", "samples", "device"} & set(f)
-    assert any("backyard pool scene" in n for n in o["not_supported"])
+    assert o["not_supported"] and not any("backyard pool scene" in n or "Commercial buildings" in n for n in o["not_supported"])   # v8.26.0: the stale "can't do" lines are gone
     # the older exterior scene keeps its own groups
     ext = {x["name"]: x for x in next(s for s in o["scenes"] if s["key"] == "exterior_gulf_coast")["fields"]}
     assert ext["time_of_day"]["group"] == "Camera & light" and "Pool" not in {x["group"] for x in ext.values()}

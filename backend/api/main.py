@@ -1446,9 +1446,102 @@ def renders_approve(render_id: int, p: P, db: DB, actor: ACTOR):
     return rendering.approve_final(db, p, actor[0], render_id, actor[1])
 
 
+# ----------------------------------------------------------------------------- v8.25.0 (Layer 2): read a sketch / photo / plan page
+from ..services import custom_renders as custom_svc  # noqa: E402
+from ..services import render_reference  # noqa: E402
+
+
+@v1.post("/renders/reference", tags=["renderings"], dependencies=[_RMAKE],
+         summary="Read sketches / photos / PDF plan pages (up to 4) and / or written instructions into rendering fields. Saves the "
+                 "pictures to the job's photos and returns what was read, what was guessed and a summary to confirm. Renders nothing.")
+async def renders_reference(p: P, db: DB, actor: ACTOR, job_id: Annotated[int, Form()],
+                            files: Annotated[Optional[list[UploadFile]], File()] = None,
+                            instructions: Annotated[Optional[str], Form()] = None, provider: Annotated[Optional[str], Form()] = None,
+                            scene_type: Annotated[Optional[str], Form()] = None, lang: Annotated[Optional[str], Form()] = None,
+                            suggest_colors: Annotated[Optional[str], Form()] = None):
+    items = []
+    for f in files or []:
+        data = await f.read(render_reference.MAX_PDF_BYTES + 1)
+        if data:
+            items.append((f.filename or "picture", data))
+    return await run_in_threadpool(render_reference.read_reference, db, p, actor[0], job_id=job_id, files=items,
+                                   instructions=instructions or "", provider=provider, scene_type=scene_type or None,
+                                   lang="es" if (lang or "").startswith("es") else "en",
+                                   suggest_colors=(suggest_colors or "").lower() in ("1", "true", "yes"))
+
+
+# ----------------------------------------------------------------------------- v8.26.0 (Layer 3): custom render requests
+def _owner_only(p: P) -> Principal:
+    if p.role != "owner":
+        raise HTTPException(403, "Only an owner can deliver a custom rendering")
+    return p
+
+
+@v1.get("/custom-renders", tags=["renderings"], dependencies=[_RVIEW],
+        summary="Custom render requests (things the render service can't build), newest first. status=open (requested + "
+                "in_progress) | requested | in_progress | delivered | cancelled | all. Chief of Staff polls ?status=open.")
+def custom_renders_list(p: P, db: DB, status: Optional[str] = None, job_id: Optional[int] = None):
+    return custom_svc.list_requests(db, p, status, job_id)
+
+
+@v1.post("/custom-renders", tags=["renderings"], dependencies=[_RMAKE], status_code=201,
+         summary="Send a custom render request to Chief of Staff (job_id, title, view, scene_type, parameters, cannot_build, notes, "
+                 "reference_photo_ids)")
+def custom_renders_create(body: dict, p: P, db: DB, actor: ACTOR):
+    b = body or {}
+    out = custom_svc.create(db, p, actor[0], actor[1], job_id=b.get("job_id"), title=b.get("title") or "", view=b.get("view") or "",
+                            scene_type=b.get("scene_type"), parameters=b.get("parameters"), cannot_build=b.get("cannot_build"),
+                            notes=b.get("notes") or "", reference_photo_ids=b.get("reference_photo_ids"))
+    db.commit()
+    return out
+
+
+@v1.get("/custom-renders/{request_id}", tags=["renderings"], dependencies=[_RVIEW], summary="One custom render request with its brief")
+def custom_renders_get(request_id: int, p: P, db: DB):
+    return custom_svc.get(db, p, request_id)
+
+
+@v1.patch("/custom-renders/{request_id}", tags=["renderings"], dependencies=[_RMAKE],
+          summary="Set status: in_progress, requested or cancelled (+ optional note)")
+def custom_renders_status(request_id: int, body: dict, p: P, db: DB, actor: ACTOR):
+    return custom_svc.set_status(db, p, actor[0], request_id, str((body or {}).get("status") or ""), (body or {}).get("note"))
+
+
+@v1.post("/custom-renders/{request_id}/deliver", tags=["renderings"], dependencies=[_RMAKE],
+         summary="OWNER ONLY: upload the finished render (multipart 'image', optional 'note'). Saved to the job's photos; the "
+                 "request is marked delivered.")
+async def custom_renders_deliver(request_id: int, p: P, db: DB, actor: ACTOR, image: Annotated[UploadFile, File()],
+                                 note: Annotated[Optional[str], Form()] = None):
+    _owner_only(p)
+    data = await image.read(10 * 1024 * 1024 + 1)
+    return custom_svc.deliver(db, p, actor[0], request_id, data, note)
+
+
 @v1.get("/renders/{render_id}", tags=["renderings"], dependencies=[_RVIEW], summary="One rendering (checks the service while it runs)")
 def renders_get(render_id: int, p: P, db: DB):
     return rendering.get_render(db, p, render_id)
+
+
+@v1.post("/renders/{render_id}/revise", tags=["renderings"], dependencies=[_RMAKE],
+         summary="Revise a draft: the typed changes (+ an optional marked-up picture) are read by the app's AI against the draft's "
+                 "settings and a NEW draft is started; the earlier draft stays in the list. Never starts a final.")
+async def renders_revise(render_id: int, p: P, db: DB, actor: ACTOR, changes: Annotated[Optional[str], Form()] = None,
+                         files: Annotated[Optional[list[UploadFile]], File()] = None, provider: Annotated[Optional[str], Form()] = None,
+                         lang: Annotated[Optional[str], Form()] = None):
+    items = []
+    for f in files or []:
+        data = await f.read(render_reference.MAX_PDF_BYTES + 1)
+        if data:
+            items.append((f.filename or "picture", data))
+    return await run_in_threadpool(render_reference.revise_draft, db, p, actor[0], render_id, changes=changes or "", files=items,
+                                   provider=provider, lang="es" if (lang or "").startswith("es") else "en", channel=actor[1])
+
+
+@v1.delete("/renders/{render_id}", tags=["renderings"], dependencies=[_RMAKE],
+           summary="Discard an unwanted draft (removes it from the job's list). A draft that has a final is kept; a final is only "
+                   "deleted with ?confirm_final=true (its copy in Job Photos stays).")
+def renders_discard(render_id: int, p: P, db: DB, actor: ACTOR, confirm_final: bool = False):
+    return rendering.discard(db, p, actor[0], render_id, actor[1], confirm_final)
 
 
 @v1.get("/renders/{render_id}/image", tags=["renderings"], dependencies=[_RVIEW], summary="The rendered picture (PNG); ?download=1 to save it")

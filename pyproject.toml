@@ -1,6 +1,6 @@
 [project]
 name = "contractor-ops"
-version = "8.24.0"
+version = "8.26.0"
 description = "In-house contractor management: live job costing, field receipts (with local OCR) and crew timesheets by CSI MasterFormat division, with REST API + MCP server for Grok/Claude."
 readme = "README.md"
 requires-python = ">=3.11"

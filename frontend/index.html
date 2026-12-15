@@ -345,10 +345,35 @@
     <div class="card rnform">
       <h2>&#127968; Rendering</h2>
       <p class="fine">Pick the options, make a quick Draft, look at it, then Approve &amp; make Final (Full HD). A final only runs from an approved draft.</p>
+      <ol class="rnsteps" id="rnSteps"><li><b>1.</b> Pick or create a project</li><li><b>2.</b> Upload a drawing or sketch, or choose options</li><li><b>3.</b> Make Draft, then Approve for the final</li></ol>
       <div id="rnNote" class="rnnote" role="status" hidden></div>
       <div class="rngrid rntop">
-        <label class="rnfield"><span>Job</span><select id="rnJob" aria-label="Job"></select></label>
+        <div class="rnfield"><span>Job</span><div class="rnjobrow"><select id="rnJob" aria-label="Job"></select><button type="button" id="rnNewBtn" class="primary" hidden>+ New project</button></div></div>
         <label class="rnfield"><span>What to render</span><select id="rnScene" aria-label="What to render"></select></label>
+      </div>
+      <form id="rnNewForm" class="rnnewform" hidden autocomplete="off">
+        <h3>New project</h3>
+        <div class="rngrid">
+          <label class="rnfield"><span>Project name</span><input id="rnNewName" maxlength="200" required placeholder="e.g. Smith metal shop"></label>
+          <label class="rnfield"><span>Residential or commercial</span><select id="rnNewType"><option value="residential">Residential</option><option value="commercial">Commercial</option></select></label>
+          <label class="rnfield"><span>Client (optional)</span><input id="rnNewClient" maxlength="200"></label>
+          <label class="rnfield"><span>Address or city, state (optional)</span><input id="rnNewAddr" maxlength="200"></label>
+        </div>
+        <div class="rnacts"><button type="submit" class="primary" id="rnNewSave">Create project</button><button type="button" id="rnNewCancel">Cancel</button><span class="fine" id="rnNewMsg" role="status"></span></div>
+      </form>
+      <div id="rnRef" class="rnref" hidden>
+        <div id="rnDrop" class="rndrop" tabindex="0" role="button" aria-label="Add sketches, photos or PDF plan pages">
+          <b>&#128206; Drop sketches, photos or PDF plan pages here</b>
+          <span class="fine">The app reads sizes, roof, floors, doors, windows, materials and colors and fills the fields below.</span>
+          <span class="rnpick">
+            <label class="btnlink">Choose files<input type="file" id="rnRefFiles" accept="image/*,application/pdf" multiple hidden></label>
+            <label class="btnlink">&#128247; Take a photo<input type="file" id="rnRefCam" accept="image/*" capture="environment" hidden></label>
+          </span>
+          <span class="fine" id="rnRefPicked"></span>
+        </div>
+        <label class="rnfield rnnotein"><span>What you want rendered - type your instructions (optional)</span><textarea id="rnRefText" rows="2" maxlength="2000" placeholder="e.g. 40 by 60 metal shop, 6/12 roof, sage green walls, dark bronze trim"></textarea></label>
+        <div class="rnacts"><button type="button" id="rnRefRead" class="primary">Read &amp; fill the fields</button><button type="button" id="rnAskAi">&#128172; Ask the AI assistant</button><span class="fine" id="rnRefBusy" role="status"></span></div>
+        <div id="rnRefOut"></div>
       </div>
       <p class="fine" id="rnSceneDesc"></p>
       <div id="rnFields"></div>
@@ -358,6 +383,17 @@
       <details class="rngaps"><summary>What the render service can't do yet</summary><ul id="rnGaps"></ul></details>
     </div>
     <div class="card"><h2>Current draft</h2><div id="rnCurrent"></div></div>
+    <div class="card" id="rnCustomCard"><div class="rnhead"><h2>Custom render requests</h2><span class="fine">Work the render service can't build goes to Chief of Staff; the finished picture comes back to this job's photos.</span></div>
+      <div id="rnCustom"></div>
+      <details class="rncustnew" id="rnCustNew" hidden><summary>Ask Chief of Staff for a custom rendering</summary>
+        <label class="rnfield"><span>What to render</span><input id="rnCustTitle" maxlength="200" autocomplete="off" placeholder="e.g. Front of the shop with a cupola and a wrap-around porch"></label>
+        <label class="rnfield"><span>View</span><input id="rnCustView" maxlength="120" autocomplete="off" placeholder="e.g. street view from the southeast corner"></label>
+        <label class="rnfield rnnotein"><span>What the render service can't build</span><input id="rnCustCant" maxlength="400" autocomplete="off" placeholder="e.g. cupola; curved porch roof"></label>
+        <label class="rnfield rnnotein"><span>Notes</span><textarea id="rnCustNotes" rows="2" maxlength="2000"></textarea></label>
+        <p class="fine">The fields above, the instructions and any pictures you added are sent along with it.</p>
+        <div class="rnacts"><button type="button" id="rnCustSend" class="primary">Send to Chief of Staff</button></div>
+      </details>
+    </div>
     <div class="card"><div class="rnhead"><h2>Gallery</h2><span class="fine">Finals are also saved to this job's Job Photos.</span></div><div id="rnGallery" class="rngallery"></div></div>
     <div class="card"><h2>Render log</h2><div id="rnLog"></div></div>
   </section>
@@ -1803,6 +1839,8 @@
   <div id="aiLog" class="ai-log" aria-live="polite"></div>
   <div id="aiChips" class="ai-chips"></div>
   <form id="aiForm" class="ai-form">
+    <button type="button" id="aiAttach" class="aiattach" data-perm="renders.create" title="Attach a sketch, photo or PDF plan page for a rendering" aria-label="Attach a sketch, photo or PDF plan page for a rendering">&#128206;</button>
+    <input type="file" id="aiAttachIn" accept="image/*,application/pdf" multiple hidden>
     <textarea id="aiInput" rows="1" maxlength="4000" aria-label="Message"></textarea>
     <button class="primary" id="aiSend" type="submit">Send</button>
   </form>

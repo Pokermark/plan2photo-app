@@ -8,7 +8,7 @@ offers exactly what the deployed service accepts. Only the draft / final size an
 
 Render service API (arch-render-plugin api/main.py): X-API-Key auth on /v1; POST /v1/renders {scene_type, spec, sync}
 -> job (queued / running / succeeded / failed); GET /v1/renders/{id}; GET /v1/renders/{id}/image (PNG).
-Not offered by the service (so not in the tab): plan / drawing upload, commercial building types, cancel, a progress
+Not offered (so not in the tab; v8.26.0 reads drawings into the fields and sends custom work to Chief of Staff): exact drawing tracing, custom shapes, cancel, a progress
 percentage or a cost figure. _call() is the only network call in this module; tests replace it.
 
 Config (Railway variables on contractor-ops-app): ARCH_RENDER_API_KEY (required), ARCH_RENDER_URL (optional).
@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
 from .. import models as m
+from . import color_schemes
 from . import operations as ops
 
 DEFAULT_URL = "https://arch-render-plugin-production.up.railway.app"
@@ -66,8 +67,8 @@ FIELD_LABELS = {"pool_feature": "Spa / tanning ledge", "rock_feature": "Rocks / 
                 "lit_water_feature": "Lit waterfall / grotto", "step_bench_lights": "Step & bench lights", "deck_path_lights": "Deck & path lights",
                 "tree_uplights": "Palm & tree uplights", "string_lights": "String / cafe lights", "fire_feature": "Fire feature",
                 "water_feature": "Water feature (arcs, jets, descents)", "spa_spillover": "Spa spills over into the pool", "deck_material": "Deck material", "deck_width_ft": "Deck width (ft)"}
-NOT_SUPPORTED = ("Plan / drawing upload (the service builds each scene from the options and sizes below)",
-                 "Commercial buildings (the service has a Gulf Coast home exterior, a backyard pool scene and three interior rooms)",
+NOT_SUPPORTED = ("Copying a drawing exactly (the app reads sizes, colors and materials from a sketch, photo or plan page and fills the options; it does not trace the drawing's exact shape)",
+                 "One-off shapes and features the options don't cover, like a cupola or a curved wall (ask Chief of Staff for a custom rendering)",
                  "Cancel a render once it starts", "A progress percentage or a cost per render")
 NO_KEY = ("The render service is not connected. In Railway open contractor-ops-app > Variables and add "
           "ARCH_RENDER_API_KEY (the same key the arch-render-plugin service uses). Nothing was rendered.")
@@ -179,6 +180,47 @@ def _enum(d: dict) -> Optional[list]:
     return None
 
 
+# v8.26.0: swatches. The render service's own hex values (raw named_colors, or raw swatches: name -> "#hex" or
+# {"hex": "#...", "swatch" | "thumbnail" | "image": url}) win; this table only fills in names the service gives no hex for.
+SWATCH_FALLBACK = {
+    "standing_seam_charcoal": "#3A3D40", "galvalume": "#B7BBBC", "bronze": "#5A4632", "dark_bronze": "#3B3129", "burnished_slate": "#4A4843",
+    "polar_white": "#F0F0EA", "light_stone": "#D6CDB7", "ash_gray": "#A9AAA5", "rustic_red": "#7A2B22", "saddle_tan": "#A88B63",
+    "hunter_green": "#2C4535", "ocean_blue": "#2E5E86", "clear_anodized": "#C9CCCF", "black": "#1A1A1A", "white": "#F4F4F0",
+    "brick_red": "#9B4A38", "brick_tan": "#B89A74", "stucco": "#D9CFBC", "stacked_stone": "#8E8575", "split_face_block": "#A29D93",
+    "natural_oak": "#B08A5B", "charcoal": "#3A3D40", "navy": "#1F2C44", "sage": "#9AA88E", "sea_salt": "#DDE3DF", "greige": "#B9B3A7",
+    "architectural_asphalt_shingle": "#4B4A48", "asphalt_shingle": "#4B4A48", "composition_shingle": "#4B4A48",
+}
+_HEX = re.compile(r"^#[0-9A-Fa-f]{3,8}$")
+_IMG = re.compile(r"^(https?://|data:image/(png|jpeg|webp|gif);base64,|/)[^\s\"'<>()]+$")
+
+
+def swatch_for(value, raw: dict) -> Optional[dict]:
+    """{"hex": "#RRGGBB", "swatch": image url or None} for a color / material option, else None."""
+    if not isinstance(value, str) or not value:
+        return None
+    if _HEX.match(value):
+        return {"hex": value.upper(), "swatch": None}
+    for src in (raw.get("swatches"), raw.get("named_colors")):
+        v = src.get(value) if isinstance(src, dict) else None
+        if isinstance(v, dict):
+            h = v.get("hex") or v.get("color")
+            img = v.get("swatch") or v.get("thumbnail") or v.get("image")
+            if (isinstance(h, str) and _HEX.match(h)) or (isinstance(img, str) and _IMG.match(img)):
+                return {"hex": h.upper() if isinstance(h, str) and _HEX.match(h) else None, "swatch": img if isinstance(img, str) and _IMG.match(img) else None}
+        elif isinstance(v, str) and _HEX.match(v):
+            return {"hex": v.upper(), "swatch": None}
+    h = SWATCH_FALLBACK.get(value)
+    return {"hex": h, "swatch": None} if h else None
+
+
+def _opt(value, label, raw: dict) -> dict:
+    o = {"value": value, "label": label}
+    sw = swatch_for(value, raw)
+    if sw:
+        o["hex"], o["swatch"] = sw["hex"], sw["swatch"]
+    return o
+
+
 def _fields(scene: dict, raw: dict) -> list[dict]:
     assets, colors = _asset_names(raw), list((raw.get("named_colors") or {}).keys())
     props = (scene.get("json_schema") or {}).get("properties") or {}
@@ -191,13 +233,15 @@ def _fields(scene: dict, raw: dict) -> list[dict]:
              "group": GROUP_OF.get(name) or ("Size" if name.endswith(("_ft", "_in")) or name in ("stories", "roof_pitch") else "Style & materials")}
         ev = _enum(d)
         if ev is not None:
-            f.update(kind="select", options=[{"value": v, "label": _opt_label(v, assets) if v is not None else "Automatic (from the choice above)"} for v in ev])
+            f.update(kind="select", options=[_opt(v, _opt_label(v, assets) if v is not None else "Automatic (from the choice above)", raw) for v in ev])
+            if sum(1 for o in f["options"] if o.get("hex") or o.get("swatch")) < max(2, len(f["options"]) // 2):
+                f["options"] = [{"value": o["value"], "label": o["label"]} for o in f["options"]]          # not a color-ish list
         elif d.get("type") == "boolean":
             f.update(kind="select", options=[{"value": True, "label": "Yes"}, {"value": False, "label": "No"}])
         elif d.get("type") in ("integer", "number"):
             f.update(kind="number", min=d.get("minimum"), max=d.get("maximum"), step=1 if d["type"] == "integer" else 0.5)
         elif d.get("type") == "string" and name.endswith("_color"):
-            f.update(kind="color", options=[{"value": c, "label": _words(c)} for c in colors])
+            f.update(kind="color", options=[_opt(c, _words(c), raw) for c in colors])
         else:
             continue                                                      # nothing else is offered in the tab
         if name == "seed":
@@ -218,6 +262,8 @@ def options() -> dict:
         return {**base, "ok": False, "message": str(e), "scenes": []}
     scenes = [{"key": k, "label": SCENE_LABELS.get(k, _words(k)), "kind": "exterior" if k.startswith("exterior") or k in EXTERIOR_SCENES else "interior",
                "description": v.get("description") or "", "fields": _fields(v, raw)} for k, v in (raw.get("scene_types") or {}).items()]
+    for sc in scenes:
+        sc["schemes"] = color_schemes.schemes_for(sc["key"], sc["fields"], raw)
     return {**base, "ok": True, "message": "", "scenes": scenes}
 
 
@@ -362,6 +408,25 @@ def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "we
                 note=draft.note, draft=draft)
     db.commit()
     return serialize(r, draft.job)
+
+
+def discard(db: Session, p, actor: str, render_id: int, channel: str = "web", confirm_final: bool = False) -> dict:
+    """v8.26.0: Discard an unwanted DRAFT (removes it from the job's list / gallery). A draft that already has a final is kept
+    (delete the final first); a FINAL is only deleted with confirm_final (its copy in Job Photos is left alone)."""
+    r = _get(db, p.company_id, render_id)
+    if r.stage == "draft":
+        fin = _final_for(db, r)
+        if fin is not None:
+            raise ops.ConflictError(f"This draft already has a final (rendering #{fin.id}) - delete the final first if you really want it gone")
+        for f in db.scalars(select(m.RenderJob).options(defer(m.RenderJob.image_bytes)).where(m.RenderJob.draft_id == r.id)):
+            db.delete(f)                                         # only failed finals can be here
+    elif not confirm_final:
+        raise ops.ConflictError("This is a final rendering. Deleting it needs an explicit confirmation (confirm_final=true)")
+    info = {"job_id": r.job_id, "stage": r.stage, "scene_type": r.scene_type, "status": r.status, "photo_id": r.photo_id}
+    ops.audit(db, p.company_id, "render.discarded" if r.stage == "draft" else "render.deleted", "render", r.id, actor, channel, info)
+    db.delete(r)
+    db.commit()
+    return {"ok": True, "id": render_id, "stage": info["stage"], "job_id": info["job_id"]}
 
 
 def _save_to_photos(db: Session, r: m.RenderJob) -> None:

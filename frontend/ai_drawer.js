@@ -352,6 +352,60 @@
   window.CoAIDocs = { open: openDocs, close: closeDocs };
 
   /* ---------- wiring ---------- */
+
+  /* v8.25.0 (Layer 2): attach a sketch, photo or PDF plan page in the chat. The app reads it (POST /v1/renders/reference,
+     saved to the job's photos), shows what was read and guessed, then hands the values to the assistant, which proposes the
+     draft card - nothing renders until Confirm. */
+  async function attachRef(files) {
+    files = Array.from(files || []).slice(0, 4);
+    if (!files.length || A.busy) return;
+    if (!S.jobId) {
+      const el = addBubble("bot", "<p>" + esc("There is no project yet. Create one on the Rendering tab, then attach the picture.") + '</p><button type="button" class="primary" data-newproj>' + esc("+ New project") + "</button>");
+      el.querySelector("[data-newproj]").addEventListener("click", () => { closeDrawer(); const t = document.querySelector('#tabs [data-tab="rendering"]'); if (t) t.click(); setTimeout(() => { const b = $("#rnNewBtn"); if (b) b.click(); }, 400); });
+      return;
+    }
+    const p = cur(); if (!p || !p.configured) { updateState(); return; }
+    A.busy = true; updateState();
+    const text = input.value.trim(); input.value = ""; autosize();
+    addBubble("me", "<p>&#128206; " + esc(files.map(f => f.name).join(", ")) + (text ? "<br>" + esc(text) : "") + "</p>");
+    const wait = addBubble("bot", '<span class="aidots"><i></i><i></i><i></i></span> ' + esc("Reading the picture...") , "wait");
+    let res = null;
+    try {
+      const fd = new FormData();
+      fd.append("job_id", String(S.jobId)); fd.append("instructions", text); fd.append("provider", A.provider);
+      if (window.i18n && window.i18n.lang) fd.append("lang", window.i18n.lang());
+      if (/palette|colou?r scheme|suggest\w* (some )?colou?rs|what colou?rs/i.test(text)) fd.append("suggest_colors", "1");     // "suggest a palette for this house"
+      files.forEach(f => fd.append("files", f, f.name));
+      res = await api("/v1/renders/reference", { method: "POST", body: fd });
+      wait.remove();
+      const li = (t, a) => a && a.length ? "<b>" + esc(t) + "</b><ul>" + a.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "";
+      addBubble("bot", '<div class="aipend-s aipend-long">' + esc(res.summary) + "</div>" + li("Read from the picture", res.read) +
+        li("Guessed - check these", res.guessed) + li("Could not read", res.unclear) + li("The render service can't build", res.cannot_build));
+    } catch (e) {
+      wait.remove(); A.busy = false; updateState();
+      if (e.message !== "401") addBubble("bot", "<p>" + esc(e.offline ? "You're offline - Ask AI needs a connection." : e.message) + "</p>", "err");
+      return;
+    }
+    A.busy = false; updateState();
+    const ids = (res.references || []).map(r => r.photo_id);
+    const msg = "I attached " + (ids.length ? "a reference picture (job photo #" + ids.join(", #") + ")" : "written instructions") + " for this job. The app read it as:\n" +
+      "scene_type: " + res.scene_type + "\noptions: " + JSON.stringify(res.options) +
+      (res.read && res.read.length ? "\nread from the picture: " + res.read.join("; ") : "") +
+      (res.guessed && res.guessed.length ? "\nguessed: " + res.guessed.join("; ") : "") +
+      (res.unclear && res.unclear.length ? "\ncould not read: " + res.unclear.join("; ") : "") +
+      (res.cannot_build && res.cannot_build.length ? "\nthe render service can't build: " + res.cannot_build.join("; ") : "") +
+      (text ? "\nmy instructions: " + text : "") +
+      "\nPropose the draft from these values" + (ids.length ? " with reference_photo_id " + ids[0] : "") + ", read_from_picture and guessed filled in.";
+    send(msg);
+  }
+  const attachIn = $("#aiAttachIn");
+  if (attachIn) {
+    $("#aiAttach").addEventListener("click", () => attachIn.click());
+    attachIn.addEventListener("change", e => { attachRef(e.target.files); e.target.value = ""; });
+    drawer.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+    drawer.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); attachRef(e.dataTransfer.files); } });
+  }
+
   $("#askAiBtn").addEventListener("click", () => (A.open ? closeDrawer() : openDrawer()));
   $("#aiClose").addEventListener("click", closeDrawer);
   $("#aiBackdrop").addEventListener("click", closeDrawer);

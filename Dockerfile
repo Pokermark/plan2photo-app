@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CONTRACTOR_OPS_DATA_DIR=/app/data \
     CONTRACTOR_OPS_SEED_DEMO=true
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

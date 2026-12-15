@@ -103,6 +103,41 @@ def x_render_draft(db, p, provider, a):
                                  options=a.get("options") or {}, note=a.get("note"))
 
 
+def d_custom_render(db, p, a):
+    """Layer 3 (v8.26.0): a request for something the render service can't build goes to Chief of Staff after Confirm."""
+    from . import custom_renders as cr
+    job = _job(db, p.company_id, a)
+    title = str(a.get("title") or "").strip()[:200]
+    if not title:
+        raise ops.ValidationError("Say what needs to be rendered (title)")
+    params = a.get("parameters") if isinstance(a.get("parameters"), dict) else {}
+    cb = [str(x)[:200] for x in (a.get("cannot_build") or [])][:20]
+    ids = cr._photos_ok(db, p.company_id, job.id, a.get("reference_photo_ids") or [])
+    es = str(a.get("lang") or "").startswith("es")
+    lines = [(f"Enviar una solicitud de renderizado personalizado a Chief of Staff para el trabajo {job.job_number} - {job.name}: {title}."
+              if es else f"Send a custom render request to Chief of Staff for job {job.job_number} - {job.name}: {title}.")]
+    if a.get("view"):
+        lines.append(("Vista: " if es else "View: ") + str(a["view"])[:120])
+    if cb:
+        lines.append(("El servicio no puede construir: " if es else "The render service can't build: ") + "; ".join(cb))
+    if params:
+        lines.append(("Datos conocidos: " if es else "Known details: ") + "; ".join(f"{str(k).replace('_', ' ')}: {v}" for k, v in params.items())[:900])
+    if a.get("notes"):
+        lines.append(("Notas: " if es else "Notes: ") + str(a["notes"])[:600])
+    if ids:
+        lines.append((f"Imágenes adjuntas: fotos del trabajo #" if es else "Attached pictures: job photos #") + ", #".join(str(i) for i in ids))
+    lines.append("Estado: solicitado. Chief of Staff lo modela en Blender y la imagen terminada llega a las fotos del trabajo." if es else
+                 "Status: requested. Chief of Staff models it in Blender and the finished picture is delivered to this job's photos.")
+    clean = {"job_id": job.id, "title": title, "view": str(a.get("view") or "")[:120], "scene_type": a.get("scene_type") or None,
+             "parameters": params, "cannot_build": cb, "notes": str(a.get("notes") or "")[:2000], "reference_photo_ids": ids}
+    return "\n".join(lines), clean
+
+
+def x_custom_render(db, p, provider, a):
+    from . import custom_renders as cr
+    return cr.create(db, p, ai.actor_name(p, provider), "ai", **a)
+
+
 _O, _I, _S = ai._OBJ, ai._INT, ai._STR
 TOOLS = {
     "render_options": {"perms": ("renders.view",), "fn": t_render_options,
@@ -129,6 +164,22 @@ TOOLS = {
                                            "guessed": {"type": "array", "items": {"type": "string"},
                                                        "description": "Values you had to guess (not stated by the user or the picture)"}},
                                           ["scene_type"])},
+    "request_custom_render": {"perms": ("renders.create",), "confirm": True, "describe": d_custom_render, "execute": x_custom_render,
+                              "desc": "ONLY when the render service truly can't build what the user wants (a one-off feature or "
+                                      "custom geometry that no render_options field expresses) AND the user said yes to sending it to "
+                                      "Chief of Staff: create a custom render request on the job with a full brief (what, view, every "
+                                      "known parameter, what the service can't build, notes, attached picture ids). The user taps "
+                                      "Confirm. Chief of Staff models it and the picture is delivered to the job's photos.",
+                              "params": _O({"job_id": _I("Job id"), "job": _S("Job number or name when the id is not known"),
+                                            "title": _S("What to render, one line"), "view": _S("Which view / camera"),
+                                            "scene_type": _S("Closest service scene type, if any"),
+                                            "parameters": {"type": "object", "description": "Every known detail: sizes, pitch, colors, materials..."},
+                                            "cannot_build": {"type": "array", "items": {"type": "string"},
+                                                             "description": "The features the render service can't build"},
+                                            "notes": _S("Anything else the user said"),
+                                            "reference_photo_ids": {"type": "array", "items": {"type": "integer"},
+                                                                    "description": "Job photo ids of attached sketches / photos"},
+                                            "lang": _S("en or es", enum=["en", "es"])}, ["title"])},
 }
 
 for _name, _spec in TOOLS.items():
