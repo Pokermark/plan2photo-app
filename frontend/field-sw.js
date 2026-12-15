@@ -5,7 +5,7 @@
 "use strict";
 const VERSION = "co-field-v8.17.0";
 const API_CACHE = "co-field-api-v1";
-const SHELL = ["/field", "/field.css", "/field.js", "/field_i18n.js", "/first_login.js", "/i18n.js", "/i18n_dict.js", "/calhoun-logo.svg", "/field/manifest.webmanifest",
+const SHELL = ["/field", "/field.css", "/field.js", "/field_i18n.js", "/first_login.js", "/password_eye.js", "/i18n.js", "/i18n_dict.js", "/calhoun-logo.svg", "/field/manifest.webmanifest",
   "/icons/field-192.png", "/icons/field-512.png", "/icons/field-maskable-512.png", "/icons/field-apple-touch.png"];
 const CACHEABLE_API = [/^\/v1\/field\/jobs$/, /^\/v1\/field\/recent$/, /^\/v1\/auth\/me$/, /^\/v1\/timeclock\/active$/];
 
