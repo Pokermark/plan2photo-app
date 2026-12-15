@@ -174,6 +174,11 @@ def _applies_to(desc: str, building_types: list) -> Optional[list]:
     return hit or None
 
 
+# What a field means in plain words, put in front of the service's own description (the model reads these).
+FIELD_HINTS = {"facade_color": "THE WALL COLOR of the building (metal shop wall panels, stucco tint, condo siding).",
+               "roof_color": "metal_shop: color of the ROOF panels only (not the walls).",
+               "trim_color": "Trim color (eave, rake, corners, door and window trim).",
+               "siding_color": "THE WALL / siding color of the house.", "wall_color": "THE WALL paint color of the room."}
 CONTROLLED = {"quality", "resolution_x", "resolution_y", "samples", "adaptive_threshold", "device"}
 
 
@@ -207,8 +212,10 @@ def field_catalog(raw: dict, scene_type: str) -> dict:
             continue
         f: dict[str, Any] = {"name": name, "kind": k, "default": defaults.get(name, d.get("default"))}
         desc = (d.get("description") or "").strip()
+        if name in FIELD_HINTS:
+            desc = FIELD_HINTS[name] + (" " + desc if desc else "")
         if desc:
-            f["help"] = desc[:220]
+            f["help"] = desc[:260]
         if k in ("number", "integer"):
             lo, hi = _num_range(d)
             f["min"], f["max"] = lo, hi

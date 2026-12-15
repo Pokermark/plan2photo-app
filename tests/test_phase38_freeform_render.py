@@ -217,3 +217,8 @@ def test_chat_uses_the_selected_job_when_the_model_leaves_it_out(pm_session, mon
     run2 = ai._Run(s, p, "grok")
     res2, err2 = run2.call("request_render_draft", {"scene_type": "exterior_commercial", "options": SHOP})
     assert err2 and "Which job" in res2["error"]
+
+
+def test_wall_color_hint_is_clear():
+    f = {x["name"]: x for x in rp.field_catalog(PRESETS, "exterior_commercial")["fields"]}
+    assert f["facade_color"]["help"].startswith("THE WALL COLOR") and "ROOF" in f["roof_color"]["help"]

@@ -53,7 +53,7 @@ def t_render_options(db, p, a):
            "how_to": "Call again with scene_type for every field with its units, range, choices and the building type it is for. "
                      "Colors can be plain words (sage green, dark bronze) or #RRGGBB. For a metal shop, barn, pole barn, steel "
                      "building or garage use exterior_commercial with building_type metal_shop (any width x length, eave height, "
-                     "roof pitch, door counts, wall / roof / trim colors)."}
+                     "roof pitch, door counts; WALL color = facade_color, roof panels = roof_color, trim = trim_color)."}
     if a.get("scene_type"):
         out["fields"] = rp.field_catalog(rendering._raw_presets(), a["scene_type"])
     return out
