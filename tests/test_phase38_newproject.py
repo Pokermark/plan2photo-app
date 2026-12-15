@@ -1,4 +1,4 @@
-"""Phase 38 (v8.26.0): start a render project from the Rendering tab (+ New project, 1-2-3 hint, drawing upload path)."""
+"""Phase 38 (v8.26.1): start a render project from the Rendering tab (+ New project, 1-2-3 hint, drawing upload path)."""
 import json
 from pathlib import Path
 

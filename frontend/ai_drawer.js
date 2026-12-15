@@ -1,11 +1,9 @@
-/* Contractor Ops - Ask AI drawer (Grok / Claude; ChatGPT hidden from picker). Vanilla JS; uses app.js helpers ($, $$, esc, api, S, toast).
+/* Contractor Ops - Ask AI drawer (Grok, the only AI provider since v8.26.1). Vanilla JS; uses app.js helpers ($, $$, esc, api, S, toast).
    The server decides what each role can do (backend/services/ai_assistant.py); this file only shows what the server allows. */
 "use strict";
 (function () {
   const KEY_HELP = {
     grok: { label: "Grok (xAI)", env: "XAI_API_KEY", model: "XAI_MODEL" },
-    claude: { label: "Claude (Anthropic)", env: "ANTHROPIC_API_KEY", model: "ANTHROPIC_MODEL" },
-    chatgpt: { label: "ChatGPT (OpenAI)", env: "OPENAI_API_KEY", model: "OPENAI_MODEL" },
   };
   const CHIPS = {
     owner: ["Summarize job costing", "What's waiting for approval?", "MS tax on a $25k commercial CO", "Which divisions are over 85% of budget?", "Who is clocked in right now?"],
@@ -45,8 +43,8 @@
   /* ---------- header: provider select, role pill, setup banner, chips, offline notice ---------- */
   function renderHeader() {
     const info = A.info; if (!info) return;
-    // ChatGPT (OpenAI) is hidden from the picker; a saved "chatgpt" choice falls back to Grok or Claude.
-    const shown = info.providers.filter(p => p.id !== "chatgpt");
+    // v8.26.1: Grok is the only AI provider (a saved "claude" / "chatgpt" choice falls back to Grok).
+    const shown = info.providers.filter(p => p.id === "grok");
     if (!shown.find(p => p.id === A.provider)) {
       A.provider = (shown.find(p => p.configured) || shown[0]).id;
     }
@@ -61,7 +59,7 @@
       banner.hidden = false;
       banner.innerHTML = "<b>" + esc(h.label) + " isn't set up yet.</b> In Railway open <b>contractor-ops-app → Variables</b> and add <code>" +
         esc(h.env) + "</code> with your API key (optional: <code>" + esc(h.model) + "</code> to pick a model). Railway redeploys in about a minute." +
-        (none ? "<br><small>Any one is enough: <code>XAI_API_KEY</code> (Grok), <code>ANTHROPIC_API_KEY</code> (Claude).</small>"
+        (none ? "<br><small>Add <code>XAI_API_KEY</code> (Grok).</small>"
               : "<br><small>Or pick a provider marked (Ready) above.</small>");
     } else banner.hidden = true;
     const docsBtn = can("receipts.submit") && info.role !== "field" ? '<button type="button" class="aichip aidocs-chip" data-act="docs"><span aria-hidden="true">&#128206;</span> <span>Read receipts &amp; bills</span></button>' : "";
@@ -247,7 +245,7 @@
       const r = await api("/v1/ai/documents");
       D.docs = r.documents; D.opt = r.options;
       const note = $("#aiDocsNote");
-      if (!D.opt.reader_ready) { note.hidden = false; note.textContent = "The receipt reader needs an AI key. In Railway open contractor-ops-app > Variables and add XAI_API_KEY (Grok), ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY (ChatGPT)."; }
+      if (!D.opt.reader_ready) { note.hidden = false; note.textContent = "The receipt reader needs the Grok AI key. In Railway open contractor-ops-app > Variables and add XAI_API_KEY (Grok)."; }
       else note.hidden = true;
       renderDocs();
     } catch (e) { if (e.message !== "401") toast(e.message, true); }

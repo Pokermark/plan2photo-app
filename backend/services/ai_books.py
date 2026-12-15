@@ -10,7 +10,7 @@ Rules (same as the rest of Ask AI - the model is never trusted):
   and only run when the same person taps Confirm.
 - Every AI action (each tool call, each document read / edit / post / discard, each proposal / confirm / cancel) is
   written to the audit log with channel "ai".
-- The reader uses whichever chat provider key is set (Grok, Claude, ChatGPT). With no key it says so plainly and saves
+- The reader uses Grok (the only AI provider since v8.26.1). With no key it says so plainly and saves
   nothing.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ import difflib
 import email
 import email.policy
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -40,12 +41,12 @@ from .csi import classify_text
 MAX_FILES = 10
 MAX_BYTES = 15 * 1024 * 1024
 LOW = 0.7                      # a field the AI is less sure of than this is flagged for review
-READER_ORDER = ("claude", "chatgpt", "grok")   # Claude and ChatGPT read PDFs natively; Grok gets PDF text when it can
+READER_ORDER = ("grok",)   # v8.26.1: Grok is the only AI provider; it gets PDF text when it can
 COST_TYPES = ("material", "labor", "equipment", "subcontract", "other")
 CT_KEY = {"material": "direct_material", "labor": "direct_labor", "equipment": "direct_equipment",
           "subcontract": "direct_subcontract", "other": "direct_other"}
-NO_KEY = ("The receipt reader needs an AI key. In Railway open contractor-ops-app > Variables and add XAI_API_KEY (Grok), "
-          "ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY (ChatGPT). Nothing was saved. You can still enter receipts by hand "
+NO_KEY = ("The receipt reader needs the Grok AI key. In Railway open contractor-ops-app > Variables and add XAI_API_KEY (Grok). "
+          "Nothing was saved. You can still enter receipts by hand "
           "or use Scan Receipt on the Receipts tab.")
 
 
@@ -103,6 +104,28 @@ def reader_provider(requested: Optional[str]) -> Optional[str]:
     return None
 
 
+def _pdf_first_page_png(data: bytes) -> bytes:
+    """First page of a PDF as a PNG (poppler's pdftoppm), or b'' when that isn't possible."""
+    exe = shutil.which("pdftoppm")
+    if not exe:
+        return b""
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "doc.pdf")
+        with open(src, "wb") as fh:
+            fh.write(data)
+        try:
+            out = subprocess.run([exe, "-png", "-r", "110", "-f", "1", "-l", "1", "-scale-to", "2200", src, os.path.join(d, "page")],
+                                 capture_output=True, timeout=60)
+        except (subprocess.SubprocessError, OSError):
+            return b""
+        import glob
+        pages = sorted(glob.glob(os.path.join(d, "page*.png")))
+        if out.returncode != 0 or not pages:
+            return b""
+        with open(pages[0], "rb") as fh:
+            return fh.read()
+
+
 def _pdf_text(data: bytes) -> str:
     """Text layer of a PDF via poppler's pdftotext when the server has it ('' when it doesn't or the PDF is a scan)."""
     exe = shutil.which("pdftotext")
@@ -125,20 +148,14 @@ def _content_parts(pid: str, mime: str, data: bytes, text: str) -> list:
     if text:
         return [{"type": "text", "text": "Document text:\n" + text[:20000]}, {"type": "text", "text": EXTRACT_PROMPT}]
     if mime == "application/pdf":
-        if fmt == "anthropic":
-            return [{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": b64}},
-                    {"type": "text", "text": EXTRACT_PROMPT}]
-        if pid == "chatgpt":
-            return [{"type": "file", "file": {"filename": "document.pdf", "file_data": "data:application/pdf;base64," + b64}},
-                    {"type": "text", "text": EXTRACT_PROMPT}]
         pdf_text = _pdf_text(data)
         if not pdf_text.strip():
-            raise ai.AIError(f"{ai.PROVIDERS[pid]['label']} can't read this PDF here. Pick Claude or ChatGPT if one is set "
-                             "up, or upload a photo of the page.", 422)
+            png = _pdf_first_page_png(data)                  # v8.26.1: a scanned PDF - Grok reads the page as a picture
+            if not png:
+                raise ai.AIError(f"{ai.PROVIDERS[pid]['label']} can't read this PDF here (no text layer). Upload a photo or screenshot of the page.", 422)
+            return [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}},
+                    {"type": "text", "text": EXTRACT_PROMPT}]
         return [{"type": "text", "text": "Document text:\n" + pdf_text}, {"type": "text", "text": EXTRACT_PROMPT}]
-    if fmt == "anthropic":
-        return [{"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64}},
-                {"type": "text", "text": EXTRACT_PROMPT}]
     return [{"type": "image_url", "image_url": {"url": "data:" + mime + ";base64," + b64}}, {"type": "text", "text": EXTRACT_PROMPT}]
 
 
@@ -146,18 +163,13 @@ def extract(pid: str, mime: str, data: bytes, text: str = "") -> dict:
     """Ask the provider to read one document. Uses ai_assistant._http_post (the module's only network call)."""
     cfg = ai.PROVIDERS[pid]
     parts = _content_parts(pid, mime, data, text)
-    if cfg["format"] == "anthropic":
-        r = ai._http_post(cfg["url"], {"x-api-key": ai.provider_key(pid), "anthropic-version": "2023-06-01"},
-                          {"model": ai.provider_model(pid), "max_tokens": 2000, "messages": [{"role": "user", "content": parts}]})
-        raw = "".join(b.get("text", "") for b in (r.get("content") or []) if isinstance(b, dict))
-    else:
-        r = ai._http_post(cfg["url"], {"Authorization": f"Bearer {ai.provider_key(pid)}"},
-                          {"model": ai.provider_model(pid), "temperature": 0,
-                           "messages": [{"role": "user", "content": parts}]})
-        try:
-            raw = r["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError):
-            raise ai.AIError("The AI provider sent an unexpected reply")
+    r = ai._http_post(cfg["url"], {"Authorization": f"Bearer {ai.provider_key(pid)}"},
+                      {"model": ai.provider_model(pid), "temperature": 0,
+                       "messages": [{"role": "user", "content": parts}]})
+    try:
+        raw = r["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        raise ai.AIError("The AI provider sent an unexpected reply")
     mt = re.search(r"\{.*\}", raw, re.S)
     if not mt:
         raise ai.AIError("The AI could not read this document (no data came back). Try a clearer photo.", 422)

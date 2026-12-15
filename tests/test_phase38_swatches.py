@@ -1,4 +1,4 @@
-"""Phase 38 (v8.26.0): color swatches on the Rendering tab (service hex first, name table second, accessible picker)."""
+"""Phase 38 (v8.26.1): color swatches on the Rendering tab (service hex first, name table second, accessible picker)."""
 import copy
 import json
 from pathlib import Path

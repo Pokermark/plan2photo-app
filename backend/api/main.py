@@ -1357,7 +1357,7 @@ def ai_providers(p: P):
             "allowed_tools": ai_assistant.tools_for(p)}
 
 
-@v1.post("/ai/chat", tags=["ai"], summary="Ask AI: chat with Grok, Claude or ChatGPT using only your role's tools")
+@v1.post("/ai/chat", tags=["ai"], summary="Ask AI: chat with Grok using only your role's tools")
 def ai_chat(body: AiChatRequest, p: P, db: DB):
     return ai_assistant.chat(db, p, body.provider, [x.model_dump() for x in body.messages], body.job_id, lang=body.lang)
 
@@ -1470,7 +1470,7 @@ async def renders_reference(p: P, db: DB, actor: ACTOR, job_id: Annotated[int, F
                                    suggest_colors=(suggest_colors or "").lower() in ("1", "true", "yes"))
 
 
-# ----------------------------------------------------------------------------- v8.26.0 (Layer 3): custom render requests
+# ----------------------------------------------------------------------------- v8.26.1 (Layer 3): custom render requests
 def _owner_only(p: P) -> Principal:
     if p.role != "owner":
         raise HTTPException(403, "Only an owner can deliver a custom rendering")
@@ -2412,14 +2412,14 @@ _IMPORT_OVERRIDES = ("name", "title", "job_type", "contract_type", "client_name"
 
 
 @v1.get("/accounting/estimates/import-template", tags=["estimating"], dependencies=[need("estimates.import")],
-        summary="Download the Calhoun & Co estimate import template (CSV or JSON) - the format Claude should output")
+        summary="Download the Calhoun & Co estimate import template (CSV or JSON) - the format an AI tool should output")
 def get_estimate_import_template(fmt: Literal["csv", "json"] = "csv"):
     content, name, media = takeoff_import.template(fmt)
     return Response(content=content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @v1.post("/accounting/estimates/import", status_code=201, tags=["estimating"], dependencies=[need("estimates.import")],
-         summary="Import Claude JSON / CSV, PlanSwift CSV or a DXF CAD takeoff: new estimate, or append / replace lines on estimate_id")
+         summary="Import AI JSON / CSV, PlanSwift CSV or a DXF CAD takeoff: new estimate, or append / replace lines on estimate_id")
 async def post_estimate_import(request: Request, db: DB, cid: CID, actor: ACTOR, estimate_id: Optional[int] = None,
                                mode: Optional[Literal["append", "replace"]] = None,
                                fmt: Optional[Literal["json", "csv", "dxf"]] = None):
@@ -3204,7 +3204,7 @@ def _custom_openapi():
                     op["security"] = [{"ApiKeyAuth": []}, {"BearerAuth": []}]
     schema["paths"]["/mcp"] = {"post": {
         "tags": ["mcp"], "operationId": "mcp_streamable_http",
-        "summary": "MCP Streamable HTTP endpoint for Grok / Claude (JSON-RPC; requires the API key)",
+        "summary": "MCP Streamable HTTP endpoint for Grok (JSON-RPC; requires the API key)",
         "description": "Model Context Protocol endpoint. Use an MCP client, not ChatGPT Actions. "
                        "Send X-API-Key or Authorization: Bearer with CONTRACTOR_OPS_API_KEY.",
         "security": [{"ApiKeyAuth": []}, {"BearerAuth": []}],

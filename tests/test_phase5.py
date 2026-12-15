@@ -168,7 +168,7 @@ def test_ambiguous_text_is_low_without_ai():
     assert csi.classify_text(AMBIGUOUS, use_ai=True)["confidence"] == "low"
 
 
-@pytest.mark.parametrize("var,host", [("XAI_API_KEY", "api.x.ai"), ("ANTHROPIC_API_KEY", "anthropic"), ("OPENAI_API_KEY", "openai")])
+@pytest.mark.parametrize("var,host", [("XAI_API_KEY", "api.x.ai")])   # v8.26.1: Grok only
 def test_ai_fallback_used_when_low_and_key_set(monkeypatch, var, host):
     monkeypatch.setenv(var, "k-test")
     fake = FakeAI(monkeypatch, reply="Division 08 - Openings")
@@ -189,7 +189,7 @@ def test_ai_not_called_when_rules_are_confident_or_disabled(monkeypatch):
 
 @pytest.mark.parametrize("fake_kw", [{"fail": True}, {"reply": "no idea"}, {"reply": "99"}])
 def test_ai_errors_and_garbage_fall_back_to_rules(monkeypatch, fake_kw):
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("XAI_API_KEY", "k")
     FakeAI(monkeypatch, **fake_kw)
     r = csi.classify_text(AMBIGUOUS)
     assert r["source"] == "rules" and r["confidence"] == "low"
@@ -633,7 +633,7 @@ def test_frontend_wired_for_phase5():
     for needle in ("punch_in", "punch_out", "/v1/timeclock/clock-in", "/v1/timeclock/clock-out", "co:queue-changed"):
         assert needle in off, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.26.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
+    assert "co-shell-v8.26.1" in sw and "co-shell-v5" not in sw and "timeclock" in sw
     css = (FRONTEND / "styles.css").read_text()
     assert ".clockbtn" in css and ".clocktimer" in css
     assert "Who is clocked in right now?" in (FRONTEND / "ai_drawer.js").read_text()

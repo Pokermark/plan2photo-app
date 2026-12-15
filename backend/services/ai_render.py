@@ -104,7 +104,7 @@ def x_render_draft(db, p, provider, a):
 
 
 def d_custom_render(db, p, a):
-    """Layer 3 (v8.26.0): a request for something the render service can't build goes to Chief of Staff after Confirm."""
+    """Layer 3 (v8.26.1): a request for something the render service can't build goes to Chief of Staff after Confirm."""
     from . import custom_renders as cr
     job = _job(db, p.company_id, a)
     title = str(a.get("title") or "").strip()[:200]

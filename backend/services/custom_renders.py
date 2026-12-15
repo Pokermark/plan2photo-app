@@ -1,4 +1,4 @@
-"""v8.26.0 (Phase 38, Layer 3): custom render requests - work the render service can't build (one-off features, custom geometry)
+"""v8.26.1 (Phase 38, Layer 3): custom render requests - work the render service can't build (one-off features, custom geometry)
 handed to Chief of Staff, who models it in Blender and delivers the finished picture back onto the job.
 
 Flow: Ask AI says plainly the service can't build it and offers to send it -> the person taps Confirm -> a CustomRenderRequest

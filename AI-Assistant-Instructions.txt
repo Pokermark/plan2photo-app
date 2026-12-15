@@ -1,5 +1,5 @@
 CONTRACTOR OPS - AI ASSISTANT INSTRUCTIONS
-For Claude, ChatGPT, Grok, or any other AI assistant connected to Contractor Ops.
+For Grok or any other AI assistant connected to Contractor Ops.
 
 COMPANY RULES
 - We are a general contractor on the Mississippi Gulf Coast doing both commercial and residential work.
@@ -33,7 +33,7 @@ Replace https://YOUR-APP.up.railway.app with the live app address.
 
 - Web app and phone app (people sign in with their own login):
   https://YOUR-APP.up.railway.app/
-- MCP endpoint for Grok and Claude (Streamable HTTP):
+- MCP endpoint for Grok (Streamable HTTP):
   https://YOUR-APP.up.railway.app/mcp
 - OpenAPI schema for ChatGPT Custom GPT Actions:
   https://YOUR-APP.up.railway.app/openapi.json

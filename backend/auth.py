@@ -78,7 +78,7 @@ PERMISSIONS = {
     "takeoff.edit": "On-Screen Takeoff: draw / edit measurements, scales, items and the assembly library, Send to Estimate (needs the Save right)",
     "estimates.manage": "Estimating tab: create / edit estimates and CSI takeoff lines, branded proposal PDFs (owner, PM, superintendent, bookkeeper) - no Accounting or QuickBooks access",
     "estimates.convert": "Estimating: convert an approved estimate into a live job budget (owner, PM, bookkeeper)",
-    "estimates.import": "Estimate Import: import Claude JSON / CSV, PlanSwift CSV and DXF CAD takeoffs into estimates (owner, PM, superintendent, bookkeeper)",
+    "estimates.import": "Estimate Import: import AI JSON / CSV, PlanSwift CSV and DXF CAD takeoffs into estimates (owner, PM, superintendent, bookkeeper)",
     # Phase 27 (v8.11.0): Sage 100 Contractor-style accounting areas + security
     "ap.view": "Accounts Payable: see commitments (POs / subcontracts) and payables",
     "ap.enter": "Accounts Payable: enter / edit commitments (POs / subcontracts) and payables",

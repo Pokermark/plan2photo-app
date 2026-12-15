@@ -1,7 +1,7 @@
-"""Contractor Ops MCP server - lets Grok, Claude (or any MCP client) run the job-costing system.
+"""Contractor Ops MCP server - lets Grok (or any MCP client) run the job-costing system.
 
 Transports:
-    python -m mcp_server.server                         # stdio (Claude Desktop, Grok, Cursor ...)
+    python -m mcp_server.server                         # stdio (Grok, Cursor ...)
     python -m mcp_server.server --http --port 8766      # Streamable HTTP at http://host:8766/mcp
 
 Uses the same database (CONTRACTOR_OPS_DATABASE_URL) and the same service layer as the REST API,

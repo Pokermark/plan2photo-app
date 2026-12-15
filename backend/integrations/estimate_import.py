@@ -1,4 +1,4 @@
-"""Parse CSI MasterFormat estimate line items from JSON or CSV (e.g. the Claude/Grok estimating tool).
+"""Parse CSI MasterFormat estimate line items from JSON or CSV (e.g. an AI estimating tool such as Grok).
 
 JSON accepted:
   [{"csi_code": "03", "description": "Slab on grade", "amount": 18500}, ...]

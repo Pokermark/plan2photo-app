@@ -361,7 +361,7 @@ def rules_classify(text: str) -> dict:
 
 # ----------------------------------------------------------------------------- optional AI fallback
 AI_TIMEOUT_SECONDS = 8
-_AI_ORDER = ("grok", "claude", "chatgpt")           # XAI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY
+_AI_ORDER = ("grok",)           # XAI_API_KEY (v8.26.1: Grok is the only AI provider)
 _AI_CALLS: dict[str, list[float]] = {}
 
 
@@ -409,17 +409,11 @@ def _ai_classify(text: str) -> Optional[dict]:
                   "understand it in any of those and classify it into the right CSI MasterFormat division. "
                   "Reply with ONLY the two-digit division code.")
         user = 'Work description: """' + text.strip()[:300] + '"""'
-        if cfg["format"] == "anthropic":
-            data = _ai_post(cfg["url"], {"x-api-key": ai.provider_key(pid), "anthropic-version": "2023-06-01"},
-                            {"model": ai.provider_model(pid), "max_tokens": 10, "system": system,
-                             "messages": [{"role": "user", "content": user}]}, AI_TIMEOUT_SECONDS)
-            reply = "".join(b.get("text", "") for b in data.get("content", []) if isinstance(b, dict))
-        else:
-            data = _ai_post(cfg["url"], {"Authorization": f"Bearer {ai.provider_key(pid)}"},
-                            {"model": ai.provider_model(pid), "temperature": 0, "max_tokens": 10,
-                             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
-                            AI_TIMEOUT_SECONDS)
-            reply = data["choices"][0]["message"]["content"] or ""
+        data = _ai_post(cfg["url"], {"Authorization": f"Bearer {ai.provider_key(pid)}"},
+                        {"model": ai.provider_model(pid), "temperature": 0, "max_tokens": 10,
+                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
+                        AI_TIMEOUT_SECONDS)
+        reply = data["choices"][0]["message"]["content"] or ""
         for cand in re.findall(r"(?<!\d)(\d{2})(?!\d)", str(reply)):
             if cand in CSI_TITLES:
                 return {"csi_division": cand, "division_name": CSI_TITLES[cand], "confidence": "medium", "source": "ai",

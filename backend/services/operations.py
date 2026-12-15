@@ -1,6 +1,6 @@
 """Shared service layer.
 
-The REST API, the web UI (through the REST API) and the MCP server (Grok / Claude) all call
+The REST API, the web UI (through the REST API) and the MCP server (Grok) all call
 these same functions, so people and AI assistants get identical validation, identical math
 and one audit log.
 """

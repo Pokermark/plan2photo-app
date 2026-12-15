@@ -1,4 +1,4 @@
-"""Phase 38 (v8.26.0): Discard draft (and the explicit Delete for finals) on the Rendering tab."""
+"""Phase 38 (v8.26.1): Discard draft (and the explicit Delete for finals) on the Rendering tab."""
 import json
 from pathlib import Path
 

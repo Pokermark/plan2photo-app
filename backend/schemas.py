@@ -207,7 +207,7 @@ class AiMessage(_Base):
 
 
 class AiChatRequest(_Base):
-    provider: Literal["grok", "claude", "chatgpt"]
+    provider: Literal["grok", "claude", "chatgpt"] = "grok"   # v8.26.1: Grok only; the old names are accepted and treated as Grok
     messages: list[AiMessage] = Field(min_length=1, max_length=60)
     job_id: Optional[int] = None
     lang: Optional[Literal["en", "es"]] = None          # v8.24.0: the app's English | Español setting

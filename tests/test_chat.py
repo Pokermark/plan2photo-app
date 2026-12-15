@@ -351,17 +351,16 @@ def test_translate_uses_grok_caches_and_saves(login, fake_ai, monkeypatch):
 
 
 def test_translate_claude_and_openai_fallbacks(login, fake_ai, monkeypatch):
+    """v8.26.1: translation uses Grok only; the old Claude / ChatGPT keys are not used."""
     c = login("owner")
     mid = send(c, company_ch(c)["id"], "Ocupamos el concreto ma\u00f1ana").json()["id"]
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    r = c.post(f"/v1/chat/messages/{mid}/translate", json={"target_lang": "en"}).json()
-    assert r["translation"] == "[claude] traducido" and r["provider"] == "claude"
-    assert fake_ai[0]["headers"]["x-api-key"] == "sk-ant-test" and fake_ai[0]["payload"]["system"]
-    assert fake_ai[0]["payload"]["messages"] == [{"role": "user", "content": "Ocupamos el concreto ma\u00f1ana"}]
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-oa")
-    mid2 = send(c, company_ch(c)["id"], "second").json()["id"]
-    assert c.post(f"/v1/chat/messages/{mid2}/translate", json={"target_lang": "es"}).json()["provider"] == "chatgpt"
+    r = c.post(f"/v1/chat/messages/{mid}/translate", json={"target_lang": "en"})
+    assert r.status_code == 503 and "XAI_API_KEY" in r.json()["detail"] and not fake_ai
+    monkeypatch.setenv("XAI_API_KEY", "xai-test")
+    r = c.post(f"/v1/chat/messages/{mid}/translate", json={"target_lang": "en"}).json()
+    assert r["provider"] == "grok" and fake_ai[0]["url"].startswith("https://api.x.ai/")
 
 
 def test_translate_without_ai_key_is_a_clean_503(login):
@@ -407,7 +406,7 @@ def test_translate_rate_limit(login, fake_ai, monkeypatch):
 # ============================================================================= app wiring
 def test_version_tables_and_frontend_wiring(login):
     c = login("field")
-    assert c.get("/health").json()["version"] == "8.26.0"
+    assert c.get("/health").json()["version"] == "8.26.1"
     from backend.database import get_engine
     from sqlalchemy import inspect
     tables = set(inspect(get_engine()).get_table_names())
@@ -424,4 +423,4 @@ def test_version_tables_and_frontend_wiring(login):
                    "attachment_url", "New DM", "Direct Messages"):
         assert needle in js, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.26.0" in sw and "/chat.js" in sw
+    assert "co-shell-v8.26.1" in sw and "/chat.js" in sw

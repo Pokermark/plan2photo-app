@@ -1,4 +1,4 @@
-"""Phase 38 (v8.26.0): Revise draft - 'Changes to make' under Current draft (typed changes + optional marked-up photo -> a new draft)."""
+"""Phase 38 (v8.26.1): Revise draft - 'Changes to make' under Current draft (typed changes + optional marked-up photo -> a new draft)."""
 import copy
 import json
 from pathlib import Path
@@ -121,10 +121,11 @@ def test_revise_box_is_under_current_draft_in_both_languages():
         assert json.dumps(en, ensure_ascii=False) + ":" in D, en
 
 
-def test_reader_falls_back_to_the_next_provider_when_one_errors(login, monkeypatch):
+def test_reader_uses_grok_only_and_never_calls_claude(login, monkeypatch):
     from backend.services import ai_assistant as ai
     FakeService(monkeypatch)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-claude")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-claude")      # v8.26.1: Grok only - the Claude key is never used
+    monkeypatch.setenv("XAI_API_KEY", "test-xai")
     seen = []
 
     def post(url, headers, payload, timeout=60):
@@ -136,4 +137,7 @@ def test_reader_falls_back_to_the_next_provider_when_one_errors(login, monkeypat
     pm = login("pm")
     r = pm.post("/v1/renders/reference", data={"job_id": str(a_job(pm)["id"]), "provider": "claude", "instructions": "a metal shop"})
     assert r.status_code == 200, r.text
-    assert r.json()["provider"] == "grok" and any("anthropic" in u for u in seen) and r.json()["options"]["building_type"] == "metal_shop"
+    assert r.json()["provider"] == "grok" and seen and not any("anthropic" in u for u in seen) and r.json()["options"]["building_type"] == "metal_shop"
+    monkeypatch.delenv("XAI_API_KEY")                          # Grok missing: a clear error, no Claude fallback
+    r = pm.post("/v1/renders/reference", data={"job_id": str(a_job(pm)["id"]), "provider": "claude", "instructions": "a metal shop"})
+    assert r.status_code >= 400 and "Grok" in r.text and not any("anthropic" in u for u in seen)

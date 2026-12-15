@@ -8,7 +8,7 @@ offers exactly what the deployed service accepts. Only the draft / final size an
 
 Render service API (arch-render-plugin api/main.py): X-API-Key auth on /v1; POST /v1/renders {scene_type, spec, sync}
 -> job (queued / running / succeeded / failed); GET /v1/renders/{id}; GET /v1/renders/{id}/image (PNG).
-Not offered (so not in the tab; v8.26.0 reads drawings into the fields and sends custom work to Chief of Staff): exact drawing tracing, custom shapes, cancel, a progress
+Not offered (so not in the tab; v8.26.1 reads drawings into the fields and sends custom work to Chief of Staff): exact drawing tracing, custom shapes, cancel, a progress
 percentage or a cost figure. _call() is the only network call in this module; tests replace it.
 
 Config (Railway variables on contractor-ops-app): ARCH_RENDER_API_KEY (required), ARCH_RENDER_URL (optional).
@@ -40,7 +40,7 @@ STAGES = {
     "draft": {"quality": "draft", "resolution_x": 800, "resolution_y": 450, "samples": 16, "adaptive_threshold": 0.08},
     "final": {"quality": "final", "resolution_x": 1920, "resolution_y": 1080, "samples": 128, "adaptive_threshold": 0.025},
 }
-CONTROLLED = {"quality", "resolution_x", "resolution_y", "samples", "adaptive_threshold", "device"}
+CONTROLLED = {"palette", "quality", "resolution_x", "resolution_y", "samples", "adaptive_threshold", "device"}
 TERMINAL = ("succeeded", "failed")
 SCENE_LABELS = {"exterior_gulf_coast": "Exterior - Gulf Coast home", "interior_kitchen": "Interior - Kitchen",
                 "interior_bathroom": "Interior - Bathroom", "interior_living_room": "Interior - Living room",
@@ -180,7 +180,7 @@ def _enum(d: dict) -> Optional[list]:
     return None
 
 
-# v8.26.0: swatches. The render service's own hex values (raw named_colors, or raw swatches: name -> "#hex" or
+# v8.26.1: swatches. The render service's own hex values (raw named_colors, or raw swatches: name -> "#hex" or
 # {"hex": "#...", "swatch" | "thumbnail" | "image": url}) win; this table only fills in names the service gives no hex for.
 SWATCH_FALLBACK = {
     "standing_seam_charcoal": "#3A3D40", "galvalume": "#B7BBBC", "bronze": "#5A4632", "dark_bronze": "#3B3129", "burnished_slate": "#4A4843",
@@ -213,9 +213,34 @@ def swatch_for(value, raw: dict) -> Optional[dict]:
     return {"hex": h, "swatch": None} if h else None
 
 
-def _opt(value, label, raw: dict) -> dict:
+def _group_swatch(raw: dict, scene: Optional[dict], field: Optional[str], value) -> Optional[dict]:
+    """v0.11.0 render service: color_groups[group] = [{value,label,hex,swatch,finish}], scene color_options[field] = group."""
+    if not isinstance(value, str) or not value:
+        return None
+    groups = raw.get("color_groups")
+    if not isinstance(groups, dict):
+        return None
+    names = []
+    co = (scene or {}).get("color_options") or {}
+    if field and isinstance(co, dict) and co.get(field):
+        names.append(co[field])
+    names += [g for g in groups if g not in names]
+    for g in names:
+        for it in groups.get(g) or []:
+            if isinstance(it, dict) and it.get("value") == value:
+                h, img = it.get("hex"), it.get("swatch")
+                if (isinstance(h, str) and _HEX.match(h)) or (isinstance(img, str) and _IMG.match(img)):
+                    return {"hex": h.upper() if isinstance(h, str) and _HEX.match(h) else None,
+                            "swatch": img if isinstance(img, str) and _IMG.match(img) else None,
+                            "label": it.get("label") if isinstance(it.get("label"), str) else None}
+    return None
+
+
+def _opt(value, label, raw: dict, scene: Optional[dict] = None, field: Optional[str] = None) -> dict:
     o = {"value": value, "label": label}
-    sw = swatch_for(value, raw)
+    sw = _group_swatch(raw, scene, field, value) or swatch_for(value, raw)
+    if sw and sw.get("label") and value is not None and label == _opt_label(value, {}):
+        o["label"] = sw["label"]
     if sw:
         o["hex"], o["swatch"] = sw["hex"], sw["swatch"]
     return o
@@ -233,15 +258,17 @@ def _fields(scene: dict, raw: dict) -> list[dict]:
              "group": GROUP_OF.get(name) or ("Size" if name.endswith(("_ft", "_in")) or name in ("stories", "roof_pitch") else "Style & materials")}
         ev = _enum(d)
         if ev is not None:
-            f.update(kind="select", options=[_opt(v, _opt_label(v, assets) if v is not None else "Automatic (from the choice above)", raw) for v in ev])
+            f.update(kind="select", options=[_opt(v, _opt_label(v, assets) if v is not None else "Automatic (from the choice above)", raw, scene, name) for v in ev])
             if sum(1 for o in f["options"] if o.get("hex") or o.get("swatch")) < max(2, len(f["options"]) // 2):
                 f["options"] = [{"value": o["value"], "label": o["label"]} for o in f["options"]]          # not a color-ish list
         elif d.get("type") == "boolean":
             f.update(kind="select", options=[{"value": True, "label": "Yes"}, {"value": False, "label": "No"}])
         elif d.get("type") in ("integer", "number"):
             f.update(kind="number", min=d.get("minimum"), max=d.get("maximum"), step=1 if d["type"] == "integer" else 0.5)
-        elif d.get("type") == "string" and name.endswith("_color"):
-            f.update(kind="color", options=[_opt(c, _words(c), raw) for c in colors])
+        elif (d.get("type") == "string" or any(a.get("type") == "string" for a in d.get("anyOf") or [])) and name.endswith("_color"):
+            nullable = d.get("type") != "string"
+            f.update(kind="color", options=([{"value": None, "label": "Automatic (from the choice above)"}] if nullable else []) +
+                     [_opt(c, _words(c), raw, scene, name) for c in colors])
         else:
             continue                                                      # nothing else is offered in the tab
         if name == "seed":
@@ -303,7 +330,7 @@ def clean_options(raw: dict, scene_type: str, opts: Optional[dict]) -> dict:
             if (lo is not None and n < lo) or (hi is not None and n > hi):
                 raise ops.ValidationError(f"{_words(k)} must be between {lo} and {hi}")
             out[k] = int(n) if d["type"] == "integer" else n
-        elif d.get("type") == "string" and k.endswith("_color"):
+        elif (d.get("type") == "string" or any(a.get("type") == "string" for a in d.get("anyOf") or [])) and k.endswith("_color"):
             s = str(v).strip()
             if s not in colors and not re.fullmatch(r"#[0-9A-Fa-f]{6}", s):
                 raise ops.ValidationError(f"{_words(k)}: pick a listed color or enter #RRGGBB")
@@ -411,7 +438,7 @@ def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "we
 
 
 def discard(db: Session, p, actor: str, render_id: int, channel: str = "web", confirm_final: bool = False) -> dict:
-    """v8.26.0: Discard an unwanted DRAFT (removes it from the job's list / gallery). A draft that already has a final is kept
+    """v8.26.1: Discard an unwanted DRAFT (removes it from the job's list / gallery). A draft that already has a final is kept
     (delete the final first); a FINAL is only deleted with confirm_final (its copy in Job Photos is left alone)."""
     r = _get(db, p.company_id, render_id)
     if r.stage == "draft":

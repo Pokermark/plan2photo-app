@@ -1615,7 +1615,7 @@ class RenderJob(Base):
 
 
 class CustomRenderRequest(Base):
-    """v8.26.0 (Phase 38, Layer 3): a rendering the render service can't build (one-off feature, custom geometry), handed to
+    """v8.26.1 (Phase 38, Layer 3): a rendering the render service can't build (one-off feature, custom geometry), handed to
     Chief of Staff with a structured brief. requested -> in_progress -> delivered (picture saved into the job's photos) or cancelled."""
     __tablename__ = "custom_render_requests"
     id: Mapped[int] = mapped_column(primary_key=True)

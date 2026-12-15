@@ -1,4 +1,4 @@
-/* Contractor Ops v8.19.0 (Phase 35), v8.25.0 / v8.26.0 (Phase 38): Rendering tab. Vanilla JS; uses app.js helpers ($, $$, esc, api, S, can, toast, fail).
+/* Contractor Ops v8.19.0 (Phase 35), v8.25.0 / v8.26.1 (Phase 38): Rendering tab. Vanilla JS; uses app.js helpers ($, $$, esc, api, S, can, toast, fail).
    No AI needed: pick the job and options (the dropdowns come from the render service's own presets), Make Draft (fast,
    800x450), look at it, then Approve & make Final (1920x1080). A final only ever runs from a finished, approved draft -
    the server enforces it. While anything is rendering the tab checks every few seconds. */
@@ -6,7 +6,7 @@
 (function () {
   const root = $("#tab-rendering");
   if (!root) return;
-  const R = { opts: null, renders: [], current: null, timer: null, loading: false, cleared: false, afterNew: null, revText: "", revFile: null, revInfo: null, scheme: "", style: "", aiScheme: null };
+  const R = { opts: null, renders: [], current: null, timer: null, loading: false, cleared: false, afterNew: null, revText: "", revFile: null, revInfo: null, scheme: "", style: "", kind: "", aiScheme: null };
   const jobSel = $("#rnJob"), sceneSel = $("#rnScene"), fieldsBox = $("#rnFields"), draftBtn = $("#rnDraft");
   const ACT = { "render.draft": "Draft started", "render.approve": "Draft approved", "render.final": "Final started",
                 "render.done": "Finished", "render.discarded": "Draft discarded", "render.revise": "Draft revised", "render.deleted": "Final deleted", "render.failed": "Failed", "render.saved": "Saved to Job Photos" };
@@ -26,7 +26,7 @@
 
   function scene() { return ((R.opts && R.opts.scenes) || []).find(s => s.key === sceneSel.value); }
 
-  /* v8.26.0: color / material swatch picker. A real (hidden) <select data-f> keeps the value so collect() and the tests still work;
+  /* v8.26.1: color / material swatch picker. A real (hidden) <select data-f> keeps the value so collect() and the tests still work;
      the visible control is a button that opens an inline chip grid (role=listbox) - big touch targets for a phone, arrow keys /
      Home / End / Enter / Escape on a desktop. Swatches come from the render service's own hex (or thumbnail image); the server
      falls back to a name -> hex table. */
@@ -86,30 +86,36 @@
   });
   document.addEventListener("click", ev => { if (!ev.target.closest(".swpick")) $$(".swpick").forEach(x => swClose(x)); });
 
-  /* v8.26.0: Color scheme picker - palette cards (name + swatch strip), filter by style; tapping one fills every color field of the
+  /* v8.26.1: Color scheme picker - palette cards (name + swatch strip), filter by style; tapping one fills every color field of the
      scene at once, and each color can still be changed below. Palettes come from the render service's presets when it has them,
      otherwise the app's built-in list (sc.schemes). "Suggest from a photo" asks the AI to propose colors for a picture. */
+  const KINDS = { harmonious: "Harmonious", complementary: "Complementary", contrasting: "Contrasting", monochrome: "Monochrome" };
   const STYLES = { coastal: "Coastal", warm: "Warm", modern: "Modern", farmhouse: "Farmhouse", traditional: "Traditional" };
   function schemesFor(sc) { return (R.aiScheme && R.aiScheme.scene === sc.key ? [R.aiScheme.card] : []).concat(sc.schemes || []); }
   function schemeBox(sc) {
     const all = schemesFor(sc);
     if (!all.length) return "";
     const styles = [...new Set(all.map(x => x.style).filter(Boolean))];
-    const shown = all.filter(x => !R.style || x.style === R.style || x.key === "ai-photo");
+    const kinds = [...new Set(all.map(x => x.scheme).filter(Boolean))];
+    const shown = all.filter(x => (!R.style || (x.styles || [x.style]).includes(R.style) || x.style === R.style || x.key === "ai-photo") && (!R.kind || x.scheme === R.kind || x.key === "ai-photo"));
     return '<fieldset class="rnset rnschemes"><legend>Color scheme</legend>' +
       '<p class="fine">Pick a scheme to fill every color at once. You can still change any single color below.</p>' +
       '<div class="rnstyles" role="group" aria-label="Filter by style"><button type="button" class="rnstyle" data-style="" aria-pressed="' + (!R.style) + '">All</button>' +
-      styles.map(x => '<button type="button" class="rnstyle" data-style="' + esc(x) + '" aria-pressed="' + (R.style === x) + '">' + esc(STYLES[x] || x) + "</button>").join("") + "</div>" +
+      styles.map(x => '<button type="button" class="rnstyle" data-style="' + esc(x) + '" aria-pressed="' + (R.style === x) + '">' + esc(STYLES[x] || x.replace(/_/g, " ")) + "</button>").join("") + "</div>" +
+      (kinds.length ? '<div class="rnstyles" role="group" aria-label="Filter by color scheme type"><button type="button" class="rnkind" data-kind="" aria-pressed="' + (!R.kind) + '">All schemes</button>' +
+        kinds.map(x => '<button type="button" class="rnkind" data-kind="' + esc(x) + '" aria-pressed="' + (R.kind === x) + '">' + esc(KINDS[x] || x) + "</button>").join("") + "</div>" : "") +
       '<div class="rnschemegrid" role="group" aria-label="Color schemes">' + shown.map(x =>
         '<button type="button" class="rnscheme" data-scheme="' + esc(x.key) + '" aria-pressed="' + (R.scheme === x.key) + '"><span class="rnstrip" aria-hidden="true">' +
         x.swatches.map(h => '<i style="background:' + esc(HEXRE.test(h) ? h : "transparent") + '"></i>').join("") + '</span><span class="rnsname">' + esc(x.label) + "</span>" +
-        (x.style ? '<span class="fine">' + esc(STYLES[x.style] || x.style) + "</span>" : "") + "</button>").join("") + "</div>" +
+        (x.scheme || x.style ? '<span class="fine">' + esc([x.scheme ? (KINDS[x.scheme] || x.scheme) : "", x.style ? (STYLES[x.style] || x.style.replace(/_/g, " ")) : ""].filter(Boolean).join(" · ")) + "</span>" : "") + "</button>").join("") +
+      (shown.length ? "" : '<p class="fine">No palettes match these filters.</p>') + "</div>" +
       '<div class="rnacts"><label class="btnlink">&#128247; Suggest colors from a photo<input type="file" id="rnSuggestFile" accept="image/*" hidden></label>' +
       '<span class="fine" id="rnSuggestBusy" role="status"></span></div><div id="rnSuggestOut"></div></fieldset>';
   }
   fieldsBox.addEventListener("click", ev => {
-    const st = ev.target.closest(".rnstyle"), cd = ev.target.closest(".rnscheme");
+    const st = ev.target.closest(".rnstyle"), kd = ev.target.closest(".rnkind"), cd = ev.target.closest(".rnscheme");
     if (st) { R.style = st.dataset.style; renderFields(collect()); return; }
+    if (kd) { R.kind = kd.dataset.kind; renderFields(collect()); return; }
     if (!cd) return;
     const sc = scene(), x = sc && schemesFor(sc).find(y => y.key === cd.dataset.scheme);
     if (!x) return;
@@ -153,7 +159,11 @@
             const same = opts.find(o => o.hex && String(o.hex).toUpperCase() === String(cur).toUpperCase());
             if (same) cur = same.value;
           }
-          if (cur && !opts.some(o => String(o.value) === String(cur))) opts.unshift({ value: cur, label: String(cur), hex: HEXRE.test(String(cur)) ? String(cur) : null });
+          if (cur && !opts.some(o => String(o.value) === String(cur))) {
+            const card = R.scheme && schemesFor(sc).find(y => y.key === R.scheme);          // v8.26.1: a palette's own color name
+            const nm = card && card.labels && card.labels[f.name];
+            opts.unshift({ value: cur, label: nm ? nm + " (" + String(cur) + ")" : String(cur), hex: HEXRE.test(String(cur)) ? String(cur) : null });
+          }
           input = swatchField(f, opts, cur); wrap = "div";
         } else if (f.kind === "number") {
           input = '<input type="number" data-f="' + f.name + '" value="' + esc(cur == null ? "" : cur) + '"' + (f.min != null ? ' min="' + f.min + '"' : "") +
@@ -393,7 +403,7 @@
     b.disabled = false; $("#rnRefBusy").textContent = "";
   });
 
-  /* ---------------------------------------------------------------- v8.26.0 (Layer 3): custom render requests */
+  /* ---------------------------------------------------------------- v8.26.1 (Layer 3): custom render requests */
   const CST = { requested: ["Requested", "req"], in_progress: ["In progress", "prog"], delivered: ["Delivered", "del"], cancelled: ["Cancelled", "can"] };
   async function loadCustom() {
     const box = $("#rnCustom");
@@ -444,7 +454,7 @@
   });
 
 
-  /* ---------------------------------------------------------------- v8.26.0: start a project right from the Rendering tab
+  /* ---------------------------------------------------------------- v8.26.1: start a project right from the Rendering tab
      "+ New project" makes a normal job (POST /v1/jobs, needs the Jobs right) and selects it. Dropping a drawing or typing
      instructions with no project picked opens this form first and then carries on with the read. */
   const newBtn = $("#rnNewBtn"), newForm = $("#rnNewForm");
@@ -492,7 +502,7 @@
   root.addEventListener("input", ev => { if (ev.target.id === "rnRevText") R.revText = ev.target.value; });
   root.addEventListener("change", ev => { if (ev.target.id === "rnRevFile") { R.revFile = ev.target.files[0] || null; $("#rnRevPicked").textContent = R.revFile ? R.revFile.name : ""; ev.target.value = ""; } });
   jobSel.addEventListener("change", () => { localStorage.setItem("co.rnjob", jobSel.value); R.current = null; R.cleared = false; updateButtons(); loadJob(); });
-  sceneSel.addEventListener("change", () => { localStorage.setItem("co.rnscene", sceneSel.value); R.scheme = ""; R.style = ""; renderFields(); });
+  sceneSel.addEventListener("change", () => { localStorage.setItem("co.rnscene", sceneSel.value); R.scheme = ""; R.style = ""; R.kind = ""; renderFields(); });
 
   async function enter() {
     fillJobs();

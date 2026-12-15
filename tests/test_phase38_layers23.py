@@ -1,4 +1,4 @@
-"""Phase 38 Layers 2 and 3 (v8.25.0 / v8.26.0).
+"""Phase 38 Layers 2 and 3 (v8.25.0 / v8.26.1).
 
 Layer 2 - a sketch, photo or PDF plan page (Rendering tab drag and drop / file or camera picker / instructions box, or attached in
 Ask AI) is read by the app's own AI model into the Layer 1 fields; what was read and what was guessed is listed; the pictures are

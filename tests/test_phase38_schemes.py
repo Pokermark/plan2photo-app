@@ -1,4 +1,4 @@
-"""Phase 38 (v8.26.0): Color scheme picker (palettes fill every color at once) + 'suggest colors from a photo'."""
+"""Phase 38 (v8.26.1): Color scheme picker (palettes fill every color at once) + 'suggest colors from a photo'."""
 import copy
 import json
 import re

@@ -99,21 +99,22 @@ def test_providers_unconfigured_and_configured(login, monkeypatch):
     c = login("owner")
     j = c.get("/v1/ai/providers").json()
     by = {p["id"]: p for p in j["providers"]}
-    assert set(by) == {"grok", "claude", "chatgpt"}
-    assert (by["grok"]["env_var"], by["claude"]["env_var"], by["chatgpt"]["env_var"]) == (
-        "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
-    assert (by["grok"]["model"], by["claude"]["model"], by["chatgpt"]["model"]) == (
-        "grok-4.3", "claude-sonnet-4-20250514", "gpt-4o")
+    assert set(by) == {"grok"}                                   # v8.26.1: Grok is the only AI provider
+    assert by["grok"]["env_var"] == "XAI_API_KEY"
+    assert by["grok"]["model"] == "grok-4.3"
     assert not any(p["configured"] for p in j["providers"])
     assert by["grok"]["label"] == "Grok (xAI)" and "secret" not in json.dumps(j).lower()
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-123")
-    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-custom")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-123")   # v8.26.1: the old Claude key is ignored
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-oa-test-123")
     monkeypatch.setenv("XAI_API_KEY", "   ")                     # blank = not configured
     j = c.get("/v1/ai/providers").json()
     by = {p["id"]: p for p in j["providers"]}
-    assert by["claude"]["configured"] and by["claude"]["model"] == "claude-custom"
-    assert not by["grok"]["configured"] and not by["chatgpt"]["configured"]
-    assert "sk-ant" not in json.dumps(j)                         # key value is never returned
+    assert not by["grok"]["configured"]
+    monkeypatch.setenv("XAI_API_KEY", "xai-test-123")
+    monkeypatch.setenv("XAI_MODEL", "grok-custom")
+    by = {p["id"]: p for p in c.get("/v1/ai/providers").json()["providers"]}
+    assert by["grok"]["configured"] and by["grok"]["model"] == "grok-custom"
+    assert "sk-ant" not in json.dumps(by) and "xai-test" not in json.dumps(by)   # key value is never returned
     assert j["role"] == "owner" and j["role_summary"] == "Owner · Full access"
 
 
@@ -162,9 +163,10 @@ def test_role_tool_filtering(login, role):
 
 def test_chat_without_key_names_railway_variable(login):
     c = login("owner")
-    for prov, var in (("grok", "XAI_API_KEY"), ("claude", "ANTHROPIC_API_KEY"), ("chatgpt", "OPENAI_API_KEY")):
+    for prov in ("grok", "claude", "chatgpt"):                  # old saved choices are treated as Grok
         r = chat(c, prov)
-        assert r.status_code == 400 and var in r.json()["detail"] and "Railway" in r.json()["detail"]
+        assert r.status_code == 400 and "XAI_API_KEY" in r.json()["detail"] and "Railway" in r.json()["detail"]
+        assert "ANTHROPIC" not in r.json()["detail"] and "OPENAI" not in r.json()["detail"]
     assert chat(c, "gemini").status_code == 422
 
 
@@ -190,39 +192,38 @@ def test_grok_openai_format_loop(login, monkeypatch):
 
 
 def test_chatgpt_openai_format_loop(login, monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-test")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1")
+    """v8.26.1: an old 'chatgpt' choice is answered by Grok."""
+    monkeypatch.setenv("XAI_API_KEY", "xai-test-key")
     llm = FakeLLM(monkeypatch, [oa_tools(("get_job_costing", {"job_id": 1})), oa_text("Biloxi is on track.")])
     j = chat(login("pm"), "chatgpt", "How is Biloxi?", job_id=1).json()
-    assert j["provider"] == "chatgpt" and j["model"] == "gpt-4.1" and j["tools_used"] == ["get_job_costing"]
-    assert llm.calls[0]["url"] == "https://api.openai.com/v1/chat/completions"
-    assert llm.calls[0]["headers"]["Authorization"] == "Bearer sk-openai-test"
+    assert j["provider"] == "grok" and j["model"] == "grok-4.3" and j["tools_used"] == ["get_job_costing"]
+    assert llm.calls[0]["url"] == "https://api.x.ai/v1/chat/completions"
+    assert llm.calls[0]["headers"]["Authorization"] == "Bearer xai-test-key"
     assert "job id 1" in llm.calls[0]["payload"]["messages"][0]["content"]
     costing = tool_msgs(llm.calls[1])[0]
     assert "divisions" in costing and "summary" in costing
 
 
 def test_claude_anthropic_format_loop(login, monkeypatch):
+    """v8.26.1: an old 'claude' choice is answered by Grok; Claude is never called."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    llm = FakeLLM(monkeypatch, [an_tools(("list_jobs", {}), ("nope_tool", {})), an_text("Done. 2 jobs.")])
+    monkeypatch.setenv("XAI_API_KEY", "xai-test")
+    llm = FakeLLM(monkeypatch, [oa_tools(("list_jobs", {}), ("nope_tool", {})), oa_text("Done. 2 jobs.")])
     j = chat(login("owner"), "claude", "List jobs").json()
-    assert j["reply"] == "Done. 2 jobs." and j["tools_used"] == ["list_jobs"] and j["model"] == "claude-sonnet-4-20250514"
+    assert j["reply"] == "Done. 2 jobs." and j["tools_used"] == ["list_jobs"] and j["model"] == "grok-4.3" and j["provider"] == "grok"
     assert j["blocked_tools"] == ["nope_tool"]
     first, second = llm.calls
-    assert first["url"] == "https://api.anthropic.com/v1/messages"
-    assert first["headers"]["x-api-key"] == "sk-ant-test" and first["headers"]["anthropic-version"] == "2023-06-01"
+    assert all("anthropic" not in c["url"] for c in llm.calls)
+    assert first["url"] == "https://api.x.ai/v1/chat/completions"
+    assert first["headers"]["Authorization"] == "Bearer xai-test"
     p = first["payload"]
-    assert "Authorization" not in first["headers"] and isinstance(p["system"], str) and p["messages"][0]["role"] == "user"
-    assert {t["name"] for t in p["tools"]} == EXPECTED["owner"] and all("input_schema" in t for t in p["tools"])
-    last = second["payload"]["messages"]
-    assert last[-2]["role"] == "assistant" and last[-1]["role"] == "user"
-    results = tool_msgs(second, "anthropic")
-    assert [r[1] for r in results] == [False, True] and "Permission denied" in results[1][0]["error"]
-    assert [x["tool_use_id"] for x in last[-1]["content"]] == ["tu_0", "tu_1"]
+    assert {t["function"]["name"] for t in p["tools"]} == EXPECTED["owner"]
+    results = tool_msgs(second)
+    assert len(results) == 2 and "Permission denied" in json.dumps(results[1])
 
 
 def test_tool_round_limit_and_provider_errors(login, monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("XAI_API_KEY", "k")
     llm = FakeLLM(monkeypatch, [oa_tools(("list_jobs", {}))] * 6 + [oa_text("Wrapped up.")])
     j = chat(login("owner"), "chatgpt").json()
     assert j["reply"] == "Wrapped up." and len(llm.calls) == 7
@@ -273,7 +274,7 @@ def test_field_user_cannot_reach_restricted_tools(login, monkeypatch):
 
 
 def test_field_allowed_tools_return_only_field_safe_data(login, monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("XAI_API_KEY", "k")
     c = login("field")
     llm = FakeLLM(monkeypatch, [oa_tools(("list_jobs", {}), ("list_csi_divisions", {}), ("list_my_receipts", {}),
                                          ("list_my_timesheets", {})), oa_text("ok")])
@@ -308,7 +309,7 @@ def test_field_log_receipt_and_timesheet_forced_to_self(login, monkeypatch):
 
 
 def test_superintendent_stripping_and_blocks(login, monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("XAI_API_KEY", "k")
     c = login("superintendent")
     llm = FakeLLM(monkeypatch, [oa_tools(("list_jobs", {}), ("get_job_costing", {"job_id": 1}), ("list_csi_and_crew", {}),
                                          ("list_subcontracts", {}), ("approve_receipt", {"receipt_id": 1}),
@@ -343,10 +344,8 @@ def test_bookkeeper_limits(login, monkeypatch):
 
 # ============================================================================= one-tap confirmation
 def _propose(c, monkeypatch, tool, args, provider="grok"):
-    env = {"grok": "XAI_API_KEY", "claude": "ANTHROPIC_API_KEY", "chatgpt": "OPENAI_API_KEY"}[provider]
-    monkeypatch.setenv(env, "k")
-    FakeLLM(monkeypatch, [an_tools((tool, args)) if provider == "claude" else oa_tools((tool, args)),
-                          an_text("Waiting on you.") if provider == "claude" else oa_text("Waiting on you.")])
+    monkeypatch.setenv("XAI_API_KEY", "k")                      # v8.26.1: Grok only; old provider names map to Grok
+    FakeLLM(monkeypatch, [oa_tools((tool, args)), oa_text("Waiting on you.")])
     r = chat(c, provider, "approve it")
     assert r.status_code == 200, r.text
     return r.json()
@@ -381,7 +380,7 @@ def test_confirm_change_order_via_claude(login, monkeypatch):
     r = owner.post("/v1/ai/confirm", json={"action_id": pa["action_id"], "approve": True})
     assert r.status_code == 200 and r.json()["result"]["status"] == "approved"
     row = next(a for a in audit_rows(owner, "change_order.approved") if a["entity_id"] == co["id"])
-    assert row["channel"] == "ai" and row["actor"] == "Dana Whitfield via Claude (Anthropic)"
+    assert row["channel"] == "ai" and row["actor"] == "Dana Whitfield via Grok (xAI)"
 
 
 def test_confirm_timesheet_and_sub_draw(login, monkeypatch):
@@ -472,12 +471,12 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.26.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.26.1" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
-    for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "navigator.onLine"):
+    for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "navigator.onLine"):
         assert needle in js
     root = Path(__file__).resolve().parent.parent
     for f in (".env.example", "README.md"):
         t = (root / f).read_text()
-        assert all(v in t for v in ("XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"))
+        assert "XAI_API_KEY" in t                                          # v8.26.1: Grok only
     assert "httpx" not in (root / "requirements.txt").read_text()                # no new dependency

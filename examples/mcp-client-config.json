@@ -9,7 +9,7 @@
       "cwd": "/workspace/contractor-ops-app",
       "env": {
         "CONTRACTOR_OPS_DATABASE_URL": "sqlite:////workspace/contractor-ops-app/data/contractor_ops.db",
-        "CONTRACTOR_OPS_MCP_ACTOR": "Claude"
+        "CONTRACTOR_OPS_MCP_ACTOR": "Grok"
       }
     }
   }

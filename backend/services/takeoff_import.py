@@ -1,9 +1,9 @@
-"""Phase 22 (v8.7.0): one-click estimate import - Claude JSON / CSV, PlanSwift CSV and DXF CAD takeoffs.
+"""Phase 22 (v8.7.0): one-click estimate import - AI JSON / CSV, PlanSwift CSV and DXF CAD takeoffs.
 
 - JSON: a list of line dicts, or {name, job_type, client_name, overhead_pct, profit_pct, contingency_pct, notes,
   lines: [...]}. Line keys: csi_division | division | code, sub_code | spec_section, description | name, cost_type,
   is_allowance, quantity | qty, unit | uom, unit_cost | cost (or a line total: total | amount | extended).
-- CSV (Claude & PlanSwift): case-insensitive, flexible headers; '$' and ',' stripped from numbers. Every division goes
+- CSV (AI export & PlanSwift): case-insensitive, flexible headers; '$' and ',' stripped from numbers. Every division goes
   through normalize_csi_code; a row with no usable division is auto-classified from its description (rules only).
 - DXF: self-contained ASCII DXF reader (ezdxf is not required). ENTITIES grouped by layer: entity / INSERT block counts,
   LINE + LWPOLYLINE + POLYLINE + ARC + CIRCLE lengths, closed polyline areas (shoelace). Each layer maps to a CSI

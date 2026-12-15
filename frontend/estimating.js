@@ -299,7 +299,7 @@
   }
 
 
-  /* ---------------- Phase 22 (v8.7.0): Import Estimate (Claude JSON / CSV, PlanSwift CSV, DXF CAD takeoff) ---------------- */
+  /* ---------------- Phase 22 (v8.7.0): Import Estimate (AI JSON / CSV, PlanSwift CSV, DXF CAD takeoff) ---------------- */
   function impAllowed() { return S.me && can("estimates.import"); }
   function impTargets() {
     var sel = $("#estImpTarget"); if (!sel) return;

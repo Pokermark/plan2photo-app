@@ -1,4 +1,4 @@
-"""Ask AI assistant (Phase 4): Grok (xAI), Claude (Anthropic) and ChatGPT (OpenAI) with server-enforced roles.
+"""Ask AI assistant (Phase 4): Grok (xAI), the only AI provider since v8.26.1, with server-enforced roles.
 
 Security model (the LLM is never trusted):
 - Each signed-in role gets ONLY its own tool list (ROLE_TOOLS) sent to the model, and run_tool() re-checks BOTH
@@ -52,11 +52,6 @@ class AIError(Exception):
 PROVIDERS: dict[str, dict] = {
     "grok": {"label": "Grok (xAI)", "env_var": "XAI_API_KEY", "model_env": "XAI_MODEL", "default_model": "grok-4.3",
              "url": "https://api.x.ai/v1/chat/completions", "format": "openai"},
-    "claude": {"label": "Claude (Anthropic)", "env_var": "ANTHROPIC_API_KEY", "model_env": "ANTHROPIC_MODEL",
-               "default_model": "claude-sonnet-4-20250514", "url": "https://api.anthropic.com/v1/messages",
-               "format": "anthropic"},
-    "chatgpt": {"label": "ChatGPT (OpenAI)", "env_var": "OPENAI_API_KEY", "model_env": "OPENAI_MODEL",
-                "default_model": "gpt-4o", "url": "https://api.openai.com/v1/chat/completions", "format": "openai"},
 }
 
 
@@ -488,6 +483,8 @@ def pending_ttl() -> timedelta:
 
 def run_tool(db: Session, p: Principal, provider: str, tool: str, args: Optional[dict]) -> dict:
     """Run one tool call for principal p. Returns {"result": ...} or {"pending": {...}}. Raises on denial/validation."""
+    if provider not in PROVIDERS:
+        provider = "grok"                                   # v8.26.1: Grok is the only AI provider
     check_allowed(p, tool)                                   # server-side RBAC, EVERY call, whatever the LLM claims
     a = dict(args) if isinstance(args, dict) else {}
     if TOOLS[tool].get("confirm"):
@@ -690,33 +687,6 @@ def _chat_openai(run: _Run, pid: str, system: str, messages: list[dict]) -> str:
     return "I reached my tool limit for this question - please ask again more narrowly."
 
 
-def _chat_anthropic(run: _Run, pid: str, system: str, messages: list[dict]) -> str:
-    cfg = PROVIDERS[pid]
-    tools = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tool_schemas(run.p)]
-    headers = {"x-api-key": provider_key(pid), "anthropic-version": "2023-06-01"}
-    convo: list[dict] = [dict(x) for x in messages]
-    for rnd in range(MAX_ROUNDS + 1):
-        payload: dict = {"model": provider_model(pid), "max_tokens": 1800, "system": system, "messages": convo}
-        if tools and rnd < MAX_ROUNDS:
-            payload["tools"] = tools
-        data = _http_post(cfg["url"], headers, payload)
-        blocks = data.get("content")
-        if not isinstance(blocks, list):
-            raise AIError("The AI provider sent an unexpected reply")
-        uses = [b for b in blocks if b.get("type") == "tool_use"]
-        if not uses or rnd >= MAX_ROUNDS:
-            text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
-            return text or "(No answer returned - please try again.)"
-        convo.append({"role": "assistant", "content": blocks})
-        results = []
-        for b in uses:
-            res, is_err = run.call(b.get("name", ""), b.get("input") or {})
-            results.append({"type": "tool_result", "tool_use_id": b.get("id"), "content": _tool_result_text(res),
-                            **({"is_error": True} if is_err else {})})
-        convo.append({"role": "user", "content": results})
-    return "I reached my tool limit for this question - please ask again more narrowly."
-
-
 _RATE: dict[str, deque] = defaultdict(deque)
 
 
@@ -732,8 +702,10 @@ def check_rate(p: Principal) -> None:
 
 
 def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id: Optional[int] = None, lang: Optional[str] = None) -> dict:
+    if provider in ("claude", "chatgpt"):
+        provider = "grok"                                   # v8.26.1: Grok is the only AI provider; old saved choices still work
     if provider not in PROVIDERS:
-        raise AIError(f"Unknown provider '{provider}'. Use grok, claude or chatgpt.", 422)
+        raise AIError(f"Unknown provider '{provider}'. Contractor Ops uses Grok only.", 422)
     cfg = PROVIDERS[provider]
     if not provider_key(provider):
         raise AIError(f"{cfg['label']} is not set up yet. Add the variable {cfg['env_var']} in Railway "
@@ -748,7 +720,7 @@ def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id:
     if lang == "es":
         system += ("\nThe app is set to Spanish (Español): answer in Spanish, and pass lang='es' to tools that take it so the "
                    "Confirm cards are in Spanish.")
-    reply = (_chat_anthropic if cfg["format"] == "anthropic" else _chat_openai)(run, provider, system, msgs)
+    reply = _chat_openai(run, provider, system, msgs)
     return {"reply": reply, "provider": provider, "model": provider_model(provider), "tools_used": run.tools_used,
             "blocked_tools": run.blocked, "pending_actions": run.pending, "reports": run.reports}
 

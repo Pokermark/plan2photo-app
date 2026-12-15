@@ -3,7 +3,7 @@
 Used by the Rendering tab (drag and drop / file or camera picker + a written-instructions box) and by Ask AI (attach in the
 chat). Each picture is kept the way the app already keeps job pictures: a Job Photo on the job (category Other, caption
 "Rendering reference ..."); a PDF plan page is turned into a PNG of its first page (poppler's pdftoppm) and that page is kept.
-The app's own AI provider (Grok / Claude / ChatGPT, whichever has a key) reads the pictures with vision and the instructions,
+The app's AI provider (Grok) reads the pictures with vision and the instructions,
 and fills the Layer 1 fields; render_params.normalize() then maps the result onto the service's exact values. Nothing renders
 here: the caller shows the summary (what was read, what was guessed, what was substituted) and the person confirms.
 """
@@ -28,16 +28,13 @@ from . import rendering
 
 MAX_FILES = 4
 MAX_PDF_BYTES = 25 * 1024 * 1024
-READER_ORDER = ("grok", "claude", "chatgpt")
+READER_ORDER = ("grok",)          # v8.26.1: Grok is the only AI provider
 
 
 def provider_for(requested: Optional[str]) -> str:
-    if requested in ai.PROVIDERS and ai.provider_key(requested):
-        return requested
-    for pid in READER_ORDER:
-        if ai.provider_key(pid):
-            return pid
-    raise ai.AIError("No AI provider is set up to read pictures. Add XAI_API_KEY (Grok) or ANTHROPIC_API_KEY (Claude) in Railway.", 400)
+    if ai.provider_key("grok"):
+        return "grok"
+    raise ai.AIError("Grok is not available to read pictures. Add XAI_API_KEY (Grok) in Railway (contractor-ops-app > Variables).", 400)
 
 
 def pdf_first_page_png(data: bytes) -> bytes:
@@ -97,21 +94,14 @@ def _prompt(raw: dict, scene_hint: Optional[str], instructions: str, suggest_col
 
 def _ask(pid: str, prompt: str, images: list[tuple[bytes, str]]) -> dict:
     cfg = ai.PROVIDERS[pid]
-    if cfg["format"] == "anthropic":
-        parts = [{"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(b).decode()}} for b, mime in images]
-        r = ai._http_post(cfg["url"], {"x-api-key": ai.provider_key(pid), "anthropic-version": "2023-06-01"},
-                          {"model": ai.provider_model(pid), "max_tokens": 2000,
-                           "messages": [{"role": "user", "content": parts + [{"type": "text", "text": prompt}]}]})
-        text = "".join(b.get("text", "") for b in (r.get("content") or []) if isinstance(b, dict))
-    else:
-        parts = [{"type": "image_url", "image_url": {"url": f"data:{mime};base64," + base64.b64encode(b).decode()}} for b, mime in images]
-        r = ai._http_post(cfg["url"], {"Authorization": f"Bearer {ai.provider_key(pid)}"},
-                          {"model": ai.provider_model(pid), "temperature": 0,
-                           "messages": [{"role": "user", "content": parts + [{"type": "text", "text": prompt}]}]})
-        try:
-            text = r["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError):
-            raise ai.AIError("The AI provider sent an unexpected reply")
+    parts = [{"type": "image_url", "image_url": {"url": f"data:{mime};base64," + base64.b64encode(b).decode()}} for b, mime in images]
+    r = ai._http_post(cfg["url"], {"Authorization": f"Bearer {ai.provider_key(pid)}"},
+                      {"model": ai.provider_model(pid), "temperature": 0,
+                       "messages": [{"role": "user", "content": parts + [{"type": "text", "text": prompt}]}]})
+    try:
+        text = r["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        raise ai.AIError("The AI provider sent an unexpected reply")
     mt = re.search(r"\{.*\}", text, re.S)
     if not mt:
         raise ai.AIError("The AI could not read that picture (no data came back). Try a clearer picture or add instructions.", 422)
@@ -123,15 +113,8 @@ def _ask(pid: str, prompt: str, images: list[tuple[bytes, str]]) -> dict:
 
 
 def ask_any(pid: str, prompt: str, images: list[tuple[bytes, str]]) -> tuple[dict, str]:
-    """Ask the chosen provider; if it errors (a retired model, a bad key) try the other configured ones. -> (answer, provider used)."""
-    order = [pid] + [x for x in READER_ORDER if x != pid and ai.provider_key(x)]
-    err = None
-    for p in order:
-        try:
-            return _ask(p, prompt, images), p
-        except ai.AIError as e:
-            err = e
-    raise err
+    """Ask Grok (the only AI provider since v8.26.1; no fallback to another provider). -> (answer, "grok")."""
+    return _ask("grok", prompt, images), "grok"
 
 
 def _lines(v: Any) -> list[str]:
@@ -221,7 +204,7 @@ def _revise_prompt(raw: dict, scene: str, current: dict, changes: str) -> str:
 
 def revise_draft(db: Session, p, actor: str, render_id: int, *, changes: str, files: list[tuple[str, bytes]],
                  provider: Optional[str] = None, lang: str = "en", channel: str = "web") -> dict:
-    """v8.26.0: 'Revise draft' under Current draft - the draft's settings + the typed changes (+ an optional marked-up picture)
+    """v8.26.1: 'Revise draft' under Current draft - the draft's settings + the typed changes (+ an optional marked-up picture)
     are read by the app's AI into a changed set of options, and a NEW draft is started from them. The earlier draft stays in the
     job's list. Finals are never started here."""
     d = rendering._get(db, p.company_id, int(render_id))

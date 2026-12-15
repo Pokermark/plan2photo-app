@@ -941,3 +941,6 @@ button.danger{border-color:var(--bad);color:var(--bad);background:transparent}
 .rnstyle:focus-visible,.rnscheme:focus-visible{outline:3px solid var(--accent2);outline-offset:1px}
 .rnjobrow{width:100%}.rnjobrow select{flex:1 1 160px;min-width:0}
 .rntop{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.rnkind{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:4px 14px;font:inherit;cursor:pointer}
+.rnkind[aria-pressed="true"]{border-color:var(--accent2);box-shadow:0 0 0 2px var(--accent2)}
+.rnkind:focus-visible{outline:3px solid var(--accent2);outline-offset:1px}

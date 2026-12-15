@@ -1,4 +1,4 @@
-"""v8.26.0: color schemes (palettes) for the Rendering tab's "Color scheme" picker.
+"""v8.26.1: color schemes (palettes) for the Rendering tab's "Color scheme" picker.
 
 A scheme fills every color field of a scene at once (roof, siding / walls, trim, accents, door, shutters; commercial surfaces and
 interior pieces too); each color can still be changed after. The palettes come from the render service's presets when it has them
@@ -96,7 +96,50 @@ def _values(roles: dict, fields: list) -> dict:
     return vals
 
 
+def service_palettes(scene_key: str, fields: list, raw: dict) -> list:
+    """v0.11.0 render service palettes[] -> picker cards. applies_to[scene] gives the exact field values for that scene."""
+    pals = raw.get("palettes")
+    if not isinstance(pals, list):
+        return []
+    names = {f["name"] for f in fields}
+    out = []
+    for p in pals:
+        if not isinstance(p, dict) or not p.get("id"):
+            continue
+        ap = p.get("applies_to")
+        vals = ap.get(scene_key) if isinstance(ap, dict) else None
+        if not isinstance(vals, dict):
+            continue
+        vals = {k: v for k, v in vals.items() if k in names and v not in (None, "")}
+        if not vals:
+            continue
+        sw = [h.upper() for h in (p.get("swatches") or []) if isinstance(h, str) and _HEX.match(h)][:6]
+        thumb = p.get("thumbnail")
+        styles = [str(x)[:30] for x in (p.get("styles") or []) if isinstance(x, str)]
+        labels = {}
+        surf = p.get("surfaces") if isinstance(p.get("surfaces"), dict) else {}
+        for k, v in vals.items():
+            if not (isinstance(v, str) and _HEX.match(v)):
+                continue
+            for role in surf.values():
+                if isinstance(role, dict) and isinstance(role.get("hex"), str) and role["hex"].upper() == v.upper() and isinstance(role.get("name"), str):
+                    labels[k] = role["name"][:40]
+                    break
+        out.append({"key": "pal-" + str(p["id"]), "labels": labels, "label": str(p.get("name") or p["id"])[:60], "style": styles[0] if styles else "",
+                    "styles": styles, "scheme": str(p.get("scheme") or "")[:20], "description": str(p.get("description") or "")[:300],
+                    "swatches": sw, "thumbnail": thumb if isinstance(thumb, str) and thumb.startswith("data:image/") else None,
+                    "values": vals, "source": "service"})
+    return out
+
+
 def schemes_for(scene_key: str, fields: list, raw: dict) -> list:
+    pals = service_palettes(scene_key, fields, raw)
+    if pals:
+        return pals + [x for x in _legacy_schemes(scene_key, fields, raw) if x["source"] != "built-in"]
+    return _legacy_schemes(scene_key, fields, raw)
+
+
+def _legacy_schemes(scene_key: str, fields: list, raw: dict) -> list:
     named = raw.get("named_colors") or {}
     out, seen = [], set()
 

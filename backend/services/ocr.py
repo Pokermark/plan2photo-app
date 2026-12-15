@@ -2,7 +2,7 @@
 
 Default engine: Tesseract 5 running locally (pytesseract + Pillow); no API keys and no data leaves the box.
 Optional upgrade: a vision LLM, enabled through environment variables:
-    CONTRACTOR_OPS_VISION_PROVIDER = openai | xai | anthropic      (unset or 'local' = Tesseract only)
+    CONTRACTOR_OPS_VISION_PROVIDER = openai | xai      (unset or 'local' = Tesseract only; anthropic is no longer used)
     CONTRACTOR_OPS_VISION_API_KEY  = <key>
     CONTRACTOR_OPS_VISION_MODEL    = <model name>   (required, e.g. a vision-capable model from that provider)
     CONTRACTOR_OPS_VISION_BASE_URL = <optional override for OpenAI-compatible endpoints>
@@ -363,13 +363,8 @@ def _vision_scan(data: bytes, mime: str, cfg: dict) -> tuple[dict, str]:
         raise RuntimeError("CONTRACTOR_OPS_VISION_API_KEY and CONTRACTOR_OPS_VISION_MODEL must both be set")
     b64 = base64.b64encode(data).decode()
     if cfg["provider"] == "anthropic":
-        r = _post_json(cfg["base"] or "https://api.anthropic.com/v1/messages",
-                       {"model": cfg["model"], "max_tokens": 800, "messages": [{"role": "user", "content": [
-                           {"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64}},
-                           {"type": "text", "text": VISION_PROMPT}]}]},
-                       {"x-api-key": cfg["key"], "anthropic-version": "2023-06-01"})
-        text = "".join(c.get("text", "") for c in r.get("content", []))
-    elif cfg["provider"] in ("openai", "xai", "openai-compatible"):
+        raise RuntimeError("Anthropic vision is no longer used (v8.26.1: Grok only) - using local OCR")
+    if cfg["provider"] in ("openai", "xai", "openai-compatible"):
         base = cfg["base"] or ("https://api.x.ai/v1" if cfg["provider"] == "xai" else "https://api.openai.com/v1")
         r = _post_json(base.rstrip("/") + "/chat/completions",
                        {"model": cfg["model"], "messages": [{"role": "user", "content": [

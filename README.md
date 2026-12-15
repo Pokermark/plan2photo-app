@@ -2,7 +2,7 @@
 
 In-house contractor management software, built for our own company first and designed for multiple companies from day one.
 
-**Modules:** Live Job Costing · Field Receipt Capture with **automatic photo OCR** · Crew Timesheets · **Setup screens for jobs, budgets, and crew** · **Logins with roles** · **Change Orders & Subcontracts** · **Installable PWA with offline sync** · Estimate Import · JobTread / QuickBooks exports, all by **CSI MasterFormat division** (01–33). Same API for the web screens, REST clients, and AI assistants (Grok and Claude via MCP).
+**Modules:** Live Job Costing · Field Receipt Capture with **automatic photo OCR** · Crew Timesheets · **Setup screens for jobs, budgets, and crew** · **Logins with roles** · **Change Orders & Subcontracts** · **Installable PWA with offline sync** · Estimate Import · JobTread / QuickBooks exports, all by **CSI MasterFormat division** (01–33). Same API for the web screens, REST clients, and AI assistants (Grok via MCP).
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
@@ -79,19 +79,19 @@ Configuration lives in `.env.example`: database URL (SQLite by default, Postgres
 
 **Costing conventions:** actual = approved + pending, so field submissions show up live; approved-only numbers are also returned. Flagged items are left out until resolved. Alerts: **ok** under 85%, **warning** 85–100%, **over_budget** over 100% (or spending on a division with no budget). Labor = regular hrs × burdened rate + OT hrs × rate × OT multiplier. The rate is saved with each entry, so a later raise doesn't change past costs. Exports use **approved items only** unless `include_pending=true`.
 
-## MCP server (Grok / Claude)
+## MCP server (Grok or any MCP client)
 Tools: `scan_receipt_photo` (local file path; `log_receipt` accepts `attach_file_path`), `list_jobs`, `get_job_costing`, `log_receipt`, `approve_receipt`, `log_timesheet`, `approve_timesheet`, `list_pending_approvals`, `list_cost_codes_and_crew`, `calculate_ms_contractors_tax`, `import_estimate`, `export_jobtread_report`, `export_quickbooks_csv`.
 ```bash
-.venv/bin/python -m mcp_server.server                       # stdio (Claude Desktop / Grok / Cursor)
+.venv/bin/python -m mcp_server.server                       # stdio (Grok / Cursor / other MCP clients)
 .venv/bin/python -m mcp_server.server --http --port 8766    # Streamable HTTP -> http://HOST:8766/mcp
 ```
-For a stdio client config, see `examples/mcp-client-config.json`. It must point at the same database as the API. Set `CONTRACTOR_OPS_MCP_ACTOR=Claude` (or Grok) so the audit log shows which assistant acted. Before exposing the HTTP transport beyond this machine, put it behind auth or a VPN.
+For a stdio client config, see `examples/mcp-client-config.json`. It must point at the same database as the API. Set `CONTRACTOR_OPS_MCP_ACTOR=Grok` so the audit log shows which assistant acted. Before exposing the HTTP transport beyond this machine, put it behind auth or a VPN.
 
 ## Receipt photo OCR (Phase 2)
 - **Engine:** Tesseract 5 runs locally through `pytesseract` and Pillow. No API key is needed, and photos never leave the server. The image is rotated upright, converted to grayscale, resized, contrast-boosted, and sharpened. Up to three Tesseract page modes are tried, and the most complete read is kept.
 - **`POST /v1/receipts/scan`** returns `vendor`, `receipt_date` (YYYY-MM-DD), `amount`, `subtotal`, `tax`, `description`, `line_items`, `suggested_csi_code`, `suggested_csi_name`, `csi_matched_keywords`, `confidence` (high/medium/low), `warnings`, `raw_text`, and `engine`. For the amount, it prefers Grand Total / Amount Due / Total over Subtotal or Tax, and it checks that subtotal + tax = total.
 - **CSI suggestion:** keyword scoring on the item lines and vendor name, for example lumber/plywood/SYP/2x4 → 06, concrete/rebar → 03, drywall/paint/tile → 09, PEX/PVC/fittings → 22, Romex/breakers/EMT → 26, ductwork → 23, shingles/underlayment → 07, and fuel/rentals/tools → 01. If nothing matches, it uses 01.
-- **Optional vision LLM:** set `CONTRACTOR_OPS_VISION_PROVIDER` (`openai`, `xai`, or `anthropic`), plus `CONTRACTOR_OPS_VISION_API_KEY` and `CONTRACTOR_OPS_VISION_MODEL`. If that call fails for any reason, the scan falls back to Tesseract and adds a warning. *The vision path is tested only with a mocked HTTP call so far. Test it once with a real key.*
+- **Optional vision LLM:** set `CONTRACTOR_OPS_VISION_PROVIDER` (`openai` or `xai`), plus `CONTRACTOR_OPS_VISION_API_KEY` and `CONTRACTOR_OPS_VISION_MODEL`. If that call fails for any reason, the scan falls back to Tesseract and adds a warning. *The vision path is tested only with a mocked HTTP call so far. Test it once with a real key.*
 - **In the app:** on the Receipts tab, snap or pick a photo. A thumbnail appears, "Scanning receipt…" shows while it reads, and then the Vendor, Amount, Date, Description, and CSI Division fields fill in. They are highlighted with an "Auto-filled from photo — verify before submitting" badge. Edit anything, then tap Submit; the photo is attached to the receipt.
 - **Limits:** PDFs and iPhone HEIC files are not scanned. Use JPG/PNG/WEBP (Safari usually sends JPEG from the camera). Results are suggestions. Crumpled, faded, or thermal-paper photos will read worse than the test receipt.
 - Test fixture: `tests/fixtures/gulf_coast_lumber_receipt.png`, regenerated with `tests/fixtures/make_receipt.py`.
@@ -174,15 +174,13 @@ The web app is an installable PWA. It has `/manifest.webmanifest`, `/sw.js` (ser
 - You need to be signed in before going offline. Entries are sent under the login that's signed in when they sync.
 
 ## Ask AI button (Phase 4)
-Every signed-in person gets an **Ask AI** button in the top bar. It opens a slide-over drawer (right side on desktop, full screen on a phone) where they pick **Grok (xAI)**, **Claude (Anthropic)** or **ChatGPT (OpenAI)** and chat about their jobs. Nobody types a key: the company keys live once in Railway.
+Every signed-in person gets an **Ask AI** button in the top bar. It opens a slide-over drawer (right side on desktop, full screen on a phone) where they chat with **Grok (xAI)**, the only AI provider since v8.26.1, about their jobs. Nobody types a key: the company keys live once in Railway.
 
 | Provider | Railway variable (Variables tab) | Optional model variable (default) |
 |---|---|---|
 | Grok (xAI) | `XAI_API_KEY` | `XAI_MODEL` (`grok-4.3`) |
-| Claude (Anthropic) | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-sonnet-4-20250514`) |
-| ChatGPT (OpenAI) | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-4o`) |
 
-Add one or all, let Railway redeploy, and the dropdown shows **(Ready)**. With no key the drawer shows a setup banner naming the variable. If a provider retires a model name, set the matching `*_MODEL` variable.
+Add it, let Railway redeploy, and the drawer shows Grok as **(Ready)**. With no key the drawer shows a setup banner naming the variable. If Grok retires a model name, set the matching `*_MODEL` variable.
 
 **The server decides what each role can do** (`backend/services/ai_assistant.py`, using the same permissions as `backend/auth.py`). The model is only sent its role's tools, and every tool call is re-checked on the server, so a made-up tool name from the model is refused.
 
@@ -193,7 +191,7 @@ Add one or all, let Railway redeploy, and the dropdown shows **(Ready)**. With n
 | Superintendent | jobs and costing **without** contract values / margins, CSI + crew names (no pay rates), log receipt / hours, list subcontracts, log sub draw |
 | Field | job names, CSI divisions, own receipts and hours, log receipt / hours as themselves. No costing, rates, change orders, subcontracts or approvals |
 
-**One-tap confirmation:** approving a receipt, timesheet or change order, or changing a sub-draw status, is never done by the AI directly. The assistant proposes it and the drawer shows a **Confirm / Cancel** card. The proposal is stored on the server for 15 minutes, tied to that user and company. `POST /v1/ai/confirm` only runs it for the same person, re-checks their permission, and records it in the audit log as channel `ai`, actor `<name> via Grok (xAI)` (or Claude / ChatGPT). Logging receipts and hours, and creating change orders or subcontracts, run immediately (still audited as channel `ai`; receipts and hours still land as pending for approval).
+**One-tap confirmation:** approving a receipt, timesheet or change order, or changing a sub-draw status, is never done by the AI directly. The assistant proposes it and the drawer shows a **Confirm / Cancel** card. The proposal is stored on the server for 15 minutes, tied to that user and company. `POST /v1/ai/confirm` only runs it for the same person, re-checks their permission, and records it in the audit log as channel `ai`, actor `<name> via Grok (xAI)`. Logging receipts and hours, and creating change orders or subcontracts, run immediately (still audited as channel `ai`; receipts and hours still land as pending for approval).
 
 Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/chat` (`{provider, messages, job_id?}`), `POST /v1/ai/confirm` (`{action_id, approve}`). Up to 6 tool rounds per question; 60 questions per person per hour (`CONTRACTOR_OPS_AI_MAX_PER_HOUR`). Calls use only Python's standard library (no new dependency). Chat text goes to the provider you pick. Chat history is kept only in the open browser tab.
 
@@ -202,7 +200,7 @@ Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/cha
 - **Auto-CSI** (`POST /v1/csi/classify`, any signed-in role): type what you are doing in English, Spanish or Spanglish
   ("framing interior walls", "enmarcando paredes", "colando la losa") and the app picks the CSI MasterFormat division.
   Rules run first (instant, offline-capable, accents ignored). Only when the rules are unsure and an AI key is set
-  (`XAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) is the provider asked (8 s timeout; any error falls back to the rules).
+  (`XAI_API_KEY`) is the provider asked (8 s timeout; any error falls back to the rules).
   `csi_code` is now optional on `POST /v1/receipts` and `POST /v1/timesheets`; owner/PM/bookkeeper can override it
   when approving (`csi_code` in the status payload, recorded in the audit log).
 - **Time clock** (`/v1/timeclock/active|clock-in|clock-out|punches`): crew tap Clock In / Clock Out on their phone, optional GPS
@@ -219,7 +217,7 @@ Endpoints (sign-in session or API key): `GET /v1/ai/providers`, `POST /v1/ai/cha
 - **Direct messages are private**: only the two people can read, post, open photos or translate - not even the owner.
 - **Jobsite photos**: attach or take a photo (JPEG / PNG / WebP / GIF, max 5 MB). Photos are stored **in the database** (PostgreSQL on Railway),
   so they survive redeploys, and are served at `GET /v1/chat/messages/{id}/attachment` with the same access rules as the channel.
-- **EN / ES translate**: one tap under a message. Uses `XAI_API_KEY` (Grok `grok-4.3`), else `ANTHROPIC_API_KEY`, else `OPENAI_API_KEY`;
+- **EN / ES translate**: one tap under a message. Uses `XAI_API_KEY` (Grok `grok-4.3`);
   the translation is saved on the message so it is only paid for once. Without a key the endpoint answers 503 with setup help.
   Limit: 120 translations per person per hour (`CONTRACTOR_OPS_CHAT_TRANSLATE_MAX_PER_HOUR`).
 - Endpoints: `GET /v1/chat/channels`, `GET /v1/chat/unread`, `POST /v1/chat/dm`, `GET|POST /v1/chat/channels/{id}/messages` (JSON or multipart; `after_id` for polling),
@@ -598,7 +596,7 @@ earned revenue and over / under billing are pre-tax.
 
 ## Phase 34 (v8.18.0): Ask AI runs the books for the bookkeeper
 
-- Read receipts & bills (Ask AI > "Read receipts & bills"): upload photos, PDFs or saved emails (.eml, up to 10 at a time). The AI (Claude, ChatGPT or Grok; whichever key is set) reads vendor, date, invoice number, due date, line items, tax and total, matches the vendor, suggests the job (job number/name on the document, otherwise the vendor's last job), the CSI cost code (Auto-CSI inside the job's budget) and the GL account (the job-cost account for the cost type, same as GL posting). Everything lands on an editable review list; nothing posts until a person ticks rows and taps Approve & post. Flags: low confidence (< 70%), missing fields, subtotal + tax not equal to total, line items not equal to subtotal, new vendor, no job, odd dates, and possible duplicates (same vendor + invoice number + amount, in posted receipts/bills or an earlier review row), which need "Post anyway". Bills post as AP bills (needs the Save right on AP / ap.enter); receipts auto-approve only for logins with receipts.approve. Without an AI key the reader says which Railway variable to add and saves nothing. Grok reads PDFs only when pdftotext is installed on the server.
+- Read receipts & bills (Ask AI > "Read receipts & bills"): upload photos, PDFs or saved emails (.eml, up to 10 at a time). The AI (Grok) reads vendor, date, invoice number, due date, line items, tax and total, matches the vendor, suggests the job (job number/name on the document, otherwise the vendor's last job), the CSI cost code (Auto-CSI inside the job's budget) and the GL account (the job-cost account for the cost type, same as GL posting). Everything lands on an editable review list; nothing posts until a person ticks rows and taps Approve & post. Flags: low confidence (< 70%), missing fields, subtotal + tax not equal to total, line items not equal to subtotal, new vendor, no job, odd dates, and possible duplicates (same vendor + invoice number + amount, in posted receipts/bills or an earlier review row), which need "Post anyway". Bills post as AP bills (needs the Save right on AP / ap.enter); receipts auto-approve only for logins with receipts.approve. Without an AI key the reader says which Railway variable to add and saves nothing. Grok reads PDFs only when pdftotext is installed on the server.
 - Reports on request: the assistant runs any Reports-menu report (list_reports / run_report) with filters, shows a card with Open in Reports, and offers Print / PDF / CSV only when the login's Security Group has the Print right. Window access and GL source security are the same as the Reports menu.
 - Money questions and drafts: find_vendors, vendor_balance ("what do we owe Home Depot"), list_open_bills ("which bills are due this week"), find_bills, find_gl_accounts; draft_vendor_payment / draft_check (needs Print Checks) and draft_journal_entry (needs GL Save) only create a "Waiting for your OK" card - nothing is saved until a person taps Confirm. Checks go to the register as "to be printed".
 - Every AI read, edit, post, discard, tool call and confirm is written to the audit log (ai.doc_*, ai.tool, ai.confirm).
