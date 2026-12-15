@@ -118,7 +118,7 @@ def test_dropdowns_come_from_the_service_presets(login, monkeypatch):
     names = PRESETS["curated_assets"]["lighting"] if "lighting" in PRESETS["curated_assets"] else {}
     if "LT1" in names:
         assert any(x["label"] == "LT1 - " + names["LT1"]["name"] for x in kit["pendant_asset"]["options"])
-    assert o["stages"] == {"draft": "800x450", "final": "1920x1080"} and o["not_supported"]
+    assert o["stages"] == {"draft": "1280x720", "final": "1920x1080"} and o["not_supported"]
 
 
 def test_draft_then_approved_final_only(login, monkeypatch):
@@ -132,10 +132,10 @@ def test_draft_then_approved_final_only(login, monkeypatch):
     sent = svc.posts()[0]
     assert sent["scene_type"] == "exterior_gulf_coast" and sent["sync"] is False
     spec = sent["spec"]
-    assert (spec["resolution_x"], spec["resolution_y"], spec["samples"]) == (800, 450, 16)
+    assert (spec["resolution_x"], spec["resolution_y"], spec["samples"]) == (1280, 720, 16)
     assert "quality" not in spec and "adaptive_threshold" not in spec       # the live v0.3.0 schema has neither
     assert spec["stories"] == 2 and spec["double_gallery"] is True and spec["house_width_ft"] == 44 and spec["siding_color"] == "sage"
-    assert d["stage"] == "draft" and d["status"] == "queued" and d["created_by"] and d["width"] == 800
+    assert d["stage"] == "draft" and d["status"] == "queued" and d["created_by"] and d["width"] == 1280
     # no final before the draft is finished and looked at
     assert pm.post(f"/v1/renders/{d['id']}/approve").status_code == 409
     svc.set("svc1", "running")
@@ -255,7 +255,7 @@ def test_ask_ai_can_only_propose_a_draft(login, monkeypatch):
         s.commit()
         pa = res["pending"]
         card = pa.get("detail") or pa["summary"]                                   # v8.24.0: full card text in detail
-        assert "Draft rendering (800x450" in pa["summary"] and "Approve & make Final" in card and svc.posts() == []
+        assert "Draft rendering (1280x720" in pa["summary"] and "Approve & make Final" in card and svc.posts() == []
     r = pm.post("/v1/ai/confirm", json={"action_id": pa["action_id"], "approve": True}).json()
     assert r["status"] == "executed" and svc.posts()[0]["spec"]["time_of_day"] == "morning"
     row = pm.get("/v1/renders").json()["renders"][0]
@@ -269,13 +269,13 @@ def test_frontend_spanish_version_and_hook():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="tab-rendering"' in html and 'data-perm="renders.view"' in html and "/rendering.js" in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.28.0" in sw and '"/rendering.js"' in sw
+    assert "co-shell-v8.29.0" in sw and '"/rendering.js"' in sw
     d = (FRONTEND / "i18n_dict.js").read_text()
     for en, es in (("Make Draft", "Hacer borrador"), ("Current draft", "Borrador actual"), ("Render log", "Registro de renderizados"),
                    ("✓ Approve & make Final", "✓ Aprobar y hacer versión final")):
         assert f'"{en}": "{es}"' in d
     from backend import __version__
-    assert __version__ == "8.28.0"
+    assert __version__ == "8.29.0"
     src = (ROOT / "backend" / "services" / "ai_assistant.py").read_text()
     assert "from . import ai_render" in src and "Nothing is registered for it yet" not in src
     from backend.services.security import ITEM_RIGHT

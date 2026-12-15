@@ -160,20 +160,20 @@ def test_free_form_draft_summary_then_confirm_runs_exact_spec(pm_session, monkey
     s.commit()
     pa = res["pending"]
     sm = pa["detail"]
-    assert pa["summary"].startswith("Draft rendering (800x450") and "\n" not in pa["summary"]
-    for needle in ("Draft rendering (800x450", "metal shop", "shop width: 40 ft", "shop length: 60 ft", "roof pitch: 6/12",
+    assert pa["summary"].startswith("Draft rendering (1280x720") and "\n" not in pa["summary"]
+    for needle in ("Draft rendering (1280x720", "metal shop", "shop width: 40 ft", "shop length: 60 ft", "roof pitch: 6/12",
                    "sage green (#9AA88E)", "dark bronze (#3B3129)", "time of day: midday", "'noon' -> midday", "Approve & make Final",
                    job.job_number):
         assert needle in sm, needle
     assert svc.posts() == [] and len(svc.posts("/v1/specs/validate")) == 1      # checked by the service, nothing rendered
     v = svc.posts("/v1/specs/validate")[0]
-    assert v["spec"]["roof_pitch"] == 6.0 and v["spec"]["resolution_x"] == 800
+    assert v["spec"]["roof_pitch"] == 6.0 and v["spec"]["resolution_x"] == 1280
     out = ai.confirm_action(s, p, pa["action_id"], True)
     s.commit()
     assert out["status"] == "executed" and out["result"]["stage"] == "draft" and out["result"]["channel"] == "ai"
     spec = svc.posts()[0]["spec"]
     assert spec["building_type"] == "metal_shop" and spec["facade_color"] == "#9AA88E" and spec["trim_color"] == "dark_bronze"
-    assert spec["quality"] == "draft" and spec["resolution_x"] == 800
+    assert spec["quality"] == "draft" and spec["resolution_x"] == 1280
 
 
 def test_service_refusal_shows_before_confirm_and_old_services_still_work(pm_session, monkeypatch):
@@ -195,7 +195,7 @@ def test_spanish_summary(pm_session, monkeypatch):
     res = ai.run_tool(s, p, "grok", "request_render_draft", {"job_id": job.id, "scene_type": "exterior_commercial", "options": SHOP,
                                                               "lang": "es"})
     sm = res["pending"]["detail"]
-    assert "Borrador de renderizado (800x450" in sm and "pendiente del techo: 6/12" in sm and "Confirmar" in sm
+    assert "Borrador de renderizado (1280x720" in sm and "pendiente del techo: 6/12" in sm and "Confirmar" in sm
     assert "Aprobar y hacer versión final" in sm
 
 

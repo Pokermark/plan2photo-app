@@ -2984,7 +2984,19 @@ window.I18N_DICT = {
 "attached - it goes with your next message": "adjunto - se envía con su próximo mensaje",
 "Owner · Full access": "Dueño · Acceso completo",
 "Budget Alerts (90% / 100% incl. committed)": "Alertas de presupuesto (90% / 100% incl. comprometido)",
-"Cost codes at 90% or more of the revised budget, counting actual cost plus open commitments (POs, subcontracts).": "Códigos de costo al 90% o más del presupuesto revisado, contando el costo real más los compromisos abiertos (OC, subcontratos)."
+"Cost codes at 90% or more of the revised budget, counting actual cost plus open commitments (POs, subcontracts).": "Códigos de costo al 90% o más del presupuesto revisado, contando el costo real más los compromisos abiertos (OC, subcontratos).",
+"Preview changes": "Ver los cambios",
+"Revision of draft": "Revisión del borrador",
+"Changes in this draft": "Cambios en este borrador",
+"Go back to this draft": "Volver a este borrador",
+"Nothing to change yet": "Todavía no hay nada que cambiar",
+"Quick preview (low quality, 640x360). Confirm makes the real draft.": "Vista rápida (baja calidad, 640x360). Confirmar hace el borrador real.",
+"The quick preview failed": "La vista rápida falló",
+"Making a quick preview picture...": "Haciendo una imagen de vista rápida...",
+"Quick preview picture": "Imagen de vista rápida",
+"Back to that draft": "De vuelta a ese borrador",
+"Quick preview": "Vista rápida",
+"Several changes at once are fine, e.g. move the umbrella onto the deck, turn the chairs to the pool, remove the string lights. You see the changes first; Confirm makes a new draft and this one stays.": "Puede pedir varios cambios a la vez, p. ej. pon la sombrilla en la cubierta, gira los camastros hacia la piscina, quita las luces de cadena. Primero ve los cambios; Confirmar hace un borrador nuevo y este se queda."
 },
 "patterns": [
 [

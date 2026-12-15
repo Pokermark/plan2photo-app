@@ -1,6 +1,6 @@
 /* Contractor Ops v8.19.0 (Phase 35), v8.25.0 / v8.26.1 (Phase 38): Rendering tab. Vanilla JS; uses app.js helpers ($, $$, esc, api, S, can, toast, fail).
    No AI needed: pick the job and options (the dropdowns come from the render service's own presets), Make Draft (fast,
-   800x450), look at it, then Approve & make Final (1920x1080). A final only ever runs from a finished, approved draft -
+   1280x720), look at it, then Approve & make Final (1920x1080). A final only ever runs from a finished, approved draft -
    the server enforces it. While anything is rendering the tab checks every few seconds. */
 "use strict";
 (function () {
@@ -218,6 +218,21 @@
     return '<a href="' + r.image_url + '" target="_blank" rel="noopener"><img class="' + cls + '" src="' + r.image_url + '" alt="' + esc(r.scene_label) + '" loading="lazy"></a>';
   }
 
+  /* v8.29.0: plain-language changes -> preview card -> Confirm makes a NEW draft (POST /v1/ai/confirm, logged in Assistant activity) */
+  function editCardHtml() {
+    const E = R.edit;
+    if (!E) return "";
+    if (E.message) return '<div class="rnrefcard rnedit"><b>Nothing to change yet</b><ul>' + E.message.split("\n").filter(Boolean).map(x => "<li>" + esc(x.replace(/^- /, "")) + "</li>").join("") + "</ul></div>";
+    const p = E.pending, lines = (p.detail || p.summary || "").split("\n").filter(Boolean);
+    let h = '<div class="rnrefcard rnedit"><b>' + esc(lines[0] || "") + "</b><ul>" + lines.slice(1).map(x => /:$/.test(x) ? '</ul><b>' + esc(x) + "</b><ul>" : "<li>" + esc(x.replace(/^- /, "")) + "</li>").join("") + "</ul>";
+    if (E.pic && E.pic.image_url) h += '<img class="rnimg" src="' + E.pic.image_url + '" alt="Quick preview">' + '<p class="fine">Quick preview (low quality, 640x360). Confirm makes the real draft.</p>';
+    else if (E.pic && E.pic.status === "failed") h += '<p class="rnerr">' + esc(E.pic.error || "The quick preview failed") + "</p>";
+    else if (E.pic) h += '<p class="fine"><span class="rnspin" aria-hidden="true"></span> <span>Making a quick preview picture...</span></p>';
+    h += '<div class="rnacts"><button type="button" class="primary" data-rn="editok">&#10003; Confirm</button><button type="button" data-rn="editno">Cancel</button>';
+    if (!E.restore && !E.pic) h += '<button type="button" data-rn="editpic">Quick preview picture</button>';
+    return h + "</div></div>";
+  }
+
   function renderCurrent() {
     const box = $("#rnCurrent");
     const d = R.cleared ? null : R.renders.find(r => r.id === R.current && r.stage === "draft") || R.renders.find(r => r.stage === "draft");
@@ -226,6 +241,10 @@
     R.current = d.id;
     let h = '<div class="rncur-h"><b>' + esc(d.scene_label) + '</b> <span class="rntag">Draft</span> <span class="fine">#' + d.id + " &middot; " + esc(d.created_by) + " &middot; " + esc(when(d.created_at)) + "</span></div>";
     if (d.note) h += '<p class="fine">' + esc(d.note) + "</p>";
+    if (d.revision_of) h += '<p class="fine"><span>Revision of draft</span> #' + d.revision_of + "</p>";
+    if (d.edits && d.edits.length && !(R.revInfo && R.revInfo.id === d.id)) h += '<details class="rnedits"><summary>Changes in this draft</summary><ul>' + d.edits.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></details>";
+    const newest = R.renders.find(r => r.stage === "draft");
+    if (mayMake() && newest && newest.id !== d.id && d.status === "succeeded") h += '<div class="rnacts"><button type="button" data-rn="restore" data-id="' + d.id + '">&#8630; Go back to this draft</button></div>';
     const ri = R.revInfo && R.revInfo.id === d.id ? R.revInfo : null;
     if (ri) h += '<div class="rnrefcard"><b>Changes made (revision of #' + ri.of + ")</b><ul>" + (ri.changed.length ? ri.changed : ["(see the options)"]).map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" +
       (ri.cannot_build.length ? "<b>The render service can't build</b><ul>" + ri.cannot_build.map(x => "<li>" + esc(x) + "</li>").join("") + '</ul><p class="fine">Left out of this draft. Ask the AI assistant to send it to Chief of Staff as a custom rendering.</p>' : "") +
@@ -243,7 +262,9 @@
     }
     if (mayMake() && !f && d.status !== "queued" && d.status !== "running") h += '<div class="rnrevise"><label class="rnfield"><span>Changes to make</span><textarea id="rnRevText" rows="2" maxlength="1000" placeholder="e.g. darker roof, add palm trees, make the door red">' + esc(R.revText) + '</textarea></label>' +
       '<div class="rnacts"><label class="btnlink">&#128206; Attach a marked-up photo<input type="file" id="rnRevFile" accept="image/*" hidden></label><span class="fine" id="rnRevPicked">' + esc(R.revFile ? R.revFile.name : "") + '</span>' +
-      '<button type="button" class="primary" data-rn="revise" data-id="' + d.id + '">Revise draft</button><span class="fine" id="rnRevBusy" role="status"></span></div></div>';
+      '<button type="button" class="primary" data-rn="revise" data-id="' + d.id + '">Preview changes</button><span class="fine" id="rnRevBusy" role="status"></span></div>' +
+      '<p class="fine">Several changes at once are fine, e.g. move the umbrella onto the deck, turn the chairs to the pool, remove the string lights. You see the changes first; Confirm makes a new draft and this one stays.</p>' +
+      '<div id="rnEditCard" aria-live="polite">' + editCardHtml() + '</div></div>';
     if (mayMake() && !f) h += '<div class="rnacts"><button type="button" class="danger" data-rn="discard" data-id="' + d.id + '">&#128465; Discard draft</button></div>';
     if (f) {
       h += '<div class="rnfinal"><div class="rncur-h"><span class="rntag ok">Final</span> <span class="fine">#' + f.id + " &middot; " +
@@ -324,6 +345,53 @@
         if (!fin && (R.current === id || !R.current)) { R.cleared = true; R.current = null; }
         await loadJob();
       } catch (e) { fail(e); b.disabled = false; }
+    } else if (b && b.dataset.rn === "revise" && !R.revFile) {
+      const text = ($("#rnRevText").value || "").trim();
+      if (!text) { toast("Write the changes to make, or attach a marked-up picture"); return; }
+      R.revText = text; b.disabled = true; $("#rnRevBusy").textContent = "Reading your changes...";
+      try {
+        const res = await api("/v1/renders/" + b.dataset.id + "/edit-preview", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ changes: text, lang: lang() }) });
+        R.edit = res.ok ? { pending: res.pending, pic: null } : { message: res.message };
+        $("#rnEditCard").innerHTML = editCardHtml();
+      } catch (e) { fail(e); }
+      b.disabled = false; $("#rnRevBusy").textContent = "";
+    } else if (b && b.dataset.rn === "restore") {
+      b.disabled = true;
+      try {
+        const res = await api("/v1/renders/" + b.dataset.id + "/restore-preview?lang=" + lang(), { method: "POST" });
+        R.edit = { pending: res.pending, pic: null, restore: true }; R.cleared = false;
+        const box = $("#rnEditCard");
+        if (box) box.innerHTML = editCardHtml(); else { $("#rnCurrent").insertAdjacentHTML("beforeend", '<div id="rnEditCard">' + editCardHtml() + "</div>"); }
+        $("#rnEditCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch (e) { fail(e); }
+      b.disabled = false;
+    } else if (b && (b.dataset.rn === "editok" || b.dataset.rn === "editno")) {
+      const ok = b.dataset.rn === "editok", pend = R.edit && R.edit.pending;
+      if (!pend) return;
+      b.disabled = true;
+      try {
+        const res = await api("/v1/ai/confirm", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action_id: pend.action_id, approve: ok, lang: lang() }) });
+        R.edit = null;
+        if (ok && res.result && res.result.id) { R.current = res.result.id; R.revText = ""; R.cleared = false; toast(pend.tool === "restore_render_draft" ? "Back to that draft" : "Revision started"); await loadJob(); }
+        else { const c = $("#rnEditCard"); if (c) c.innerHTML = ""; toast("Cancelled"); }
+      } catch (e) { fail(e); b.disabled = false; }
+    } else if (b && b.dataset.rn === "editpic") {
+      const pend = R.edit && R.edit.pending;
+      if (!pend) return;
+      b.disabled = true; R.edit.pic = { status: "queued" }; $("#rnEditCard").innerHTML = editCardHtml();
+      try {
+        await api("/v1/render-edits/" + pend.action_id + "/picture", { method: "POST" });
+        const t0 = Date.now();
+        while (R.edit && R.edit.pending === pend && Date.now() - t0 < 240000) {
+          await new Promise(r => setTimeout(r, 4000));
+          const st = await api("/v1/render-edits/" + pend.action_id + "/picture");
+          if (!R.edit || R.edit.pending !== pend) break;
+          R.edit.pic = st; $("#rnEditCard").innerHTML = editCardHtml();
+          if (st.status === "succeeded" || st.status === "failed") break;
+        }
+      } catch (e) { fail(e); if (R.edit) { R.edit.pic = null; $("#rnEditCard").innerHTML = editCardHtml(); } }
     } else if (b && b.dataset.rn === "revise") {
       const text = ($("#rnRevText").value || "").trim();
       if (!text && !R.revFile) { toast("Write the changes to make, or attach a marked-up picture"); return; }

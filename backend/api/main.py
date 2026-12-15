@@ -1632,6 +1632,74 @@ async def renders_revise(render_id: int, p: P, db: DB, actor: ACTOR, changes: An
                                    provider=provider, lang="es" if (lang or "").startswith("es") else "en", channel=actor[1])
 
 
+@v1.post("/renders/{render_id}/edit-preview", tags=["renderings"], dependencies=[_RMAKE],
+         summary="v8.29.0: plain-language changes to a draft -> a plain summary + a Confirm card (POST /v1/ai/confirm makes the new draft)")
+def renders_edit_preview(render_id: int, body: dict, p: P, db: DB):
+    from ..services import ai_assistant as _ai
+    text = str((body or {}).get("changes") or "").strip()
+    lang = "es" if str((body or {}).get("lang") or "").startswith("es") else "en"
+    _ai.CUR_LANG.set(lang)
+    _ai.CUR_PROMPT.set(text[:4000])
+    try:
+        out = _ai.run_tool(db, p, "grok", "revise_render", {"render_id": render_id, "changes": text, "lang": lang})
+    except ops.ValidationError as e:
+        db.rollback()
+        _ai.log_action(db, p, "revise_render", "failed", str(e)[:2000], {"render_id": render_id})
+        db.commit()
+        return {"ok": False, "message": str(e)}
+    db.commit()
+    return {"ok": True, **out}
+
+
+@v1.post("/renders/{render_id}/restore-preview", tags=["renderings"], dependencies=[_RMAKE],
+         summary="v8.29.0: go back to an earlier draft - a Confirm card (nothing is deleted or re-rendered)")
+def renders_restore_preview(render_id: int, p: P, db: DB, lang: Optional[str] = None):
+    from ..services import ai_assistant as _ai
+    _ai.CUR_LANG.set("es" if str(lang or "").startswith("es") else "en")
+    _ai.CUR_PROMPT.set(f"Go back to draft #{render_id} (Rendering tab)")
+    out = _ai.run_tool(db, p, "grok", "restore_render_draft", {"render_id": render_id})
+    db.commit()
+    return {"ok": True, **out}
+
+
+def _edit_row(db, p, action_id: str):
+    row = db.get(m.AiPendingAction, str(action_id or ""))
+    if row is None or row.company_id != p.company_id or row.user_id != p.user_id or row.tool != "revise_render":
+        raise ops.NotFoundError("That change preview was not found for your login")
+    return row
+
+
+@v1.post("/render-edits/{action_id}/picture", tags=["renderings"], dependencies=[_RMAKE],
+         summary="v8.29.0: a quick low-sample picture (640x360) of a change preview before Confirm (not saved as a draft)")
+def render_edit_picture(action_id: str, p: P, db: DB):
+    from ..services import ai_assistant as _ai
+    row = _edit_row(db, p, action_id)
+    if row.status != "pending":
+        raise ops.ConflictError(f"That change preview was already {row.status}")
+    prm = dict(row.params or {})
+    res = rendering.preview_submit(prm["scene_type"], prm["_spec"])
+    prm["_preview_sid"] = res["service_job_id"]
+    row.params = prm
+    _ai.log_action(db, p, "revise_render", "read", f"quick preview picture for draft #{prm.get('render_id')}", {"render_id": prm.get("render_id")}, row.id)
+    db.commit()
+    return {"ok": True, "status": res["status"]}
+
+
+@v1.get("/render-edits/{action_id}/picture", tags=["renderings"], dependencies=[_RMAKE],
+        summary="v8.29.0: the quick preview picture's status, or the PNG once it is ready (?image=1)")
+def render_edit_picture_get(action_id: str, p: P, db: DB, image: int = 0):
+    row = _edit_row(db, p, action_id)
+    sid = (row.params or {}).get("_preview_sid")
+    if not sid:
+        raise ops.NotFoundError("No quick preview picture was asked for")
+    st = rendering.preview_status(sid)
+    if image and st["status"] == "succeeded":
+        data, mime = rendering.preview_image(sid)
+        return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=600"})
+    return {"status": st["status"], "error": st.get("error"),
+            "image_url": f"/v1/render-edits/{action_id}/picture?image=1" if st["status"] == "succeeded" else None}
+
+
 @v1.delete("/renders/{render_id}", tags=["renderings"], dependencies=[_RMAKE],
            summary="Discard an unwanted draft (removes it from the job's list). A draft that has a final is kept; a final is only "
                    "deleted with ?confirm_final=true (its copy in Job Photos stays).")

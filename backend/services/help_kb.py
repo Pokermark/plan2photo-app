@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 KB = Path(__file__).resolve().parent.parent / "knowledge"
-FILES = ("guide.md", "costcodes.md", "glossary.md", "architecture.md", "readme_features.md")
+FILES = ("guide.md", "costcodes.md", "glossary.md", "architecture.md", "readme_features.md", "rendering_edits.md")
 STOP = set("a an the and or of to in on for is are be do does how what where when which who why can i we my our it this that with "
            "from by at as me you your if then than there their them so not no yes into about should would will get got make mean means "
            "meaning use using need want please tell show "
@@ -34,6 +34,9 @@ ES = {  # Spanish -> English query words (accents stripped)
     "presupuestos": "estimates budgets", "marcar": "clock", "entrada": "in", "salida": "out", "semana": "week", "alerta": "alert",
     "alertas": "alerts", "excedido": "over", "materiales": "material", "mano": "labor", "equipo": "equipment", "sobrefacturacion": "overbilling",
     "subfacturacion": "underbilling", "ayudante": "assistant", "asistente": "assistant", "terminar": "finish", "guardar": "save",
+    "renderizado": "rendering", "render": "rendering", "borrador": "draft", "borradores": "drafts", "sombrilla": "umbrella",
+    "camastros": "chaise lounges", "piscina": "pool", "alberca": "pool", "luces": "lights", "deshacer": "undo go back", "volver": "go back",
+    "cambios": "changes", "anterior": "earlier previous", "reglas": "rules", "techo": "roof", "paleta": "palette", "camara": "camera", "vista": "view",
 }
 
 

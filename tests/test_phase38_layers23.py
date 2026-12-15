@@ -96,7 +96,7 @@ def test_sketch_is_read_into_fields_listed_and_kept_as_a_job_photo(login, monkey
     assert d["options"]["roof_pitch"] == 6.0 and d["options"]["facade_color"] == "#9AA88E"
     assert d["read"][0].startswith("width 40 ft") and d["guessed"] == ["eave height left at the standard 14 ft"]
     assert d["unclear"] == ["window count"]
-    for needle in ("Draft rendering (800x450", "sage green", "width 40 ft (front dimension)", "eave height left"):
+    for needle in ("Draft rendering (1280x720", "sage green", "width 40 ft (front dimension)", "eave height left"):
         assert needle in d["summary"], needle
     # the picture went to the model with vision, and the instructions with it
     msg = vis.calls[0]["messages"][0]["content"]

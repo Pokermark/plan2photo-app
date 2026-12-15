@@ -1639,6 +1639,10 @@ class RenderJob(Base):
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # v8.29.0: plain-language edits - a revision is a NEW draft pointing at the draft it came from; edits = the plain list of
+    # changes (None for a draft made from the dropdowns). A draft with edits keeps its full edited scene in spec.
+    revision_of: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    edits: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     job: Mapped[Job] = relationship()
 
 

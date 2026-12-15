@@ -138,6 +138,66 @@ def x_custom_render(db, p, provider, a):
     return cr.create(db, p, ai.actor_name(p, provider), "ai", **a)
 
 
+def _draft_for(db, p, a) -> m.RenderJob:
+    if a.get("render_id"):
+        r = rendering._get(db, p.company_id, int(a["render_id"]))
+    else:
+        job = _job(db, p.company_id, a)
+        r = db.scalar(select(m.RenderJob).where(m.RenderJob.company_id == p.company_id, m.RenderJob.job_id == job.id,
+                                                m.RenderJob.stage == "draft").order_by(m.RenderJob.id.desc()))
+        if r is None:
+            raise ops.NotFoundError(ai.T("That job has no drafts yet - make one on the Rendering tab first",
+                                         "Ese trabajo aún no tiene borradores - haga uno en la pestaña Renderizado primero"))
+    if r.stage != "draft":
+        raise ops.ValidationError(ai.T("Finals are never changed - pick the draft (a person approves one draft as the final)",
+                                       "Los finales no se cambian - elija el borrador (una persona aprueba un borrador como final)"))
+    return r
+
+
+def d_revise_render(db, p, a):
+    """v8.29.0: plain-language changes to a draft -> a plain summary; Confirm starts a NEW draft revision."""
+    from . import render_edit as re_
+    r = _draft_for(db, p, a)
+    if r.status in ("queued", "running"):
+        raise ops.ConflictError(ai.T("Wait for this draft to finish first", "Espere a que termine este borrador"))
+    text = str(a.get("changes") or "").strip()[:1500]
+    if not text:
+        raise ops.ValidationError(ai.T("Say what to change", "Diga qué cambiar"))
+    lang = "es" if str(a.get("lang") or ai.CUR_LANG.get()).lower().startswith("es") else "en"
+    pl = re_.plan(r.scene_type, dict(r.spec or {}), text, lang, llm=re_.llm_ops())
+    job = r.job
+    label = rendering.SCENE_LABELS.get(r.scene_type, rendering._words(r.scene_type))
+    title = (f"Revisar el borrador #{r.id} ({label}) del trabajo {job.job_number} - {job.name}" if lang == "es"
+             else f"Revise draft #{r.id} ({label}) for job {job.job_number} - {job.name}")
+    summary = re_.summary_text(pl, title, lang)
+    if not pl["has_changes"]:
+        raise ops.ValidationError(summary)
+    clean = {"render_id": r.id, "job_id": r.job_id, "scene_type": r.scene_type, "_spec": pl["spec"], "size": list(pl["size"]),
+             "edits": (pl["lines"] + pl["rules"])[:40], "note": text[:300], "lang": lang}
+    return summary, clean
+
+
+def x_revise_render(db, p, provider, a):
+    return rendering.submit_revision(db, p, ai.actor_name(p, provider), "ai", render_id=int(a["render_id"]), spec=a["_spec"],
+                                     size=tuple(a.get("size") or (1280, 720)), note=a.get("note"), edits=a.get("edits"))
+
+
+def d_restore_draft(db, p, a):
+    r = _draft_for(db, p, a)
+    if r.status != "succeeded":
+        raise ops.ConflictError(ai.T("That draft has no finished picture to go back to", "Ese borrador no tiene imagen terminada"))
+    job = r.job
+    text = ai.T(f"Go back to draft #{r.id} for job {job.job_number} - {job.name}: a new current draft with that picture and scene. "
+                "Nothing is deleted and nothing re-renders.",
+                f"Volver al borrador #{r.id} del trabajo {job.job_number} - {job.name}: un borrador actual nuevo con esa imagen y escena. "
+                "No se borra nada y no se vuelve a renderizar.")
+    return text, {"render_id": r.id, "job_id": r.job_id}
+
+
+def x_restore_draft(db, p, provider, a):
+    return rendering.restore(db, p, ai.actor_name(p, provider), "ai", int(a["render_id"]))
+
+
 _O, _I, _S = ai._OBJ, ai._INT, ai._STR
 TOOLS = {
     "render_options": {"perms": ("renders.view",), "fn": t_render_options,
@@ -164,6 +224,23 @@ TOOLS = {
                                            "guessed": {"type": "array", "items": {"type": "string"},
                                                        "description": "Values you had to guess (not stated by the user or the picture)"}},
                                           ["scene_type"])},
+    "revise_render": {"perms": ("renders.create",), "confirm": True, "describe": d_revise_render, "execute": x_revise_render,
+                      "desc": "Change a DRAFT rendering from plain words, EN or ES, several changes at once: move / turn / remove / add "
+                              "objects (umbrella onto the deck, chairs facing the pool, remove string lights, add two chaises), plant "
+                              "depth, colors and materials (pool deck travertine, navy umbrella, matte coping), time of day and sky, "
+                              "camera / view, layout, palette, roof type and color, any scene option, full resolution. Pass the user's "
+                              "words unchanged in changes. The Confirm card lists every change plus Mark's standing render rules; "
+                              "Confirm makes a NEW draft (the old one stays, so it can be brought back). Never a final. Requests that "
+                              "need a new 3D model or a generator rebuild (thinner banana stalks, a more natural waterfall shape) are "
+                              "listed as not possible - Chief of Staff handles those; don't offer to send them anywhere.",
+                      "params": _O({"render_id": _I("Draft rendering id (default: the job's latest draft)"),
+                                    "job_id": _I("Job id"), "job": _S("Job number or name when the id is not known"),
+                                    "changes": _S("The user's change request, word for word"),
+                                    "lang": _S("en or es", enum=["en", "es"])}, ["changes"])},
+    "restore_render_draft": {"perms": ("renders.create",), "confirm": True, "describe": d_restore_draft, "execute": x_restore_draft,
+                             "desc": "Go back (undo) to an earlier DRAFT rendering: makes it the current draft again as a new draft row "
+                                     "with the same picture and scene. Nothing is deleted or re-rendered. The user taps Confirm.",
+                             "params": _O({"render_id": _I("The earlier draft's rendering id")}, ["render_id"])},
     "request_custom_render": {"perms": ("renders.create",), "confirm": True, "describe": d_custom_render, "execute": x_custom_render,
                               "desc": "ONLY when the render service truly can't build what the user wants (a one-off feature or "
                                       "custom geometry that no render_options field expresses) AND the user said yes to sending it to "

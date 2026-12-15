@@ -115,9 +115,9 @@ def test_revise_box_is_under_current_draft_in_both_languages():
     js = (ROOT / "frontend" / "rendering.js").read_text()
     D = (ROOT / "frontend" / "i18n_dict.js").read_text()
     cur = js[js.index("function renderCurrent"):js.index("function renderGallery")]
-    assert 'id="rnRevText"' in cur and "Changes to make" in cur and "Revise draft" in cur and "e.g. darker roof, add palm trees, make the door red" in cur
+    assert 'id="rnRevText"' in cur and "Changes to make" in cur and "Preview changes" in cur and "e.g. darker roof, add palm trees, make the door red" in cur
     assert 'id="rnRevFile"' in cur and "/revise" in js and "still in the Gallery" in cur
-    for en in ("Changes to make", "Revise draft", "📎 Attach a marked-up photo", "Revision started", "Draft revised"):
+    for en in ("Changes to make", "Revise draft", "Preview changes", "📎 Attach a marked-up photo", "Revision started", "Draft revised"):
         assert json.dumps(en, ensure_ascii=False) + ":" in D, en
 
 

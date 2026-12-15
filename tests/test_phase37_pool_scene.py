@@ -71,7 +71,7 @@ def test_pool_draft_sends_the_picked_options_at_draft_size(login, monkeypatch):
     sent = svc.posts()[0]
     assert sent["scene_type"] == "backyard_pool"
     spec = sent["spec"]
-    assert (spec["resolution_x"], spec["resolution_y"]) == (800, 450)
+    assert (spec["resolution_x"], spec["resolution_y"]) == (1280, 720)
     for k, v in opts.items():
         assert spec[k] == v, k
 
@@ -123,7 +123,7 @@ def test_lighting_and_fire_water_options_8_22(login, monkeypatch):
     d = pm.post("/v1/renders/draft", json={"job_id": a_job(pm)["id"], "scene_type": "backyard_pool", "options": opts})
     assert d.status_code == 200, d.text
     spec = svc.posts()[0]["spec"]
-    assert (spec["resolution_x"], spec["resolution_y"]) == (800, 450)
+    assert (spec["resolution_x"], spec["resolution_y"]) == (1280, 720)
     assert spec["pool_led"] == "teal" and spec["fire_feature"] == "fire_pit_seating" and spec["water_feature"] == "laminar_arcs"
     assert spec["string_lights"] is True and spec["step_bench_lights"] is False and spec["time_of_day"] == "dusk"
     bad = pm.post("/v1/renders/draft", json={"job_id": a_job(pm)["id"], "scene_type": "backyard_pool", "options": {"fire_feature": "lava"}})

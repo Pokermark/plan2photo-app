@@ -34,10 +34,10 @@ from . import operations as ops
 DEFAULT_URL = "https://arch-render-plugin-production.up.railway.app"
 HTTP_TIMEOUT = 30
 PRESET_TTL = 600
-# Two-stage workflow (architectural-rendering-assets skill, plugin v0.4.0 quality presets): draft 800x450 / 16 samples,
-# final 1920x1080 / 128 samples. Only the keys the deployed service's schema has are sent.
+# Two-stage workflow (architectural-rendering-assets skill, plugin v0.4.0 quality presets): draft 1280x720 / 16 samples
+# (v8.29.0, Mark's rule; was 800x450), final 1920x1080 / 128 samples. Only the keys the deployed service's schema has are sent.
 STAGES = {
-    "draft": {"quality": "draft", "resolution_x": 800, "resolution_y": 450, "samples": 16, "adaptive_threshold": 0.08},
+    "draft": {"quality": "draft", "resolution_x": 1280, "resolution_y": 720, "samples": 16, "adaptive_threshold": 0.08},
     "final": {"quality": "final", "resolution_x": 1920, "resolution_y": 1080, "samples": 128, "adaptive_threshold": 0.025},
 }
 CONTROLLED = {"palette", "quality", "resolution_x", "resolution_y", "samples", "adaptive_threshold", "device"}
@@ -367,7 +367,8 @@ def serialize(r: m.RenderJob, job: Optional[m.Job] = None, final_of: Optional[di
            "finished_at": _iso(r.finished_at), "approved_by": r.approved_by, "approved_at": _iso(r.approved_at), "photo_id": r.photo_id,
            "elapsed_s": round((now - started).total_seconds()) if started and r.status not in TERMINAL else None,
            "typical_s": avg, "image_url": f"/v1/renders/{r.id}/image" if r.status == "succeeded" else None,
-           "download_url": f"/v1/renders/{r.id}/image?download=1" if r.status == "succeeded" else None}
+           "download_url": f"/v1/renders/{r.id}/image?download=1" if r.status == "succeeded" else None,
+           "revision_of": r.revision_of, "edits": r.edits}
     if r.stage == "draft":
         out["final"] = final_of
     return out
@@ -385,21 +386,33 @@ def _final_for(db: Session, draft: m.RenderJob) -> Optional[m.RenderJob]:
         m.RenderJob.draft_id == draft.id, m.RenderJob.status != "failed").order_by(m.RenderJob.id.desc()))
 
 
+def edited_spec(spec: dict, stage: str, size: Optional[tuple] = None) -> dict:
+    """v8.29.0: an edited scene (from POST /v1/scenes/edit) with this stage's quality settings (and an optional draft size)."""
+    out = {k: v for k, v in (spec or {}).items() if k not in STAGES[stage]}
+    out.update(STAGES[stage])
+    if size and stage == "draft":
+        out["resolution_x"], out["resolution_y"] = int(size[0]), int(size[1])
+    return out
+
+
 def _submit(db: Session, p, actor: str, channel: str, *, job: m.Job, scene_type: str, opts: dict, stage: str,
-            raw: dict, note: Optional[str], draft: Optional[m.RenderJob] = None) -> m.RenderJob:
-    spec = stage_spec(raw, scene_type, opts, stage)
+            raw: dict, note: Optional[str], draft: Optional[m.RenderJob] = None, spec_override: Optional[dict] = None,
+            revision_of: Optional[int] = None, edits: Optional[list] = None) -> m.RenderJob:
+    spec = spec_override if spec_override is not None else stage_spec(raw, scene_type, opts, stage)
     res = _call("POST", "/v1/renders", {"scene_type": scene_type, "spec": spec, "sync": False})
     r = m.RenderJob(company_id=p.company_id, job_id=job.id, stage=stage, draft_id=draft.id if draft else None, scene_type=scene_type,
                     options=opts, spec=spec, note=(note or "").strip()[:300] or None, service_job_id=str(res.get("job_id") or ""),
                     status=str(res.get("status") or "queued"), error=res.get("error"), width=spec.get("resolution_x"),
-                    height=spec.get("resolution_y"), created_by_user_id=getattr(p, "user_id", None), created_by=actor[:120], channel=channel)
+                    height=spec.get("resolution_y"), created_by_user_id=getattr(p, "user_id", None), created_by=actor[:120], channel=channel,
+                    revision_of=revision_of, edits=edits)
     db.add(r)
     db.flush()
     if not r.service_job_id:
         r.status, r.error = "failed", "The render service did not return a job id"
     ops.audit(db, p.company_id, f"render.{stage}", "render", r.id, actor, channel,
               {"job_id": job.id, "scene_type": scene_type, "options": opts, "size": f"{r.width}x{r.height}",
-               "service_job_id": r.service_job_id, **({"draft_id": draft.id} if draft else {})})
+               "service_job_id": r.service_job_id, **({"draft_id": draft.id} if draft else {}),
+               **({"revision_of": revision_of, "edits": (edits or [])[:30]} if revision_of else {})})
     return r
 
 
@@ -428,11 +441,13 @@ def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "we
     if existing is not None:
         raise ops.ConflictError(f"This draft already has a final (rendering #{existing.id}, {existing.status})")
     raw = _raw_presets()
-    opts = clean_options(raw, draft.scene_type, draft.options)
+    edited = draft.edits is not None and bool(draft.spec)
+    opts = dict(draft.options or {}) if edited else clean_options(raw, draft.scene_type, draft.options)
     draft.approved_by, draft.approved_at = actor[:120], datetime.now(timezone.utc)
     ops.audit(db, p.company_id, "render.approve", "render", draft.id, actor, channel, {"job_id": draft.job_id})
     r = _submit(db, p, actor, channel, job=draft.job, scene_type=draft.scene_type, opts=opts, stage="final", raw=raw,
-                note=draft.note, draft=draft)
+                note=draft.note, draft=draft, spec_override=edited_spec(draft.spec, "final") if edited else None,
+                edits=draft.edits if edited else None)
     db.commit()
     return serialize(r, draft.job)
 
@@ -559,3 +574,59 @@ def activity(db: Session, p, job_id: Optional[int] = None, limit: int = 100) -> 
 
 
 # Ask AI hook (optional): services/ai_render.py registers request_render_draft / render_options with ai_assistant.
+
+
+# ----------------------------------------------------------------------------- v8.29.0: plain-language revisions + going back
+def submit_revision(db: Session, p, actor: str, channel: str, *, render_id: int, spec: dict, size: Optional[tuple] = None,
+                    note: Optional[str] = None, edits: Optional[list] = None) -> dict:
+    """A NEW draft from an edited scene (render_edit.plan). The draft it came from is left exactly as it was."""
+    src = _get(db, p.company_id, render_id)
+    if src.stage != "draft":
+        raise ops.ValidationError("Only a draft can be revised - finals stay as they are")
+    r = _submit(db, p, actor, channel, job=src.job, scene_type=src.scene_type, opts=dict(src.options or {}), stage="draft", raw={},
+                note=note if note is not None else src.note, spec_override=edited_spec(spec, "draft", size), revision_of=src.id,
+                edits=list(edits or []))
+    db.commit()
+    return serialize(r, src.job)
+
+
+def restore(db: Session, p, actor: str, channel: str, render_id: int) -> dict:
+    """Go back to an earlier draft: a NEW draft row with that draft's scene and picture (nothing re-renders, nothing is deleted)."""
+    src = _get(db, p.company_id, render_id)
+    if src.stage != "draft":
+        raise ops.ValidationError("Pick a draft to go back to")
+    if src.status != "succeeded" or not src.image_bytes:
+        raise ops.ConflictError("That draft has no finished picture to go back to")
+    now = datetime.now(timezone.utc)
+    r = m.RenderJob(company_id=src.company_id, job_id=src.job_id, stage="draft", scene_type=src.scene_type, options=dict(src.options or {}),
+                    spec=dict(src.spec or {}), note=(f"Back to draft #{src.id}. " + (src.note or ""))[:300], service_job_id=src.service_job_id,
+                    status="succeeded", width=src.width, height=src.height, render_seconds=0.0, image_bytes=src.image_bytes,
+                    image_mime=src.image_mime, created_by_user_id=getattr(p, "user_id", None), created_by=actor[:120], channel=channel,
+                    revision_of=src.id, edits=list(src.edits) if src.edits is not None else None, created_at=now, finished_at=now)
+    db.add(r)
+    db.flush()
+    ops.audit(db, p.company_id, "render.restore", "render", r.id, actor, channel, {"job_id": src.job_id, "restored_from": src.id})
+    db.commit()
+    return serialize(r, src.job)
+
+
+PREVIEW = {"quality": "draft", "resolution_x": 640, "resolution_y": 360, "samples": 8, "adaptive_threshold": 0.12}
+
+
+def preview_submit(scene_type: str, spec: dict) -> dict:
+    """A quick low-sample picture of an edit BEFORE Confirm (640x360, 8 samples). Not saved as a draft."""
+    _need_key()
+    sp = {k: v for k, v in (spec or {}).items() if k not in PREVIEW}
+    sp.update(PREVIEW)
+    res = _call("POST", "/v1/renders", {"scene_type": scene_type, "spec": sp, "sync": False})
+    return {"service_job_id": str(res.get("job_id") or ""), "status": str(res.get("status") or "queued")}
+
+
+def preview_status(service_job_id: str) -> dict:
+    res = _call("GET", f"/v1/renders/{service_job_id}")
+    return {"status": str(res.get("status") or "queued"), "error": res.get("error")}
+
+
+def preview_image(service_job_id: str) -> tuple[bytes, str]:
+    data, mime = _call("GET", f"/v1/renders/{service_job_id}/image", raw=True)
+    return data, (mime or "image/png").split(";")[0]

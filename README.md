@@ -6,6 +6,10 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.29.0 - Render edits in plain words (Dec 15, 2026)
+
+Under a draft rendering (or in Ask AI), type changes in English or Spanish - several at once - and tap Preview changes: the card lists every change plus Mark's standing render rules (muhly about 2/3 buried, furniture on the deck, matte pool edges, no string lights, chaises face the pool, 1280x720 drafts). Confirm makes a new draft revision; "Go back to this draft" brings back any earlier one. What can change is read from the render service at run time (GET /v1/edit/manifest, arch-render-plugin v0.15.0) and the edit runs there (POST /v1/scenes/edit). Model / generator rebuilds are listed as not possible - Chief of Staff handles those. Details: docs/CHANGELOG-v8.29.0.md.
+
 ## v8.28.0 - Ask AI does the whole program (Dec 15, 2026)
 
 PO change-order log (calculated committed cost), one-tap bank fee/interest entry from an imported statement, 941 / W-2 / MS 89-140 worksheet PDFs, 90% / 100% budget alerts (incl. committed), the Calhoun Field daily log (offline), and Spanish for GL / CSI labels. Ask AI can now do every task through the same permission-checked services: every change is a preview card plus Confirm, voids need two confirmations, nothing is deleted, and every action is logged (Setup > Assistant activity). Knowledge base in backend/knowledge/ (regenerate with `python -m backend.knowledge.build`). Details: docs/CHANGELOG-v8.28.0.md.
@@ -612,7 +616,7 @@ earned revenue and over / under billing are pre-tax.
 
 - New Rendering tab (Security Groups: "Renderings - see" for everyone who should look; "Renderings - Make Draft / Approve & make Final" needs the Save right). Owners and PMs can render; superintendents and bookkeepers can look; field crews can't see it.
 - Pick the job and what to render (Gulf Coast home exterior, kitchen, bathroom or living room). Every dropdown and number range comes from the render service's own presets (GET /v1/presets on arch-render-plugin), so the tab only offers what the service accepts.
-- Make Draft = fast 800x450 / 16 samples. Look at it, then Approve & make Final = 1920x1080 / 128 samples with the exact same options. The server refuses a final unless the draft finished, and allows one final per draft (Mark's rule, to save render cost).
+- Make Draft = fast 1280x720 / 16 samples (v8.29.0; was 800x450). Look at it, then Approve & make Final = 1920x1080 / 128 samples with the exact same options. The server refuses a final unless the draft finished, and allows one final per draft (Mark's rule, to save render cost).
 - While a render runs the tab checks every 4 seconds (status: waiting in line / rendering / done / failed, elapsed time, and "usually about" once this company has finished renders). Pictures are kept in the database; finals are also saved to the job's Job Photos (type Other). Download links on every finished picture.
 - Render log: who started, approved and finished each rendering and when (audit log entries render.draft / approve / final / done / failed / saved).
 - Ask AI (optional): render_options and request_render_draft (Confirm card). The AI can't start a final.
