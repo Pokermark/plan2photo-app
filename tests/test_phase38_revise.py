@@ -119,3 +119,21 @@ def test_revise_box_is_under_current_draft_in_both_languages():
     assert 'id="rnRevFile"' in cur and "/revise" in js and "still in the Gallery" in cur
     for en in ("Changes to make", "Revise draft", "📎 Attach a marked-up photo", "Revision started", "Draft revised"):
         assert json.dumps(en, ensure_ascii=False) + ":" in D, en
+
+
+def test_reader_falls_back_to_the_next_provider_when_one_errors(login, monkeypatch):
+    from backend.services import ai_assistant as ai
+    FakeService(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-claude")
+    seen = []
+
+    def post(url, headers, payload, timeout=60):
+        seen.append(url)
+        if "anthropic" in url:
+            raise ai.AIError("model retired (404)", 502)
+        return {"choices": [{"message": {"content": json.dumps({"scene_type": "exterior_commercial", "options": {"building_type": "metal shop"}, "read": ["x"]})}}]}
+    monkeypatch.setattr(ai, "_http_post", post)
+    pm = login("pm")
+    r = pm.post("/v1/renders/reference", data={"job_id": str(a_job(pm)["id"]), "provider": "claude", "instructions": "a metal shop"})
+    assert r.status_code == 200, r.text
+    assert r.json()["provider"] == "grok" and any("anthropic" in u for u in seen) and r.json()["options"]["building_type"] == "metal_shop"

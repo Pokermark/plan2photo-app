@@ -27,7 +27,7 @@ from . import rendering
 
 MAX_FILES = 4
 MAX_PDF_BYTES = 25 * 1024 * 1024
-READER_ORDER = ("claude", "chatgpt", "grok")
+READER_ORDER = ("grok", "claude", "chatgpt")
 
 
 def provider_for(requested: Optional[str]) -> str:
@@ -119,6 +119,18 @@ def _ask(pid: str, prompt: str, images: list[tuple[bytes, str]]) -> dict:
     return out if isinstance(out, dict) else {}
 
 
+def ask_any(pid: str, prompt: str, images: list[tuple[bytes, str]]) -> tuple[dict, str]:
+    """Ask the chosen provider; if it errors (a retired model, a bad key) try the other configured ones. -> (answer, provider used)."""
+    order = [pid] + [x for x in READER_ORDER if x != pid and ai.provider_key(x)]
+    err = None
+    for p in order:
+        try:
+            return _ask(p, prompt, images), p
+        except ai.AIError as e:
+            err = e
+    raise err
+
+
 def _lines(v: Any) -> list[str]:
     return [str(x)[:200] for x in (v or []) if str(x).strip()][:20] if isinstance(v, list) else []
 
@@ -144,7 +156,7 @@ def read_reference(db: Session, p, actor: str, *, job_id, files: list[tuple[str,
         ph = photo_svc.upload(db, p, actor, job_id=job.id, photo=(img, mime), category="other",
                               caption=f"Rendering reference - {kind}: {name}"[:500])
         saved.append({"photo_id": ph["id"], "image_url": ph.get("image_url"), "name": name, "kind": kind})
-    got = _ask(pid, _prompt(raw, scene_type, instructions, suggest_colors), images)
+    got, pid = ask_any(pid, _prompt(raw, scene_type, instructions, suggest_colors), images)
     scene = str(got.get("scene_type") or scene_type or "")
     if scene not in (raw.get("scene_types") or {}):
         scene = scene_type if scene_type in (raw.get("scene_types") or {}) else "exterior_gulf_coast"
@@ -222,7 +234,7 @@ def revise_draft(db: Session, p, actor: str, render_id: int, *, changes: str, fi
         ph = photo_svc.upload(db, p, actor, job_id=d.job_id, photo=(img, mime), category="other",
                               caption=f"Rendering revision - {kind}: {name}"[:500])
         saved.append({"photo_id": ph["id"], "image_url": ph.get("image_url"), "name": name, "kind": kind})
-    got = _ask(pid, _revise_prompt(raw, scene, d.options or {}, changes), images)
+    got, pid = ask_any(pid, _revise_prompt(raw, scene, d.options or {}, changes), images)
     inc = got.get("options") if isinstance(got.get("options"), dict) else {}
     notes = []
     try:
