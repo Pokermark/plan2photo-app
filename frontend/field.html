@@ -67,6 +67,14 @@
     <button type="button" class="big" id="btnPhoto"><span class="ico" aria-hidden="true">&#128247;</span><span>Photo</span></button>
     <button type="button" class="big" id="btnNote"><span class="ico" aria-hidden="true">&#128221;</span><span>Note</span></button>
   </div>
+  <section class="myweek" id="myWeek" aria-live="polite">
+    <div class="wkhead"><button type="button" class="wknav" id="wkPrev" aria-label="Previous week">&#9664;</button>
+      <div class="wktitle"><h2 id="wkTitle">My hours this week</h2><small id="wkRange" data-no-i18n></small></div>
+      <button type="button" class="wknav" id="wkNext" aria-label="Next week" disabled>&#9654;</button></div>
+    <div class="wktotal" id="wkTotal" data-no-i18n></div>
+    <ul class="wkdays" id="wkDays" data-no-i18n></ul>
+    <p class="wknote" id="wkNote" data-no-i18n></p>
+  </section>
   <section class="recent">
     <h2>My recent entries</h2>
     <ul id="recentList" class="rlist"></ul>

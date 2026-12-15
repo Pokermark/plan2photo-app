@@ -237,6 +237,8 @@
     if (!keepInputs || d.id) $("#recBal").value = d.id ? d.statement_balance : ($("#recBal").value || "");
     $("#recBeg").value = d.beginning_balance; $("#recBeg").disabled = d.beginning_locked;
     drawRec();
+    if (P.imp && (P.imp.cash_account !== +acct || P.imp.statement_date !== d.statement_date)) P.imp = null;
+    drawImport();
     renderHist().catch(fail);
   }
   function recCalc() {
@@ -273,6 +275,60 @@
     toast(finalize ? L("Reconciliation finished") : L("Reconciliation saved"));
     if (finalize) { $("#recBal").value = ""; await renderRec(false); if (d.id) openPdf(api("/v1/bankrec/" + d.id + "/report.pdf")).catch(fail); }
     else { P.rec = d; drawRec(); renderHist().catch(fail); }
+  }
+  /* v8.27.0: bank statement import - read the file, match it on the server (read only), tick the matches here */
+  async function importStatement(file) {
+    if (!P.rec) return;
+    if (!$("#recDate").value) { toast(L("Pick the statement date first"), true); return; }
+    if (file.size > 2000000) { toast(L("The file is too large (2 MB max). Download a shorter date range from your bank."), true); return; }
+    const text = await file.text();
+    const d = await api("/v1/bankrec/import", { method: "POST", headers: JSONH, body: JSON.stringify({ cash_account: +$("#recAcct").value,
+      statement_date: $("#recDate").value, text, filename: file.name, rec_id: P.rec.id || null }) });
+    P.imp = d;
+    drawImport();
+  }
+  function drawImport() {
+    const d = P.imp, box = $("#recImport");
+    if (!d) { box.hidden = true; box.innerHTML = ""; return; }
+    const known = new Set(P.rec.lines.map(l => l.line_id));
+    const sure = d.sure_line_ids.filter(i => known.has(i)), check = d.check_line_ids.filter(i => known.has(i));
+    let h = "<div class='rec-imp-head'><b>" + esc(L("Bank statement")) + "</b> <span class='fine'>" + esc(d.format.toUpperCase()) + "</span>" +
+      "<button type='button' class='ghost sm' id='recImpClose'>" + esc(L("Close")) + "</button></div>";
+    h += "<div class='acct-kpis'>" + kpi(L("Bank lines"), String(d.bank_lines)) + kpi(L("Matched"), String(d.matched_sure), "acct-ok") +
+      kpi(L("Check these"), String(d.matched_check), d.matched_check ? "acct-warn" : "") +
+      kpi(L("Not in the books"), String(d.unmatched_bank), d.unmatched_bank ? "acct-neg" : "acct-ok") +
+      kpi(L("Bank deposits"), money(d.bank_deposits)) + kpi(L("Bank payments"), money(d.bank_payments)) +
+      (d.ending_balance != null ? kpi(L("Bank ending balance"), money(d.ending_balance)) : "") + "</div>";
+    h += "<div class='rec-imp-acts'>";
+    if (sure.length) h += "<button type='button' class='primary sm' id='recImpSure'>" + "<span>" + esc(L("Tick the matched items")) + "</span> (" + sure.length + ")</button> ";
+    if (check.length) h += "<button type='button' class='ghost sm' id='recImpAll'>" + "<span>" + esc(L("Tick matched + check these")) + "</span> (" + (sure.length + check.length) + ")</button> ";
+    if (d.ending_balance != null) h += "<button type='button' class='ghost sm' id='recImpBal'>" + esc(L("Use the bank ending balance")) + "</button>";
+    h += "</div>";
+    if (d.after_statement_date) h += "<p class='fine'><span>" + esc(L("Lines dated after the statement date were left out:")) + "</span> " + d.after_statement_date + "</p>";
+    const badge = r => !r.match ? "<span class='tag rejected'>" + esc(L("Not in the books")) + "</span>" :
+      r.match.sure ? "<span class='tag approved'>" + esc(L("Matched")) + "</span>" : "<span class='tag submitted'>" + esc(L("Check it")) + "</span>";
+    const why = m => m.how === "check" ? L("same check number and amount") : m.how === "check_amount_differs" ? L("same check number, different amount") :
+      (m.days_apart === 0 ? "<span>" + esc(L("same amount, same day")) + "</span>" : "<span>" + esc(L("same amount")) + "</span>, " + m.days_apart + " <span>" + esc(L("days apart")) + "</span>");
+    h += "<div class='tablewrap'><table class='costing gl-table rec-imp-table'><thead><tr><th>" + esc(L("Bank date")) + "</th><th>" + esc(L("Bank description")) +
+      "</th><th class='num'>" + esc(L("Amount")) + "</th><th>" + esc(L("Match in the books")) + "</th></tr></thead><tbody>";
+    for (const r of d.rows) {
+      const m = r.match;
+      h += "<tr><td>" + esc(r.date) + "</td><td>" + esc(r.description) + (r.check_number ? " <small class='gl-num'>#" + esc(r.check_number) + "</small>" : "") +
+        "</td><td class='num" + (r.amount < 0 ? " acct-neg" : "") + "'>" + money(r.amount) + "</td><td>" + badge(r) +
+        (m ? " <small><span translate='no'>" + esc(m.book_date || "") + (m.book_check_number ? " #" + esc(m.book_check_number) : "") + " " + esc(m.book_description || "") + "</span>" +
+          " &middot; " + why(m) + "</small>" : " <small>" + esc(L("Enter it in the books (bank fee, interest, deposit not entered yet)")) + "</small>") + "</td></tr>";
+    }
+    if (!d.rows.length) h += "<tr><td colspan='4' class='fine'>" + esc(L("No bank lines on or before the statement date.")) + "</td></tr>";
+    h += "</tbody></table></div>";
+    if (d.unmatched_book.length) h += "<p class='fine'><span>" + esc(L("Book items not on this statement (they stay outstanding):")) + "</span> " + d.unmatched_book.length + "</p>";
+    h += "<p class='fine'>" + esc(L("Nothing is saved yet. Tick the matches, check the difference, then Save or Finish as usual.")) + "</p>";
+    box.innerHTML = h; box.hidden = false;
+    const tick = ids => { ids.forEach(i => P.recSel.add(i)); drawRec(); toast(L("Ticked") + " " + ids.length); };
+    const b1 = $("#recImpSure"), b2 = $("#recImpAll"), b3 = $("#recImpBal");
+    if (b1) b1.onclick = () => tick(sure);
+    if (b2) b2.onclick = () => tick(sure.concat(check));
+    if (b3) b3.onclick = () => { $("#recBal").value = d.ending_balance.toFixed(2); recCalc(); };
+    $("#recImpClose").onclick = () => { P.imp = null; drawImport(); };
   }
   async function renderHist() {
     const h = await api("/v1/bankrec/history?cash_account=" + ($("#recAcct").value || 1000));
@@ -409,6 +465,7 @@
     $("#recAllPay").addEventListener("click", () => { P.rec.lines.filter(l => l.payment).forEach(l => P.recSel.add(l.line_id)); drawRec(); });
     $("#recAllDep").addEventListener("click", () => { P.rec.lines.filter(l => l.deposit).forEach(l => P.recSel.add(l.line_id)); drawRec(); });
     $("#recNone").addEventListener("click", () => { P.recSel.clear(); drawRec(); });
+    $("#recFile").addEventListener("change", ev => { const f = ev.target.files && ev.target.files[0]; ev.target.value = ""; if (f) importStatement(f).catch(fail); });
     $("#recSave").addEventListener("click", () => saveRec(false).catch(fail));
     $("#recFinal").addEventListener("click", () => saveRec(true).catch(fail));
     $("#recReport").addEventListener("click", () => { if (P.rec && P.rec.id) openPdf(api("/v1/bankrec/" + P.rec.id + "/report.pdf")).catch(fail); else toast(L("Save the reconciliation first"), true); });

@@ -239,11 +239,38 @@ async function renderRecent() {
   $("#recentList").innerHTML = waiting + F.recent.map(recentRow).join("");
   $("#recentEmpty").hidden = !!(waiting || F.recent.length);
 }
+/* v8.27.0: my hours this week (Mon-Sun) from my own clock punches - hours only, never pay */
+F.wk = 0; F.week = null;
+const hh = n => (Math.round(Number(n || 0) * 100) / 100).toFixed(2);
+function paintWeek() {
+  const w = F.week, box = $("#myWeek");
+  if (!box) return;
+  if (!w) { box.hidden = true; return; }
+  box.hidden = !can("timeclock.use");
+  $("#wkTitle").textContent = w.offset === 0 ? tt("wkThis") : w.offset === -1 ? tt("wkLast") : tt("wkAgo", { n: -w.offset });
+  const loc = (window.i18n && window.i18n.lang && window.i18n.lang() === "es") ? "es-US" : "en-US";
+  const f = d => new Date(d + "T12:00:00").toLocaleDateString(loc, { month: "short", day: "numeric" });
+  $("#wkRange").textContent = f(w.week_start) + " – " + f(w.week_end);
+  $("#wkPrev").disabled = w.offset <= -12; $("#wkNext").disabled = w.offset >= 0;
+  if (!w.linked) { $("#wkTotal").textContent = ""; $("#wkDays").innerHTML = ""; $("#wkNote").textContent = tt("wkNoLink"); return; }
+  $("#wkTotal").innerHTML = "<b>" + esc(tt("wkTotal", { h: hh(w.total_hours) })) + "</b>" + (w.overtime_hours > 0 ? "<span class='wkot'>" + esc(tt("wkOt", { r: hh(w.regular_hours), o: hh(w.overtime_hours) })) + "</span>" : "") +
+    (w.open_punch ? "<span class='wkon'>" + esc(tt("wkOn")) + "</span>" : "");
+  const todayIso = new Date().toLocaleDateString("en-CA");
+  $("#wkDays").innerHTML = w.days.map((d, i) => "<li class='" + (d.date === todayIso ? "today " : "") + (d.hours ? "has" : "") + "'><span class='wkd'>" + esc(tt(["d0", "d1", "d2", "d3", "d4", "d5", "d6"][i])) + "</span><span class='wkn'>" + esc(f(d.date)) + "</span><b>" +
+    (d.hours ? hh(d.hours) : "–") + "</b>" + (d.entries.length ? "<small>" + esc([...new Set(d.entries.map(e => e.job.split(" - ")[0]))].join(", ")) + "</small>" : "") + "</li>").join("");
+  $("#wkNote").textContent = (F.weekOff ? tt("wkOff") + " " : "") + (w.total_hours ? tt("wkApproved", { a: hh(w.approved_hours), p: hh(w.pending_hours) }) + " " : "") + tt("wkNote");
+}
+async function renderWeek() {
+  if (!can("timeclock.use")) { $("#myWeek").hidden = true; return; }
+  try { F.week = await api("/v1/field/my-week?offset=" + F.wk); F.weekOff = false; if (F.wk === 0) lsSet("field.week", JSON.stringify(F.week)); }
+  catch (e) { if (e.auth) throw e; if (F.wk === 0) { F.week = jget("field.week", null); F.weekOff = true; } }
+  paintWeek();
+}
 async function reloadAll() {
   if (!F.me) return;
-  try { await loadJobs(); await renderHome(); await renderRecent(); } catch (e) { fail(e); }
+  try { await loadJobs(); await renderHome(); await renderRecent(); await renderWeek(); } catch (e) { fail(e); }
 }
-window.refreshAll = () => { if (F.me) { renderHome(); renderRecent(); } };           /* called by the language toggle */
+window.refreshAll = () => { if (F.me) { renderHome(); renderRecent(); renderWeek().catch(() => {}); } };           /* called by the language toggle */
 window.addEventListener("field:queue", () => { if (F.me) { renderHome(); renderRecent(); } });
 
 /* ---------- sheets ---------- */
@@ -545,7 +572,9 @@ async function boot() {
   if (navigator.onLine) setTimeout(syncQueue, 1200);
 }
 const setPh = () => { $("#ntBody").placeholder = tt("notePh"); };
-window.addEventListener("co:lang", () => { setPh(); setNet(); paintCodes("clock"); paintCodes("rc"); paintGps(); if (F.me) renderHome(); });
+window.addEventListener("co:lang", () => { setPh(); setNet(); paintCodes("clock"); paintCodes("rc"); paintGps(); if (F.me) { renderHome(); paintWeek(); } });
+$("#wkPrev").addEventListener("click", () => { if (F.wk > -12) { F.wk--; renderWeek().catch(fail); } });
+$("#wkNext").addEventListener("click", () => { if (F.wk < 0) { F.wk++; renderWeek().catch(fail); } });
 window.addEventListener("DOMContentLoaded", () => { setNet(); setPh(); updateSyncBar(); boot(); showVersion(); });
 function showVersion() {
   fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => { if (h && h.version) $("#appVer").textContent = "Calhoun Field v" + h.version; }).catch(() => {});

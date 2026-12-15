@@ -97,9 +97,33 @@
  "offlineNote": "No signal. Note saved on this phone. It sends by itself.",
  "notePh": "Example: Delivery came short 4 sheets of 5/8 drywall.",
  "installIos": "To install: tap the Share button, then tap Add to Home Screen.",
+ "wkThis": "My hours this week",
+ "wkLast": "My hours last week",
+ "wkAgo": "My hours {n} weeks ago",
+ "wkTotal": "{h} hours",
+ "wkOt": "{r} regular + {o} overtime",
+ "wkOn": "on the clock now",
+ "wkApproved": "{a} approved by the office, {p} waiting for approval.",
+ "wkNoLink": "Your login isn't linked to a crew member - ask the office.",
+ "wkOff": "No signal - showing the last hours this phone saw.",
+ "wkNote": "Hours from your clock-ins (Monday to Sunday). Over 40 in a week is overtime. The office approves the final timesheet.",
+ "wkEmpty": "No time yet",
+ "d0": "Mon", "d1": "Tue", "d2": "Wed", "d3": "Thu", "d4": "Fri", "d5": "Sat", "d6": "Sun",
  "installAndroid": "To install: tap the browser menu (⋮), then tap Install app or Add to Home screen. If the menu says the app is already installed, look for Install app in the menu, or ask the office."
 };
   var ES = {
+ "wkThis": "Mis horas de esta semana",
+ "wkLast": "Mis horas de la semana pasada",
+ "wkAgo": "Mis horas de hace {n} semanas",
+ "wkTotal": "{h} horas",
+ "wkOt": "{r} normales + {o} de tiempo extra",
+ "wkOn": "marcando ahora",
+ "wkApproved": "{a} aprobadas por la oficina, {p} esperando aprobación.",
+ "wkNoLink": "Su usuario no está vinculado a un trabajador. Pregunte a la oficina.",
+ "wkOff": "Sin señal. Se muestran las últimas horas que vio este teléfono.",
+ "wkNote": "Horas de sus entradas marcadas (lunes a domingo). Más de 40 en una semana es tiempo extra. La oficina aprueba la hoja de horas final.",
+ "wkEmpty": "Sin horas",
+ "d0": "Lun", "d1": "Mar", "d2": "Mié", "d3": "Jue", "d4": "Vie", "d5": "Sáb", "d6": "Dom",
  "codeAuto": "Automático: {c}",
  "codeAutoNone": "Automático (se elige solo)",
  "codeChosen": "Usted eligió el código de costo: {c}",
@@ -297,7 +321,10 @@
  "Send Note": "Enviar Nota",
  "Switch to English": "Cambiar a inglés",
  "Your photo ": "Su foto",
- "Working": "Trabajando"
+ "Working": "Trabajando",
+ "My hours this week": "Mis horas de esta semana",
+ "Previous week": "Semana anterior",
+ "Next week": "Semana siguiente"
 };
   var D = window.I18N_DICT = window.I18N_DICT || { en: {}, es: {}, phrases: {}, patterns: [] };
   D.phrases = D.phrases || {};

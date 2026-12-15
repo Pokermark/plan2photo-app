@@ -594,6 +594,34 @@ class CostSubcode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+SUB_CO_STATUSES = ("pending", "approved", "void")
+
+
+class SubcontractChangeOrder(Base):
+    """v8.27.0: a change order to a subcontract (sub CO). Approving it adds its amount to the subcontract's contract amount
+    (the amount before is kept in contract_before); voiding an approved one takes it back out. Nothing is ever deleted."""
+    __tablename__ = "subcontract_change_orders"
+    __table_args__ = (UniqueConstraint("subcontract_id", "sco_number", name="uq_sub_co_number"),
+                      _check_in("subcontract_change_orders", "status", SUB_CO_STATUSES))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    subcontract_id: Mapped[int] = mapped_column(ForeignKey("subcontracts.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    sco_number: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(Text, default="")
+    amount: Mapped[Decimal] = mapped_column(MONEY)                        # negative = deduct
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
+    contract_before: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    voided_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    voided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    subcontract: Mapped[Subcontract] = relationship()
+
+
 class Commitment(Base):
     """Purchase order or subcontract committed against a job (contracted vs. billed vs. paid vs. retainage)."""
     __tablename__ = "commitments"

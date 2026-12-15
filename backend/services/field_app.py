@@ -9,7 +9,7 @@ A Field App Only login (see services/security.py) is refused on every route exce
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import select
@@ -23,7 +23,7 @@ from . import geofence, timeclock
 
 # (HTTP method, path pattern) a Field App Only login may call. Everything else under /v1 is refused with 403.
 FIELD_ONLY_ROUTES: tuple[tuple[str, "re.Pattern[str]"], ...] = tuple((meth, re.compile(rx)) for meth, rx in (
-    ("GET", r"^/v1/field/(jobs|recent|csi-suggest)/?$"),
+    ("GET", r"^/v1/field/(jobs|recent|csi-suggest|my-week)/?$"),
     ("POST", r"^/v1/field/notes/?$"),
     ("GET", r"^/v1/timeclock/active/?$"),
     ("POST", r"^/v1/timeclock/clock-(in|out)/?$"),
@@ -154,3 +154,62 @@ def recent(session: Session, p: Principal, limit: int = 12) -> list[dict]:
                         "detail": n.body, "status": "sent"})
     out.sort(key=lambda x: x.get("when") or "", reverse=True)
     return out[:limit]
+
+
+def my_week(session: Session, p: Principal, offset: int = 0, now: Optional[datetime] = None) -> dict:
+    """v8.27.0: the caller's OWN hours for one week (Monday-Sunday, company time zone) from their clock punches.
+
+    Hours only - never pay. A punch counts on the day it started. An open punch counts up to now. Hours over 40 in the week
+    are shown as overtime (federal rule; the office still approves the real timesheet)."""
+    offset = max(-12, min(int(offset or 0), 0))
+    tz = timeclock._local_tz(session, p.company_id)
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(tz).date()
+    start = today - timedelta(days=today.weekday()) + timedelta(weeks=offset)
+    end = start + timedelta(days=7)
+    lo = datetime(start.year, start.month, start.day, tzinfo=tz).astimezone(timezone.utc) - timedelta(hours=1)
+    hi = datetime(end.year, end.month, end.day, tzinfo=tz).astimezone(timezone.utc) + timedelta(hours=1)
+    days = [{"date": (start + timedelta(days=i)).isoformat(), "hours": 0.0, "entries": []} for i in range(7)]
+    if p.employee_id is None:
+        return {"week_start": start.isoformat(), "week_end": (end - timedelta(days=1)).isoformat(), "offset": offset,
+                "linked": False, "days": days, "total_hours": 0.0, "regular_hours": 0.0, "overtime_hours": 0.0,
+                "open_punch": False, "approved_hours": 0.0, "pending_hours": 0.0}
+    q = (select(m.TimePunch).where(m.TimePunch.company_id == p.company_id, m.TimePunch.crew_member_id == p.employee_id,
+                                   m.TimePunch.status != "cancelled", m.TimePunch.clock_in_at >= lo, m.TimePunch.clock_in_at < hi)
+         .order_by(m.TimePunch.clock_in_at))
+    ts_ids = set()
+    rows = []
+    for pu in session.scalars(q):
+        d = timeclock._aware(pu.clock_in_at).astimezone(tz).date()
+        if not (start <= d < end):
+            continue
+        if pu.clock_out_at:
+            h = float(timeclock.worked_hours(pu) or 0)
+        else:
+            mins = (now - timeclock._aware(pu.clock_in_at)).total_seconds() / 60 - (pu.break_minutes or 0)
+            h = max(0.0, round(mins / 60, 2))
+        rows.append((d, pu, h))
+        if pu.timesheet_id:
+            ts_ids.add(pu.timesheet_id)
+    ts_status = {}
+    if ts_ids:
+        ts_status = dict(session.execute(select(m.TimesheetEntry.id, m.TimesheetEntry.status)
+                                         .where(m.TimesheetEntry.id.in_(ts_ids))).all())
+    appr = pend = 0.0
+    for d, pu, h in rows:
+        i = (d - start).days
+        stv = "on_clock" if not pu.clock_out_at else ts_status.get(pu.timesheet_id, "pending")
+        if stv == "approved":
+            appr += h
+        elif stv != "on_clock":
+            pend += h
+        days[i]["hours"] = round(days[i]["hours"] + h, 2)
+        days[i]["entries"].append({"punch_id": pu.id, "job": f"{pu.job.job_number} - {pu.job.name}" if pu.job else "",
+                                   "clock_in_at": timeclock._iso(pu.clock_in_at), "clock_out_at": timeclock._iso(pu.clock_out_at),
+                                   "hours": h, "status": stv, "csi_division": pu.csi_division})
+    total = round(sum(x["hours"] for x in days), 2)
+    reg = min(total, 40.0)
+    return {"week_start": start.isoformat(), "week_end": (end - timedelta(days=1)).isoformat(), "offset": offset, "linked": True,
+            "days": days, "total_hours": total, "regular_hours": round(reg, 2), "overtime_hours": round(max(0.0, total - 40.0), 2),
+            "open_punch": any(not pu.clock_out_at for _d, pu, _h in rows), "approved_hours": round(appr, 2),
+            "pending_hours": round(pend, 2)}

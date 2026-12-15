@@ -233,9 +233,21 @@ def _billing(session: Session, sub_id: int) -> dict[str, Decimal]:
     return out
 
 
+def _sco_totals(session: Session, sub_id: int) -> dict:
+    out = {"approved": ZERO, "pending": ZERO, "approved_count": 0, "pending_count": 0}
+    for st, amt, n in session.execute(select(m.SubcontractChangeOrder.status, func.coalesce(func.sum(m.SubcontractChangeOrder.amount), 0),
+                                             func.count()).where(m.SubcontractChangeOrder.subcontract_id == sub_id)
+                                      .group_by(m.SubcontractChangeOrder.status)):
+        if st in ("approved", "pending"):
+            out[st] = Decimal(str(amt))
+            out[st + "_count"] = n
+    return out
+
+
 def serialize_subcontract(session: Session, s: m.Subcontract) -> dict:
     b = _billing(session, s.id)
     billed = b["approved"] + b["paid"] + b["pending"]
+    sc = _sco_totals(session, s.id)
     return {"id": s.id, "company_id": s.company_id, "job_id": s.job_id, "job_name": s.job.name if s.job else None,
             "job_number": s.job.job_number if s.job else None, "csi_code": s.csi_code,
             "csi_title": CSI_TITLES.get(s.csi_code, ""), "subcontractor_name": s.subcontractor_name,
@@ -244,6 +256,9 @@ def serialize_subcontract(session: Session, s: m.Subcontract) -> dict:
             "billed_approved": num(b["approved"] + b["paid"]), "billed_pending": num(b["pending"]),
             "billed_flagged": num(b["flagged"]), "paid_gross": num(b["paid"]), "billed_to_date": num(billed),
             "retainage_held_to_date": num(b["retainage"]),
+            "original_amount": num(money(Decimal(s.contract_amount) - sc["approved"])), "approved_changes": num(sc["approved"]),
+            "approved_change_count": sc["approved_count"], "pending_changes": num(sc["pending"]),
+            "pending_change_count": sc["pending_count"],
             "balance_to_finish": num(money(Decimal(s.contract_amount) - billed)),
             "percent_billed": float((billed / Decimal(s.contract_amount) * 100).quantize(Decimal("0.1"))) if s.contract_amount else None,
             "created_at": _iso(s.created_at)}
@@ -420,3 +435,102 @@ def list_draws(session: Session, company_id: int, job_id: Optional[int] = None, 
         q = q.where(m.SubcontractorDraw.status == status)
     q = q.order_by(m.SubcontractorDraw.invoice_date.desc(), m.SubcontractorDraw.id.desc())
     return [serialize_draw(d) for d in session.scalars(q)]
+
+
+
+# ============================================================================= v8.27.0: subcontract change orders
+def serialize_sub_co(c: m.SubcontractChangeOrder) -> dict:
+    s = c.subcontract
+    return {"id": c.id, "company_id": c.company_id, "subcontract_id": c.subcontract_id, "job_id": c.job_id,
+            "subcontractor_name": s.subcontractor_name if s else None, "csi_code": s.csi_code if s else None,
+            "sco_number": c.sco_number, "label": f"SCO-{c.sco_number:03d}", "description": c.description, "amount": num(c.amount),
+            "status": c.status, "contract_before": num(c.contract_before) if c.contract_before is not None else None,
+            "contract_after": num(money(Decimal(c.contract_before) + Decimal(c.amount))) if c.contract_before is not None else None,
+            "approved_by": c.approved_by, "approved_at": _iso(c.approved_at), "void_note": c.void_note, "voided_by": c.voided_by,
+            "voided_at": _iso(c.voided_at), "created_by": c.created_by, "created_at": _iso(c.created_at)}
+
+
+def get_sub_co(session: Session, company_id: int, sco_id: int) -> m.SubcontractChangeOrder:
+    c = session.get(m.SubcontractChangeOrder, int(sco_id))
+    if c is None or c.company_id != company_id:
+        raise NotFoundError(f"Sub change order {sco_id} not found")
+    return c
+
+
+def list_sub_cos(session: Session, company_id: int, job_id: Optional[int] = None, subcontract_id: Optional[int] = None) -> list[dict]:
+    q = select(m.SubcontractChangeOrder).where(m.SubcontractChangeOrder.company_id == company_id)
+    if job_id is not None:
+        q = q.where(m.SubcontractChangeOrder.job_id == job_id)
+    if subcontract_id is not None:
+        q = q.where(m.SubcontractChangeOrder.subcontract_id == subcontract_id)
+    return [serialize_sub_co(c) for c in session.scalars(q.order_by(m.SubcontractChangeOrder.subcontract_id,
+                                                                    m.SubcontractChangeOrder.sco_number))]
+
+
+def create_sub_co(session: Session, company_id: int, sub_id: int, *, amount: Any, description: str, actor: str = "Office",
+                  channel: str = "api") -> m.SubcontractChangeOrder:
+    s = get_subcontract(session, company_id, sub_id)
+    if s.status == "closed":
+        raise ValidationError("This subcontract is closed - reopen it before adding a change")
+    amt = money(to_decimal(amount, "amount"))
+    if amt == 0:
+        raise ValidationError("Enter the change amount (use - for a deduct)")
+    desc = (description or "").strip()
+    if not desc:
+        raise ValidationError("Describe the change (what was added or taken out)")
+    n = (session.scalar(select(func.max(m.SubcontractChangeOrder.sco_number))
+                        .where(m.SubcontractChangeOrder.subcontract_id == s.id)) or 0) + 1
+    c = m.SubcontractChangeOrder(company_id=company_id, subcontract_id=s.id, job_id=s.job_id, sco_number=n,
+                                 description=desc[:2000], amount=amt, status="pending", created_by=actor[:120])
+    session.add(c)
+    session.flush()
+    audit(session, company_id, "sub_co.create", "subcontract_change_order", c.id, actor, channel,
+          {"subcontract_id": s.id, "sub": s.subcontractor_name, "number": n, "amount": str(amt)})
+    return c
+
+
+def approve_sub_co(session: Session, company_id: int, sco_id: int, actor: str = "Office", channel: str = "api") -> m.SubcontractChangeOrder:
+    c = get_sub_co(session, company_id, sco_id)
+    if c.status != "pending":
+        raise ConflictError(f"SCO-{c.sco_number:03d} is {c.status} - only a pending change can be approved")
+    s = c.subcontract
+    before = money(Decimal(s.contract_amount))
+    after = money(before + Decimal(c.amount))
+    b = _billing(session, s.id)
+    billed = b["approved"] + b["paid"] + b["pending"]
+    if after <= 0:
+        raise ValidationError(f"This deduct would take the subcontract to {after:,.2f} - it must stay above zero")
+    if after < billed:
+        raise ValidationError(f"This deduct would put the subcontract ({after:,.2f}) below what is already billed ({billed:,.2f})")
+    s.contract_amount = after
+    c.contract_before, c.status = before, "approved"
+    c.approved_by, c.approved_at = actor[:120], datetime.now(timezone.utc)
+    session.flush()
+    audit(session, company_id, "sub_co.approve", "subcontract_change_order", c.id, actor, channel,
+          {"subcontract_id": s.id, "amount": str(c.amount), "contract_before": str(before), "contract_after": str(after)})
+    return c
+
+
+def void_sub_co(session: Session, company_id: int, sco_id: int, note: Optional[str] = None, actor: str = "Office",
+                channel: str = "api") -> m.SubcontractChangeOrder:
+    c = get_sub_co(session, company_id, sco_id)
+    if c.status == "void":
+        raise ConflictError(f"SCO-{c.sco_number:03d} is already void")
+    s = c.subcontract
+    detail = {"subcontract_id": s.id, "amount": str(c.amount), "was": c.status}
+    if c.status == "approved":
+        before = money(Decimal(s.contract_amount))
+        after = money(before - Decimal(c.amount))
+        b = _billing(session, s.id)
+        billed = b["approved"] + b["paid"] + b["pending"]
+        if after <= 0 or after < billed:
+            raise ValidationError(f"Voiding this change would put the subcontract ({after:,.2f}) below what is already billed "
+                                  f"({billed:,.2f}). Add a deduct change instead.")
+        s.contract_amount = after
+        detail.update(contract_before=str(before), contract_after=str(after))
+    c.status, c.void_note = "void", (note or "")[:1000] or None
+    c.voided_by, c.voided_at = actor[:120], datetime.now(timezone.utc)
+    session.flush()
+    audit(session, company_id, "sub_co.void", "subcontract_change_order", c.id, actor, channel, detail)
+    return c
+

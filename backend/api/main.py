@@ -1005,6 +1005,12 @@ def get_field_recent(db: DB, p: P, limit: int = Query(12, ge=1, le=50)):
     return field_app_svc.recent(db, p, limit)
 
 
+@v1.get("/field/my-week", tags=["field-app"], dependencies=[_FIELD_ANY],
+        summary="Calhoun Field app: your OWN hours for a week (Mon-Sun) from your clock punches - hours only, never pay")
+def get_field_my_week(db: DB, p: P, offset: int = Query(0, ge=-12, le=0)):
+    return field_app_svc.my_week(db, p, offset)
+
+
 @v1.get("/field/csi-suggest", tags=["field-app"], dependencies=[_FIELD_ANY],
         summary="Plain-English work description -> suggested CSI code from the job's budget (rules only, instant) + the job's codes")
 def get_field_csi_suggest(db: DB, p: P, job_id: int, text: str = Query("", max_length=300), vendor: str = Query("", max_length=200)):
@@ -1041,6 +1047,15 @@ def get_change_order(co_id: int, db: DB, cid: CID):
     return contracts.serialize_change_order(db, contracts.get_change_order(db, cid, co_id))
 
 
+@v1.get("/change-orders/{co_id}/pdf", tags=["change orders"], dependencies=[need("change_orders.view")],
+        summary="Printable change order for the owner to sign (contract sum before / after, MS contractor's tax)")
+def get_change_order_pdf(co_id: int, db: DB, cid: CID):
+    from ..services import documents
+    pdf, name = documents.change_order_pdf(db, cid, co_id)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"',
+                                                                        "Cache-Control": "no-store"})
+
+
 @v1.patch("/change-orders/{co_id}", tags=["change orders"], dependencies=[need("change_orders.manage")])
 def patch_change_order(co_id: int, body: ChangeOrderUpdate, db: DB, cid: CID, actor: ACTOR):
     co = contracts.update_change_order(db, cid, co_id, body.model_dump(exclude_unset=True), actor[0], actor[1])
@@ -1074,6 +1089,49 @@ def post_subcontract(body: SubcontractCreate, db: DB, cid: CID, actor: ACTOR):
 def get_subcontract(sub_id: int, db: DB, cid: CID):
     s = contracts.get_subcontract(db, cid, sub_id)
     return contracts.serialize_subcontract(db, s) | {"draws": contracts.list_draws(db, cid, subcontract_id=s.id)}
+
+
+@v1.get("/subcontracts/{sub_id}/pdf", tags=["subcontracts"], dependencies=[need("subs.view")],
+        summary="Printable subcontract for the sub to sign (scope, amount, retainage, key terms)")
+def get_subcontract_pdf(sub_id: int, db: DB, cid: CID):
+    from ..services import documents
+    pdf, name = documents.subcontract_pdf(db, cid, sub_id)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"',
+                                                                        "Cache-Control": "no-store"})
+
+
+class _SubCoBody(_PinBase):
+    amount: str
+    description: str
+
+
+class _SubCoVoid(_PinBase):
+    note: Optional[str] = None
+
+
+@v1.get("/sub-change-orders", tags=["subcontracts"], dependencies=[need("subs.view")],
+        summary="Subcontract change orders (pending / approved / void) for a job or one subcontract")
+def get_sub_change_orders(db: DB, cid: CID, job_id: Optional[int] = None, subcontract_id: Optional[int] = None):
+    return contracts.list_sub_cos(db, cid, job_id, subcontract_id)
+
+
+@v1.post("/subcontracts/{sub_id}/change-orders", status_code=201, tags=["subcontracts"], dependencies=[need("subs.manage")],
+         summary="Add a change to a subcontract (pending until approved; use a negative amount for a deduct)")
+def post_sub_change_order(sub_id: int, body: _SubCoBody, db: DB, cid: CID, actor: ACTOR):
+    return contracts.serialize_sub_co(contracts.create_sub_co(db, cid, sub_id, amount=body.amount, description=body.description,
+                                                              actor=actor[0], channel=actor[1]))
+
+
+@v1.post("/sub-change-orders/{sco_id}/approve", tags=["subcontracts"], dependencies=[need("change_orders.approve")],
+         summary="Approve a sub change order: its amount is added to the subcontract amount (the amount before is kept)")
+def post_sub_change_order_approve(sco_id: int, db: DB, cid: CID, actor: ACTOR):
+    return contracts.serialize_sub_co(contracts.approve_sub_co(db, cid, sco_id, actor[0], actor[1]))
+
+
+@v1.post("/sub-change-orders/{sco_id}/void", tags=["subcontracts"], dependencies=[need("change_orders.approve")],
+         summary="Void a sub change order (an approved one is taken back out of the subcontract amount; never deleted)")
+def post_sub_change_order_void(sco_id: int, body: _SubCoVoid, db: DB, cid: CID, actor: ACTOR):
+    return contracts.serialize_sub_co(contracts.void_sub_co(db, cid, sco_id, body.note, actor[0], actor[1]))
 
 
 @v1.patch("/subcontracts/{sub_id}", tags=["subcontracts"], dependencies=[need("subs.manage")])
@@ -1797,6 +1855,15 @@ def post_commitment(job_id: int, body: CommitmentCreate, db: DB, cid: CID, actor
 @v1.patch("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT, AP_ENTER])
 def patch_commitment(commitment_id: int, body: CommitmentUpdate, db: DB, cid: CID, actor: ACTOR):
     return _commitment_out(db, cid, acct.update_commitment(db, cid, commitment_id, body.model_dump(exclude_unset=True), *actor))
+
+
+@v1.get("/commitments/{commitment_id}/pdf", tags=["accounting"], dependencies=[ACCT, AP_VIEW],
+        summary="Printable purchase order or subcontract for the vendor / sub to sign")
+def get_commitment_pdf(commitment_id: int, db: DB, cid: CID):
+    from ..services import documents
+    pdf, name = documents.commitment_pdf(db, cid, commitment_id)
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"',
+                                                                        "Cache-Control": "no-store"})
 
 
 @v1.delete("/commitments/{commitment_id}", tags=["accounting"], dependencies=[ACCT, AP_ENTER])
@@ -2807,6 +2874,29 @@ def get_bankrec(db: DB, cid: CID, cash_account: int, statement_date: Optional[st
 @v1.get("/bankrec/history", tags=["cash"], dependencies=[CHK_VIEW])
 def get_bankrec_history(db: DB, cid: CID, cash_account: Optional[int] = None):
     return pay_svc.rec_history(db, cid, cash_account)
+
+
+class _BankImportBody(_PinBase):
+    cash_account: int
+    statement_date: str
+    text: str
+    filename: str = ""
+    rec_id: Optional[int] = None
+
+
+@v1.post("/bankrec/import", tags=["cash"], dependencies=[need("bankrec.manage")],
+         summary="Read a bank statement (CSV, OFX, QFX or QBO) and match it to the uncleared book lines - read only, saves nothing")
+def post_bankrec_import(body: _BankImportBody, db: DB, cid: CID, actor: ACTOR):
+    from ..services import bank_import
+    _gl_sync(db, cid)
+    sd = _d_or_none(body.statement_date)
+    if sd is None:
+        raise HTTPException(422, "statement_date is required (YYYY-MM-DD)")
+    out = bank_import.match_statement(db, cid, body.cash_account, sd, body.text, body.filename, body.rec_id)
+    ops.audit(db, cid, "bankrec.import_match", "bank_reconciliation", body.rec_id, actor[0], actor[1],
+              {"account": body.cash_account, "statement_date": sd.isoformat(), "bank_lines": out["bank_lines"],
+               "matched": out["matched"], "file": body.filename[:80]})
+    return out
 
 
 @v1.post("/bankrec", tags=["cash"], dependencies=[need("bankrec.manage")],

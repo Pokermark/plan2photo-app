@@ -13,12 +13,13 @@ async function renderCos() {
   const codes = S.codes.filter(c => c.active).map(c => `<option value="${c.code}">${esc(c.label)}</option>`).join("");
   $$(".csiPickOpt").forEach(s => { const v = s.value; s.innerHTML = "<option value=''>- none -</option>" + codes; s.value = v; });
   $$(".csiPickSub").forEach(s => { const v = s.value; s.innerHTML = codes; if (v) s.value = v; });
-  const [k, subs, draws] = await Promise.all([
+  const [k, subs, draws, scos] = await Promise.all([
     can("change_orders.view") ? api(`/v1/jobs/${job.id}/contract`) : Promise.resolve(null),
     can("subs.view") ? api(`/v1/subcontracts?job_id=${job.id}`) : Promise.resolve([]),
-    can("subs.view") ? api(`/v1/draws?job_id=${job.id}`) : Promise.resolve([])]);
+    can("subs.view") ? api(`/v1/draws?job_id=${job.id}`) : Promise.resolve([]),
+    can("subs.view") ? api(`/v1/sub-change-orders?job_id=${job.id}`) : Promise.resolve([])]);
   if (k) renderCoPanel(k);
-  COS.subs = subs; renderSubs(subs); renderDraws(draws);
+  COS.subs = subs; renderSubs(subs); renderDraws(draws); renderScos(scos);
   $("#subForm").elements.retainage_pct.placeholder = job.project_type === "commercial" ? "10 (commercial default)" : "0 (residential default)";
   $("#coJobType").textContent = job.project_type === "commercial" ? "Commercial job: MS contractor's tax recalculated on the revised contract (over $10,000 \u00d7 1.0362694)." : "Residential job: no MS contractor's tax on change orders.";
   coPreview(); drawCalc();
@@ -36,6 +37,7 @@ function renderCoPanel(k) {
     if (c.status === "draft" && can("change_orders.manage")) acts.push(`<button class="ghost sm" data-co="${c.id}" data-st="submitted">Submit</button>`);
     if ((c.status === "draft" || c.status === "submitted") && can("change_orders.approve"))
       acts.push(`<button class="ok sm" data-co="${c.id}" data-st="approved">Approve</button><button class="flag sm" data-co="${c.id}" data-st="rejected">Reject</button>`);
+    acts.push(`<button type="button" class="ghost sm" data-pdf="/v1/change-orders/${c.id}/pdf" title="Change order for the owner to sign">PDF</button>`);
     return `<tr><td class="div">${esc(c.co_number)} ${esc(c.title)}<small>${esc(c.description || "")}${c.approved_by ? " &middot; approved by " + esc(c.approved_by) : ""}${c.review_note ? " &middot; " + esc(c.review_note) : ""}</small></td>
       <td>${c.csi_code || "-"}</td><td class="${c.pre_tax_amount < 0 ? "neg" : ""}">${signed(c.pre_tax_amount)}</td>
       <td>${signed(c.ms_contractors_tax)}<small class="fine">${c.status === "approved" ? "frozen" : c.status === "rejected" ? "n/a" : "if approved"}</small></td>
@@ -63,18 +65,44 @@ function coPreview() {
 
 function renderSubs(subs) {
   const rows = subs.map(s => `<tr><td class="div">${esc(s.subcontractor_name)}<small>${esc(s.trade_description || "")}</small></td>
-    <td>${s.csi_code}</td><td>${usd(s.contract_amount)}</td><td>${s.retainage_pct}%</td>
+    <td>${s.csi_code}</td><td>${usd(s.contract_amount)}${s.approved_change_count ? `<br><small class="fine">${usd(s.original_amount)} ${s.approved_changes >= 0 ? "+" : "-"} ${usd(Math.abs(s.approved_changes))} changes</small>` : ""}${s.pending_change_count ? `<br><small class="fine">${signed(s.pending_changes)} pending change</small>` : ""}</td><td>${s.retainage_pct}%</td>
     <td>${usd(s.billed_to_date)}${s.billed_pending ? `<br><small class="fine">${usd(s.billed_pending)} pend.</small>` : ""}</td>
     <td>${usd(s.retainage_held_to_date)}</td><td>${usd(s.balance_to_finish)}</td>
     <td><span class="bar"><i class="ok" style="width:${Math.min(100, s.percent_billed || 0)}%"></i></span> ${s.percent_billed ?? 0}%</td>
     <td><span class="tag ${s.status}">${STL[s.status]}</span></td>
-    <td class="acts">${can("draws.submit") && s.status !== "closed" ? `<button class="ghost sm" data-newdraw="${s.id}">+ Draw</button>` : ""}</td></tr>`).join("");
+    <td class="acts">${can("draws.submit") && s.status !== "closed" ? `<button class="ghost sm" data-newdraw="${s.id}">+ Draw</button>` : ""}${can("subs.manage") && s.status !== "closed" ? `<button type="button" class="ghost sm" data-newsco="${s.id}">+ Change</button>` : ""}<button type="button" class="ghost sm" data-pdf="/v1/subcontracts/${s.id}/pdf" title="Subcontract for the sub to sign">PDF</button></td></tr>`).join("");
   $("#subTable").innerHTML = `<thead><tr><th>Subcontractor</th><th>CSI</th><th>Contract</th><th>Ret.</th><th>Billed</th><th>Ret. held</th><th>Balance</th><th>Billed %</th><th>Status</th><th></th></tr></thead>
     <tbody>${rows || "<tr><td colspan=10 class='empty'>No subcontracts on this job yet.</td></tr>"}</tbody>`;
   const sel = $("#drawForm").elements.subcontract_id, v = sel.value;
   sel.innerHTML = subs.filter(s => s.status !== "closed").map(s => `<option value="${s.id}">${esc(s.subcontractor_name)} (${s.csi_code}, ${s.retainage_pct}% ret., bal. ${usd(s.balance_to_finish)})</option>`).join("")
     || "<option value=''>No open subcontracts</option>";
   if (v && subs.some(s => String(s.id) === v)) sel.value = v;
+}
+
+/* v8.27.0: subcontract change orders - pending until approved; approving adds the amount to the sub's contract */
+const SCO_ST = { pending: "Pending", approved: "Approved", void: "Void" };
+function renderScos(scos) {
+  const f = $("#scoForm");
+  if (f) {
+    const sel = f.elements.subcontract_id, v = sel.value;
+    sel.innerHTML = COS.subs.filter(s => s.status !== "closed").map(s => `<option value="${s.id}">${esc(s.subcontractor_name)} (${s.csi_code}, ${usd(s.contract_amount)})</option>`).join("")
+      || "<option value=''>No open subcontracts</option>";
+    if (v && COS.subs.some(s => String(s.id) === v)) sel.value = v;
+  }
+  const rows = scos.map(c => {
+    const acts = [];
+    if (can("change_orders.approve")) {
+      if (c.status === "pending") acts.push(`<button type="button" class="ok sm" data-sco="${c.id}" data-act="approve">Approve</button>`);
+      if (c.status !== "void") acts.push(`<button type="button" class="flag sm" data-sco="${c.id}" data-act="void">Void</button>`);
+    }
+    const after = c.status === "approved" && c.contract_after != null ? `<small class="fine">${usd(c.contract_before)} &rarr; ${usd(c.contract_after)}</small>` : "";
+    return `<tr class="${c.status === "void" ? "gl-off" : ""}"><td class="div">${esc(c.label)} ${esc(c.subcontractor_name || "")}<small>${esc(c.description)}${c.approved_by ? " &middot; approved by " + esc(c.approved_by) : ""}${c.void_note ? " &middot; " + esc(c.void_note) : ""}</small></td>
+      <td>${c.csi_code || "-"}</td><td class="${c.amount < 0 ? "neg" : ""}">${signed(c.amount)}${after}</td>
+      <td><span class="tag ${c.status === "void" ? "rejected" : c.status === "approved" ? "approved" : "submitted"}">${SCO_ST[c.status]}</span></td><td class="acts">${acts.join("")}</td></tr>`;
+  }).join("");
+  const t = $("#scoTable");
+  if (t) t.innerHTML = `<thead><tr><th>Sub change order</th><th>CSI</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows || "<tr><td colspan=5 class='empty'>No sub change orders on this job yet.</td></tr>"}</tbody>`;
 }
 
 function renderDraws(draws) {
@@ -145,7 +173,40 @@ $("#drawForm").addEventListener("submit", async e => {
     await Promise.all([renderCos(), renderCosting()]);
   } catch (err) { fail(err); }
 });
+$("#scoForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const el = e.target.elements;
+  if (!el.subcontract_id.value) return toast("Create a subcontract first", true);
+  const body = { amount: String(el.amount.value).replace(/[$,\s]/g, ""), description: el.description.value.trim() };
+  try {
+    const c = await api(`/v1/subcontracts/${el.subcontract_id.value}/change-orders`, { method: "POST", headers: JH, body: JSON.stringify(body) });
+    toast(`${c.label} saved as pending - ${signed(c.amount)}`);
+    el.amount.value = ""; el.description.value = "";
+    await renderCos();
+  } catch (err) { fail(err); }
+});
 document.addEventListener("click", async ev => {
+  const pdfb = ev.target.closest("#tab-cos [data-pdf]");
+  if (pdfb) {
+    const w = window.open("", "_blank");
+    try { const res = await api(pdfb.dataset.pdf); const url = URL.createObjectURL(await res.blob()); if (w) w.location = url; else window.location = url; }
+    catch (err) { if (w) w.close(); fail(err); }
+    return;
+  }
+  const ns = ev.target.closest("[data-newsco]");
+  if (ns) { const f = $("#scoForm"); f.elements.subcontract_id.value = ns.dataset.newsco; f.scrollIntoView({ block: "center", behavior: "smooth" }); f.elements.amount.focus(); return; }
+  const sb = ev.target.closest("button[data-sco]");
+  if (sb) {
+    const act = sb.dataset.act;
+    let body = {};
+    if (act === "approve" && !confirm("Approve this sub change order? Its amount is added to the subcontract.")) return;
+    if (act === "void") { const note = prompt("Why is this change void? (optional)"); if (note === null) return; body = { note }; }
+    sb.disabled = true;
+    try { await api(`/v1/sub-change-orders/${sb.dataset.sco}/${act}`, { method: "POST", headers: JH, body: JSON.stringify(body) });
+      toast(act === "approve" ? "Approved" : "Void"); await Promise.all([renderCos(), renderCosting()]); }
+    catch (err) { fail(err); sb.disabled = false; }
+    return;
+  }
   const nd = ev.target.closest("[data-newdraw]");
   if (nd) { const f = $("#drawForm"); f.elements.subcontract_id.value = nd.dataset.newdraw; drawCalc(); f.elements.gross_amount.focus(); return; }
   const b = ev.target.closest("button[data-co], button[data-draw]");

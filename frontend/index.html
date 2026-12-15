@@ -757,6 +757,17 @@
       <div class="tablewrap"><table class="costing list" id="subTable"></table></div>
     </div>
     <div class="panel" data-perm="subs.view">
+      <h2>Sub Change Orders</h2>
+      <p class="fine">Add work to a subcontract, or take it out, with a numbered change. It stays pending until it is approved; approving adds the amount to the sub's contract (the amount before is kept). Void takes an approved change back out. Nothing is deleted.</p>
+      <form id="scoForm" class="form subadd" data-perm="subs.manage">
+        <label>Subcontract<select name="subcontract_id"></select></label>
+        <label>Change amount ($)<input name="amount" required inputmode="decimal" placeholder="use - for a deduct"></label>
+        <label>What changed<input name="description" required maxlength="2000" placeholder="e.g. Add 6 sprinkler heads in the new storage room"></label>
+        <button class="ok" type="submit">+ Add Change</button>
+      </form>
+      <div class="tablewrap"><table class="costing list" id="scoTable"></table></div>
+    </div>
+    <div class="panel" data-perm="subs.view">
       <h2>Sub Draws / Pay Applications</h2>
       <form id="drawForm" class="form" data-perm="draws.submit">
         <div class="grid2">
@@ -1131,11 +1142,14 @@
         <div class="acct-kpis" id="recKpis" role="status"></div>
         <div class="rec-tools"><button type="button" class="ghost sm" id="recAllPay">Clear all payments</button>
           <button type="button" class="ghost sm" id="recAllDep">Clear all deposits</button>
-          <button type="button" class="ghost sm" id="recNone">Unclear all</button></div>
+          <button type="button" class="ghost sm" id="recNone">Unclear all</button>
+          <label class="primary sm rec-import-btn" data-perm="bankrec.manage">&#128229; Import bank statement<input type="file" id="recFile" accept=".csv,.ofx,.qfx,.qbo,.txt,text/csv" hidden></label></div>
+        <div class="rec-import" id="recImport" hidden></div>
         <div class="tablewrap"><table class="costing gl-table" id="recTable"></table></div>
         <div class="acts pay-acts"><button type="button" class="ghost" id="recSave" data-perm="bankrec.manage">Save (trial)</button>
           <button type="button" class="primary" id="recFinal" data-perm="bankrec.manage">Finish Reconciliation</button></div>
         <p class="fine">Check off each check, EFT and deposit that shows on the bank statement. The reconciliation can be finished when the difference is zero. Only the most recent finished statement can be reopened.</p>
+        <p class="fine">Faster: download the statement from your bank's website as CSV (or OFX / QFX / QuickBooks QBO) and tap Import bank statement. Matches are checked for you to review; nothing is saved until you press Save or Finish.</p>
       </div>
       <div class="panel">
         <div class="panel-h"><h2>Reconciliation History</h2></div>

@@ -29,3 +29,17 @@ tr.pay-on td { background: color-mix(in srgb, var(--accent, #2563eb) 9%, transpa
   .pay-acts button { flex: 1 1 auto; }
   .acct-toolbar { flex-wrap: wrap; }
 }
+/* v8.27.0: bank statement import */
+.rec-import-btn { display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; padding: .35rem .7rem; border-radius: 8px;
+  background: var(--brand, #002366); color: #fff; font-weight: 600; font-size: .85rem; min-height: 36px; }
+.rec-import-btn:focus-within { outline: 2px solid var(--accent, #A6977F); outline-offset: 2px; }
+.rec-import { border: 1px solid var(--line, #d9d2c3); border-radius: 10px; padding: .6rem .7rem; margin: .4rem 0 .7rem; background: var(--panel2, #faf8f3); }
+.rec-imp-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .3rem; }
+.rec-imp-head button { margin-left: auto; }
+.rec-imp-acts { display: flex; flex-wrap: wrap; gap: .5rem; margin: .4rem 0; }
+.acct-kpi.acct-warn b { color: var(--warn-fg, #b45309); }
+.rec-imp-table td small { color: var(--muted, #555b66); }
+@media (max-width:760px) {
+  .rec-import-btn { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  .rec-imp-acts button { flex: 1 1 100%; min-height: 44px; }
+}

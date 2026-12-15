@@ -159,6 +159,7 @@
         "<small>" + pct(x.percent_billed) + "</small></td><td>" + money(x.retainage_held) + "<small>" + x.retainage_pct + "%</small></td><td>" + money(x.remaining_commitment) +
         "</td><td>" + tag(ST_TAG[x.status], x.status) + "</td><td class='acts'>" +
         "<button type='button' class='ghost sm' data-cmt-bill='" + x.id + "'>Update billed</button>" +
+        "<button type='button' class='ghost sm' data-cmt-pdf='" + x.id + "' title='" + (x.kind === "subcontract" ? "Subcontract for the sub to sign" : "Purchase order for the vendor") + "'>PDF</button>" +
         (x.status !== "closed" ? "<button type='button' class='ghost sm' data-cmt-st='closed' data-id='" + x.id + "'>Close</button>" : "<button type='button' class='ghost sm' data-cmt-st='open' data-id='" + x.id + "'>Reopen</button>") +
         (x.status !== "void" ? "<button type='button' class='flag sm' data-cmt-st='void' data-id='" + x.id + "'>Void</button>" : "<button type='button' class='flag sm' data-cmt-del='" + x.id + "'>Delete</button>") +
         "</td></tr>").join("") || "<tr><td colspan='10' class='empty'>No POs or subcontracts on this job yet.</td></tr>") +
@@ -440,6 +441,12 @@
     });
     $("#acctCmtTable").addEventListener("click", async e => {
       const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.cmtPdf) {
+        const w = window.open("", "_blank");
+        try { const res = await api("/v1/commitments/" + b.dataset.cmtPdf + "/pdf"); const url = URL.createObjectURL(await res.blob()); if (w) w.location = url; else window.location = url; }
+        catch (err) { if (w) w.close(); fail(err); }
+        return;
+      }
       try {
         if (b.dataset.cmtSt) { await patch("/v1/commitments/" + b.dataset.id, { status: b.dataset.cmtSt }); toast("Commitment " + b.dataset.cmtSt); }
         else if (b.dataset.cmtBill) {
