@@ -622,6 +622,7 @@ class _Run:
         self.blocked: list[str] = []
         self.pending: list[dict] = []
         self.reports: list[dict] = []
+        self.job_id: Optional[int] = None                    # v8.24.0: the job selected in the app, for tools that need one
 
     def call(self, name: str, args: Any) -> tuple[Any, bool]:
         """-> (json-able result for the model, is_error)"""
@@ -630,6 +631,9 @@ class _Run:
                 args = json.loads(args or "{}")
             except ValueError:
                 return {"error": "Tool arguments were not valid JSON"}, True
+        if (self.job_id and isinstance(args, dict) and not args.get("job_id") and not args.get("job")
+                and "job_id" in ((TOOLS.get(name) or {}).get("params") or {}).get("properties", {}) and name in _DESCRIBE):
+            args = {**args, "job_id": self.job_id}            # the model left the job out: use the one selected in the app
         try:
             out = run_tool(self.db, self.p, self.provider, name, args)
             self.db.commit()
@@ -732,6 +736,7 @@ def chat(db: Session, p: Principal, provider: str, messages: list[dict], job_id:
     msgs = _clean_messages(messages)
     check_rate(p)
     run = _Run(db, p, provider)
+    run.job_id = int(job_id) if job_id else None
     system = system_prompt(db, p, job_id)
     if lang == "es":
         system += ("\nThe app is set to Spanish (Español): answer in Spanish, and pass lang='es' to tools that take it so the "

@@ -205,3 +205,15 @@ def test_no_ai_path_to_a_final_and_superintendent_is_look_only(pm_session):
     src = (ROOT / "backend" / "services" / "ai_render.py").read_text()
     assert "approve_final" not in src
     assert "metal_shop" in ai.system_prompt.__code__.co_consts.__repr__() or "metal_shop" in (ROOT / "backend" / "services" / "ai_assistant.py").read_text()
+
+
+def test_chat_uses_the_selected_job_when_the_model_leaves_it_out(pm_session, monkeypatch):
+    FakeService(monkeypatch)
+    s, p, job = pm_session
+    run = ai._Run(s, p, "grok")
+    run.job_id = job.id
+    res, err = run.call("request_render_draft", {"scene_type": "exterior_commercial", "options": SHOP})
+    assert not err and res["status"] == "awaiting_user_confirmation" and job.job_number in res["summary"]
+    run2 = ai._Run(s, p, "grok")
+    res2, err2 = run2.call("request_render_draft", {"scene_type": "exterior_commercial", "options": SHOP})
+    assert err2 and "Which job" in res2["error"]
