@@ -1,4 +1,4 @@
-# Rendering edits in plain words (v8.29.0)
+# Rendering edits in plain words (v8.29.1)
 
 ## Changing a draft rendering in plain words [tab:rendering]
 Screen: Rendering. Under a finished draft, type in "Changes to make" (or ask Ask AI) in English or Spanish, then tap

@@ -1,4 +1,4 @@
-"""v8.29.0: plain-language render edits - discovery (manifest / snapshot), the EN / ES clause parser, Mark's standing rules,
+"""v8.29.1: plain-language render edits - discovery (manifest / snapshot), the EN / ES clause parser, Mark's standing rules,
 the model-rebuild decline, revise_render -> Confirm -> NEW draft revision, going back, finals from edited drafts, activity log.
 The render service is mocked (rendering._call); the scene edit itself is a small stand-in for POST /v1/scenes/edit."""
 import copy

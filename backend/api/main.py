@@ -1633,7 +1633,7 @@ async def renders_revise(render_id: int, p: P, db: DB, actor: ACTOR, changes: An
 
 
 @v1.post("/renders/{render_id}/edit-preview", tags=["renderings"], dependencies=[_RMAKE],
-         summary="v8.29.0: plain-language changes to a draft -> a plain summary + a Confirm card (POST /v1/ai/confirm makes the new draft)")
+         summary="v8.29.1: plain-language changes to a draft -> a plain summary + a Confirm card (POST /v1/ai/confirm makes the new draft)")
 def renders_edit_preview(render_id: int, body: dict, p: P, db: DB):
     from ..services import ai_assistant as _ai
     text = str((body or {}).get("changes") or "").strip()
@@ -1652,7 +1652,7 @@ def renders_edit_preview(render_id: int, body: dict, p: P, db: DB):
 
 
 @v1.post("/renders/{render_id}/restore-preview", tags=["renderings"], dependencies=[_RMAKE],
-         summary="v8.29.0: go back to an earlier draft - a Confirm card (nothing is deleted or re-rendered)")
+         summary="v8.29.1: go back to an earlier draft - a Confirm card (nothing is deleted or re-rendered)")
 def renders_restore_preview(render_id: int, p: P, db: DB, lang: Optional[str] = None):
     from ..services import ai_assistant as _ai
     _ai.CUR_LANG.set("es" if str(lang or "").startswith("es") else "en")
@@ -1670,7 +1670,7 @@ def _edit_row(db, p, action_id: str):
 
 
 @v1.post("/render-edits/{action_id}/picture", tags=["renderings"], dependencies=[_RMAKE],
-         summary="v8.29.0: a quick low-sample picture (640x360) of a change preview before Confirm (not saved as a draft)")
+         summary="v8.29.1: a quick low-sample picture (640x360) of a change preview before Confirm (not saved as a draft)")
 def render_edit_picture(action_id: str, p: P, db: DB):
     from ..services import ai_assistant as _ai
     row = _edit_row(db, p, action_id)
@@ -1686,7 +1686,7 @@ def render_edit_picture(action_id: str, p: P, db: DB):
 
 
 @v1.get("/render-edits/{action_id}/picture", tags=["renderings"], dependencies=[_RMAKE],
-        summary="v8.29.0: the quick preview picture's status, or the PNG once it is ready (?image=1)")
+        summary="v8.29.1: the quick preview picture's status, or the PNG once it is ready (?image=1)")
 def render_edit_picture_get(action_id: str, p: P, db: DB, image: int = 0):
     row = _edit_row(db, p, action_id)
     sid = (row.params or {}).get("_preview_sid")

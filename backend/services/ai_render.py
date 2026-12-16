@@ -155,7 +155,7 @@ def _draft_for(db, p, a) -> m.RenderJob:
 
 
 def d_revise_render(db, p, a):
-    """v8.29.0: plain-language changes to a draft -> a plain summary; Confirm starts a NEW draft revision."""
+    """v8.29.1: plain-language changes to a draft -> a plain summary; Confirm starts a NEW draft revision."""
     from . import render_edit as re_
     r = _draft_for(db, p, a)
     if r.status in ("queued", "running"):

@@ -212,10 +212,10 @@ def test_payroll_ui_spanish_version_and_security_item():
     missing = sorted(w for w in want if w.lower() not in ph)
     assert not missing, missing
     sw = (fe / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.29.0"' in sw and '"/payroll.js"' in sw
+    assert 'const VERSION = "co-shell-v8.29.1"' in sw and '"/payroll.js"' in sw
     from backend import __version__
     from backend.auth import ROLE_PERMISSIONS as R
     from backend.services import security
-    assert __version__ == "8.29.0"
+    assert __version__ == "8.29.1"
     assert "payroll.setup" in R["owner"] and "payroll.setup" in R["bookkeeper"] and "payroll.setup" not in R["pm"]
     assert ("Payroll", "payroll.setup") in {(a, k) for a, k, _l, _r in security.ITEMS}

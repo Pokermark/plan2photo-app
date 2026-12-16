@@ -1,4 +1,4 @@
-"""v8.29.0: plain-language render edits ("move the umbrella onto the deck, turn the chairs to the pool, remove the string lights").
+"""v8.29.1: plain-language render edits ("move the umbrella onto the deck, turn the chairs to the pool, remove the string lights").
 
 What can change is discovered from the render service at run time: GET /v1/edit/manifest on arch-render-plugin (v0.15.0+) lists
 every scene field (with its choices / ranges), every kit generator with typed parameters (colors, materials, sizes), the curated

@@ -35,7 +35,7 @@ DEFAULT_URL = "https://arch-render-plugin-production.up.railway.app"
 HTTP_TIMEOUT = 30
 PRESET_TTL = 600
 # Two-stage workflow (architectural-rendering-assets skill, plugin v0.4.0 quality presets): draft 1280x720 / 16 samples
-# (v8.29.0, Mark's rule; was 800x450), final 1920x1080 / 128 samples. Only the keys the deployed service's schema has are sent.
+# (v8.29.1, Mark's rule; was 800x450), final 1920x1080 / 128 samples. Only the keys the deployed service's schema has are sent.
 STAGES = {
     "draft": {"quality": "draft", "resolution_x": 1280, "resolution_y": 720, "samples": 16, "adaptive_threshold": 0.08},
     "final": {"quality": "final", "resolution_x": 1920, "resolution_y": 1080, "samples": 128, "adaptive_threshold": 0.025},
@@ -387,7 +387,7 @@ def _final_for(db: Session, draft: m.RenderJob) -> Optional[m.RenderJob]:
 
 
 def edited_spec(spec: dict, stage: str, size: Optional[tuple] = None) -> dict:
-    """v8.29.0: an edited scene (from POST /v1/scenes/edit) with this stage's quality settings (and an optional draft size)."""
+    """v8.29.1: an edited scene (from POST /v1/scenes/edit) with this stage's quality settings (and an optional draft size)."""
     out = {k: v for k, v in (spec or {}).items() if k not in STAGES[stage]}
     out.update(STAGES[stage])
     if size and stage == "draft":
@@ -576,7 +576,7 @@ def activity(db: Session, p, job_id: Optional[int] = None, limit: int = 100) -> 
 # Ask AI hook (optional): services/ai_render.py registers request_render_draft / render_options with ai_assistant.
 
 
-# ----------------------------------------------------------------------------- v8.29.0: plain-language revisions + going back
+# ----------------------------------------------------------------------------- v8.29.1: plain-language revisions + going back
 def submit_revision(db: Session, p, actor: str, channel: str, *, render_id: int, spec: dict, size: Optional[tuple] = None,
                     note: Optional[str] = None, edits: Optional[list] = None) -> dict:
     """A NEW draft from an edited scene (render_edit.plan). The draft it came from is left exactly as it was."""

@@ -77,26 +77,16 @@ def apply_temporary(session: Session, u: m.UserAccount) -> None:
 
 
 def rollout_existing_users(session: Session) -> Optional[list[dict]]:
-    """One-time: every existing ACTIVE login gets the temporary password + PIN with must-change on. Returns the affected
-    logins (id, username, role) the first time it runs, None when it already ran (or is switched off)."""
-    if not rollout_enabled():
-        return None
-    if session.get(m.AppMeta, ROLLOUT_KEY) is not None:
-        return None
-    from .. import auth
-    done = []
-    for u in session.scalars(select(m.UserAccount).order_by(m.UserAccount.id)):
-        if not u.active:
-            continue
-        apply_temporary(session, u)
-        auth.revoke_all(session, u.id)
-        audit(session, u.company_id, "user.temp_login_rollout", "user_account", u.id, "system", "system",
-              {"username": u.username, "role": u.role})
-        done.append({"id": u.id, "username": u.username, "display_name": u.display_name, "role": u.role,
-                     "company_id": u.company_id})
-    session.add(m.AppMeta(key=ROLLOUT_KEY, value=f"reset {len(done)} active logins"))
-    session.flush()
-    return done
+    """v8.29.1: startup NEVER changes an existing login's password or PIN.
+
+    v8.23.0 ran a one-time rollout here that put every existing active login on the temporary password + PIN. That is
+    what locked Mark and Hobbs out of their own passwords (Dec 14, 2026). The rollout is retired: if its marker is
+    missing (for example a restored or copied database without app_meta), the marker is simply recorded and no
+    password, PIN, flag or session is touched. Admins can still use 'Reset to temporary login' for one user on purpose."""
+    if session.get(m.AppMeta, ROLLOUT_KEY) is None:
+        session.add(m.AppMeta(key=ROLLOUT_KEY, value="retired v8.29.1: startup never resets existing logins"))
+        session.flush()
+    return None
 
 
 def run_rollout_at_startup() -> Optional[list[dict]]:

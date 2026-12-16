@@ -73,7 +73,7 @@ Screen: Estimating > Estimates & Proposals / Import Estimate.
 
 ## Rendering [tab:rendering]
 Screen: Rendering. Draft and final house / commercial renderings from the render service. Ask AI can start a draft only;
-a person approves the final on the tab. v8.29.0: type changes in plain words under a draft ("Changes to make", EN or ES),
+a person approves the final on the tab. v8.29.1: type changes in plain words under a draft ("Changes to make", EN or ES),
 tap Preview changes, then Confirm for a new draft revision (1280x720); "Go back to this draft" brings back any earlier one.
 See "Changing a draft rendering in plain words".
 

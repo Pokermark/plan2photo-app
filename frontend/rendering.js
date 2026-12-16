@@ -218,7 +218,7 @@
     return '<a href="' + r.image_url + '" target="_blank" rel="noopener"><img class="' + cls + '" src="' + r.image_url + '" alt="' + esc(r.scene_label) + '" loading="lazy"></a>';
   }
 
-  /* v8.29.0: plain-language changes -> preview card -> Confirm makes a NEW draft (POST /v1/ai/confirm, logged in Assistant activity) */
+  /* v8.29.1: plain-language changes -> preview card -> Confirm makes a NEW draft (POST /v1/ai/confirm, logged in Assistant activity) */
   function editCardHtml() {
     const E = R.edit;
     if (!E) return "";

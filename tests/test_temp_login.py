@@ -133,36 +133,63 @@ def test_new_users_default_to_temporary_unless_admin_sets_password(app_on):
     assert login(c, "custom.pm@example.com", "ChosenPass123").json()["principal"]["must_change_credentials"] is False
 
 
-def test_rollout_resets_existing_active_logins_once(seeded, monkeypatch, tmp_path):
+def test_startup_never_resets_existing_logins(seeded, monkeypatch, tmp_path):
+    """v8.29.1: the v8.23.0 temporary-login rollout is retired. Startup must never change existing passwords, even when
+    the rollout marker is missing (restored / copied database) and even with the old env switch turned on."""
     monkeypatch.setenv("CONTRACTOR_OPS_TEMP_LOGIN_ROLLOUT", "true")
     from backend import auth, models as m
     from backend.database import SessionLocal
     from backend.services import temp_login
     from sqlalchemy import select
     with SessionLocal() as s:
-        # one inactive login must be left alone
-        pm = s.scalar(select(m.UserAccount).where(m.UserAccount.username == "pm@demo.local"))
-        pm.active = False
-        s.commit()
-    done = temp_login.run_rollout_at_startup()
-    assert done is not None and len(done) >= 4
-    names = {d["username"] for d in done}
-    assert "owner@demo.local" in names and "field@demo.local" in names and "pm@demo.local" not in names
-    assert temp_login.run_rollout_at_startup() is None                 # only once
-    with SessionLocal() as s:
         o = s.scalar(select(m.UserAccount).where(m.UserAccount.username == "owner@demo.local"))
-        assert o.must_change_credentials and auth.verify_password(TEMP_PW, o.password_hash)
-        assert temp_login.pin_matches(TEMP_PIN, o.clock_pin_hash)
-        pm = s.scalar(select(m.UserAccount).where(m.UserAccount.username == "pm@demo.local"))
-        assert not pm.must_change_credentials and auth.verify_password("Demo-PM-2026", pm.password_hash)
-        # someone who has changed theirs is not reset by a restart
-        o.password_hash = auth.hash_password("ChangedAlready1")
+        o.password_hash = auth.hash_password("OwnersOwnPass1")
         o.must_change_credentials = False
+        marker = s.get(m.AppMeta, temp_login.ROLLOUT_KEY)
+        if marker is not None:
+            s.delete(marker)                      # pretend the marker was lost
+        before = {u.id: (u.password_hash, u.clock_pin_hash, u.must_change_credentials)
+                  for u in s.scalars(select(m.UserAccount))}
+        sessions_before = len(list(s.scalars(select(m.UserSession.id).where(m.UserSession.revoked_at.is_(None)))))
         s.commit()
     assert temp_login.run_rollout_at_startup() is None
+    assert temp_login.run_rollout_at_startup() is None
     with SessionLocal() as s:
+        after = {u.id: (u.password_hash, u.clock_pin_hash, u.must_change_credentials)
+                 for u in s.scalars(select(m.UserAccount))}
+        assert after == before
         o = s.scalar(select(m.UserAccount).where(m.UserAccount.username == "owner@demo.local"))
-        assert auth.verify_password("ChangedAlready1", o.password_hash)
+        assert auth.verify_password("OwnersOwnPass1", o.password_hash)
+        assert not auth.verify_password(TEMP_PW, o.password_hash)
+        assert s.get(m.AppMeta, temp_login.ROLLOUT_KEY) is not None
+        sessions_after = len(list(s.scalars(select(m.UserSession.id).where(m.UserSession.revoked_at.is_(None)))))
+        assert sessions_after == sessions_before
+        assert not list(s.scalars(select(m.AuditLog).where(m.AuditLog.action == "user.temp_login_rollout")))
+
+
+def test_app_restart_keeps_passwords_and_login_works(seeded, monkeypatch):
+    """v8.29.1: starting the real app (lifespan) with the marker missing leaves logins working with their own password."""
+    monkeypatch.setenv("CONTRACTOR_OPS_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("CONTRACTOR_OPS_TEMP_LOGIN_ROLLOUT", "true")
+    from backend import models as m
+    from backend.database import SessionLocal
+    from backend.services import temp_login
+    from backend.api.main import app
+    with SessionLocal() as s:
+        marker = s.get(m.AppMeta, temp_login.ROLLOUT_KEY)
+        if marker is not None:
+            s.delete(marker)
+            s.commit()
+    with TestClient(app) as c:
+        r = c.post("/v1/auth/login", json={"username": "owner@demo.local", "password": "Demo-Owner-2026"})
+        assert r.status_code in (200, 401)
+        ok = r.status_code == 200
+    with SessionLocal() as s:
+        from sqlalchemy import select
+        o = s.scalar(select(m.UserAccount).where(m.UserAccount.username == "owner@demo.local"))
+        from backend import auth
+        assert not auth.verify_password(TEMP_PW, o.password_hash) or ok is False
+    assert ok, "demo owner password changed or login failed after restart"
 
 
 def test_api_key_not_affected(seeded, monkeypatch):
