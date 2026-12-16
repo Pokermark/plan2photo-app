@@ -107,7 +107,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - bank_cleared: journal_line_id | links: company_id -> companies, reconciliation_id -> bank_reconciliations
 - bank_reconciliations: cash_account, statement_date, statement_balance, beginning_balance, status, notes, created_by, finalized_by, finalized_at, created_at | links: company_id -> companies
 - bid_invites: sub_name, csi_division, contact, status, quote_amount, notes, scope, inclusions, exclusions, selected, created_at | links: bid_id -> bids, company_id -> companies
-- bids: project_name, owner_gc, project_type, location, due_at, amount, outcome, outcome_note, notes, created_by, created_at | links: company_id -> companies, estimate_id -> estimates, job_id -> jobs
+- bids: project_name, owner_gc, project_type, location, due_at, amount, outcome, outcome_note, notes, proposal_json, created_by, created_at | links: company_id -> companies, estimate_id -> estimates, job_id -> jobs
 - cash_account_setups: account_number, bank_name, next_check_number, company_name, company_address, stub_style, print_check_number, offset_x_in, offset_y_in, updated_at | links: company_id -> companies
 - change_orders: co_number, title, description, csi_code, pre_tax_amount, budget_adjustment, ms_contractors_tax, total_amount, status, submitted_at, approved_by, approved_at, review_note, budget_line_id, created_by, created_at | links: company_id -> companies, job_id -> jobs
 - chat_channels: name, kind, dm_key, created_at | links: company_id -> companies, created_by_user_id -> user_accounts, job_id -> jobs
@@ -314,9 +314,12 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - GET /v1/bids/{bid_id} - Get Bid [needs: estimates.manage]
 - GET /v1/bids/{bid_id}/leveling - Bid leveling: quotes side by side by CSI division / scope, low quote, spread, picked sub [needs: estimates.manage]
 - GET /v1/bids/{bid_id}/leveling.pdf - Branded Calhoun & Co bid leveling sheet PDF [needs: estimates.manage]
+- GET /v1/bids/{bid_id}/proposal - Bid proposal built from the leveled bid [needs: estimates.manage]
+- GET /v1/bids/{bid_id}/proposal.pdf - Branded Calhoun & Co bid proposal PDF [needs: estimates.manage]
 - PATCH /v1/bid-invites/{invite_id} - Patch Bid Invite [needs: estimates.manage]
 - PATCH /v1/bid-invites/{invite_id}/leveling - Bid leveling: scope, inclusions, exclusions, pick this sub for its scope [needs: estimates.manage]
 - PATCH /v1/bids/{bid_id} - Patch Bid [needs: estimates.manage]
+- PATCH /v1/bids/{bid_id}/proposal - Bid proposal settings [needs: estimates.manage]
 - POST /v1/bids - Post Bid [needs: estimates.manage]
 - POST /v1/bids/{bid_id}/convert-to-job - Won bid -> job (through the linked estimate when there is one) [needs: estimates.manage + jobs.manage]
 - POST /v1/bids/{bid_id}/invites - Post Bid Invite [needs: estimates.manage]
