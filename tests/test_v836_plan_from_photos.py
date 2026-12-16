@@ -79,6 +79,7 @@ def test_edits_and_render_spec():
 
 @pytest.fixture()
 def grok(monkeypatch):
+    monkeypatch.setenv("PLAN_READING", "single")   # this test checks the one-call reading's cost
     calls = []
     monkeypatch.setattr(svc, "grok_available", lambda: True)
 

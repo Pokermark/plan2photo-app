@@ -95,8 +95,10 @@ PROMPT = (
 
 # ----------------------------------------------------------------------------- round 3: two-step reading + verify pass
 def reading_mode() -> str:
-    """PLAN_READING=single goes back to the v8.37.0 one-call reading; anything else = round 3 multi-step (default)."""
-    return "single" if (os.environ.get("PLAN_READING") or "").strip().lower() == "single" else "multi"
+    """Default: the v8.37.0 one-call reading. PLAN_READING=multi turns on the round 3 multi-step reading (inventory ->
+    build -> verify). It found more rooms on the Pope-Leighey test but cost ~2.5x and drew broken layouts, so it stays
+    behind this flag until it clearly helps."""
+    return "multi" if (os.environ.get("PLAN_READING") or "").strip().lower() == "multi" else "single"
 
 
 PLAN_JSON_SHAPE = (
@@ -251,13 +253,13 @@ def read_plan(imgs: list[bytes], n_photos: int, measurements: str, sketch: bool)
                                "cost_usd": cost_of(usage["tokens_in"], usage["tokens_out"]), "seconds": round(time.time() - t0, 1)})
 
     t0 = time.time()
-    inv, u = _ask_grok(INVENTORY_PROMPT.format(sketch=sk_note, meas=meas, types=types), imgs)
+    small = [_small_jpeg(b, 768) for b in imgs]
+    inv, u = _ask_grok(INVENTORY_PROMPT.format(sketch=sk_note, meas=meas, types=types), small)
     add("inventory", u, t0)
     trace["inventory"] = inv
     inv_txt = json.dumps(inv, separators=(",", ":"))[:12000]
 
     t0 = time.time()
-    small = [_small_jpeg(b, 768) for b in imgs]
     raw, u = _ask_grok(BUILD_PROMPT.format(sketch=(f" and a hand sketch (the LAST picture, #{len(imgs)})" if sketch else ""),
                                            inv=inv_txt, meas=meas, types=types), small)
     add("build", u, t0)
@@ -317,6 +319,7 @@ def parse_overall(text: str) -> dict:
     -> {"width": ft or None, "depth": ft or None}. Width = east-west on the drawing, depth = north-south."""
     t = (text or "").lower().replace("\u00d7", "x").replace("\u2019", "'").replace("\u201d", '"')
     out = {"width": None, "depth": None}
+    t = re.sub(r"(\d)\s*'\s*-\s*(\d)", r"\1' \2", t)          # 69'-2" -> 69' 2"
     for chunk in re.split(r"[,;\n]+", t):
         if not re.search(r"overall|total|whole house|house is|building|outside", chunk):
             continue
