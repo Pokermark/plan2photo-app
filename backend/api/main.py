@@ -317,8 +317,10 @@ def health():
             "ocr_engine": ocr.tesseract_info(), "vision_provider": vc["provider"] if vc else None}
 
 
-# ----------------------------------------------------------------------------- v8.52.0: testers / outside logins get no Calhoun name,
+# ----------------------------------------------------------------------------- v8.53.0: testers / outside logins get no Calhoun name,
 # logo file reference or hidden company-screen text in the page and the files it loads.
+LOCKED_OUT_ROLES = ("tester", "customer")
+_LOCKED_OUT_HTML = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Plan2Photo</title></head><body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>Plan2Photo&#8482;</h1><p>This sign-in does not have access to this app.</p><p><a href="/" id="lockedSignOut">Sign out</a></p><script>document.getElementById("lockedSignOut").onclick=function(e){e.preventDefault();fetch("/v1/auth/logout",{method:"POST",credentials:"same-origin"}).then(function(){location.href="/";});};</script></body></html>'
 OUTSIDE_ROLES = ("tester", "subcontractor", "customer")
 _STAFF_ONLY_SCRIPTS = ("setup.js", "cos_subs.js", "crewmap.js", "subportal.js", "jobtread.js", "photos.js", "quickbooks.js",
                        "accounting.js", "gl.js", "payables.js", "payroll.js", "security.js", "drilldown.js", "estimating.js",
@@ -386,12 +388,18 @@ async def outside_branding_filter(request: Request, call_next):
     path = request.url.path
     is_page = path in ("/", "/index.html", "/launch")
     is_text = path.endswith(_TEXT_TYPES) and not path.startswith("/field")
+    is_field = path.startswith("/field") or path in ("/eula", "/privacy", "/docs", "/redoc", "/openapi.json")
     is_logo = path == "/calhoun-logo.svg"
-    if not (is_page or is_text or is_logo) or path.startswith("/v1/"):
+    if not (is_page or is_text or is_logo or is_field) or path.startswith("/v1/"):
         return await call_next(request)
     role = _outside_role(request)
     if role is None:
         return await call_next(request)
+    if role in LOCKED_OUT_ROLES and request.method in ("GET", "HEAD"):
+        # v8.53.0 (Mark): testers and customers get no Contractor Ops pages for now, Field included. Plan2Photo becomes a
+        # separate app. Neutral page, no company name.
+        return Response(_LOCKED_OUT_HTML, status_code=403, media_type="text/html",
+                        headers={"Cache-Control": "no-store", "Vary": "Cookie"})
     if is_logo:
         return Response(status_code=404)
     if is_page:

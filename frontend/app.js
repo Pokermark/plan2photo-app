@@ -70,7 +70,7 @@ $("#loginForm").addEventListener("submit", async e => {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || res.statusText);
     el.password.value = ""; S.jobId = localStorage.getItem("co.job") || ""; await refreshAll();
-    /* v8.52.0: outside logins (testers) reload once, so the server sends the page without company screens or branding */
+    /* v8.53.0: outside logins (testers) reload once, so the server sends the page without company screens or branding */
     if (j.user && ["tester", "subcontractor", "customer"].indexOf(j.user.role) >= 0) { location.reload(); return; }
     toast(i18n.t("auth.signedIn", { name: j.user.display_name }));
   } catch (err) { $("#loginMsg").textContent = err.message === "Failed to fetch" ? i18n.t("auth.offline") : err.message; }

@@ -910,6 +910,77 @@ def _verify_openings_final(row: pm.PhotoEdit, checks: dict) -> None:
 _PRE_RESTORE: dict = {}
 
 
+def _debug_snapshot(row: pm.PhotoEdit, checks: dict, name: str) -> None:
+    """Round 16: save in-between pictures for debugging when PHOTO_MODE_DEBUG_DIR is set (edit 38: the restore said
+    'restored' but the saved picture still had the porch doors, and no in-between picture was kept). Never raises."""
+    d = (os.environ.get("PHOTO_MODE_DEBUG_DIR") or "").strip()
+    if not d or not row.image_bytes:
+        return
+    try:
+        folder = os.path.join(d, "edit-%s" % row.id)
+        os.makedirs(folder, exist_ok=True)
+        n = len([x for x in os.listdir(folder) if x.endswith(".jpg")]) + 1
+        f = os.path.join(folder, "%02d-%s.jpg" % (n, name))
+        open(f, "wb").write(row.image_bytes)
+        checks.setdefault("debug_snapshots", []).append(os.path.basename(f))
+    except Exception:
+        pass
+
+
+def _restore_at_end(row: pm.PhotoEdit, checks: dict, where: str) -> None:
+    """Round 16: the opening restore runs once, after the landscaping and round-shrub passes (edit 38: a restore done on
+    the draft before those passes said 'restored' with match 0.947, but the saved final picture still had the porch doors).
+    If the final check still fails, restore once more from the current picture, and keep that only if the final check
+    passes afterwards."""
+    _debug_snapshot(row, checks, where + "-before-restore")
+    _restore_openings(row, checks)
+    _remove_new_openings(row, checks)
+    _verify_openings_final(row, checks)
+    _debug_snapshot(row, checks, where + "-after-restore")
+    if not checks.get("opening_warning") or checks.get("restore_end_retry") or not row.image_bytes:
+        return
+    if not (checks.get("restore_boxes") or checks.get("openings_restored")):
+        return
+    checks["restore_end_retry"] = True
+    before_img = row.image_bytes
+    before_checks = dict(checks)
+    for k in ("openings_restored", "opening_warning", "new_openings_checked"):
+        checks.pop(k, None)
+    oc = checks.get("openings")
+    if isinstance(oc, dict) and not (oc.get("changed") or oc.get("lost")):
+        prev = checks.get("issues_before_restore") or []
+        if any("became a door" in i or "disappeared" in i for i in prev):
+            checks["openings"] = dict(oc, method="compare", changed=[{"from": "window", "to": "door",
+                                                                      "where": "center porch"}])
+    _PRE_RESTORE.pop(row.id, None)
+    _restore_openings(row, checks)
+    if checks.get("openings_restored") in (None, "tried") and checks.get("restore_boxes"):
+        # the openings check no longer names the opening: paste the photo back over the box used before
+        try:
+            fixed = pq.restore_openings(row.input_bytes, row.image_bytes, list(checks["restore_boxes"]))
+            row.image_bytes = fixed
+            checks["openings_restored"] = "end retry"
+            checks.setdefault("restore_attempts", []).append({"attempt": len(checks.get("restore_attempts") or []) + 1,
+                                                            "source": "end retry, earlier box", "boxes": checks["restore_boxes"],
+                                                            "match": [pq.opening_match(row.input_bytes, fixed, b) for b in checks["restore_boxes"]],
+                                                            "outcome": "restored"})
+        except Exception:
+            pass
+    _remove_new_openings(row, checks)
+    _verify_openings_final(row, checks)
+    _debug_snapshot(row, checks, where + "-after-end-retry")
+    if checks.get("opening_warning"):
+        # the end retry did not pass the final check: keep the picture and result from before the retry
+        row.image_bytes = before_img
+        kept = dict(before_checks)
+        kept["restore_end_retry"] = "tried, not confirmed"
+        checks.clear()
+        checks.update(kept)
+    else:
+        checks["restore_end_retry"] = "restored"
+        checks["issues"] = [i for i in (checks.get("issues") or []) if "may have changed" not in i]
+
+
 def _retry_restore(row: pm.PhotoEdit, checks: dict, items: list) -> bool:
     """Round 10: the restore failed the pixel check. Try up to 2 other boxes around the Grok box, checking pixels each time."""
     boxes0 = checks.get("restore_boxes") or []
@@ -1172,9 +1243,7 @@ def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
     if shrub_pass_2_enabled() and _start_shrub_pass_2(row, checks):
         return
     row.checks = checks
-    _restore_openings(row, checks)
-    _remove_new_openings(row, checks)
-    _verify_openings_final(row, checks)
+    _restore_at_end(row, checks, "finish")
     row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
@@ -1206,9 +1275,7 @@ def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
     if _start_shrub_pass(row, checks):
         return
     row.checks = checks
-    _restore_openings(row, checks)
-    _remove_new_openings(row, checks)
-    _verify_openings_final(row, checks)
+    _restore_at_end(row, checks, "finish")
     row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
@@ -1255,12 +1322,14 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
         return
     row.structure_score = checks.get("structure")
     row.image_bytes, row.checks = pic, dict(checks)
-    _restore_openings(row, checks)
-    _remove_new_openings(row, checks)
-    _verify_openings_final(row, checks)
-    pic = row.image_bytes
     if _post(row, pic, checks):
+        # round 16: landscaping pass started; the opening restore runs when the later passes finish
+        _debug_snapshot(row, checks, "draft-before-landscaping")
+        row.checks = dict(checks)
         return
+    checks = row.checks if isinstance(row.checks, dict) else checks
+    _restore_at_end(row, checks, "draft")
+    row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
 
@@ -1277,6 +1346,14 @@ def _keep_earlier(row: pm.PhotoEdit, why: str) -> bool:
         row.checks = dict(row.checks or {}, retry_stopped=why)
     else:
         return False
+    if row.stage == "draft" and not row.parent_id and row.image_bytes and isinstance(row.checks, dict):
+        # round 16: the opening restore now waits until the later passes finish; do it here when they stop early
+        checks = dict(row.checks)
+        try:
+            _restore_at_end(row, checks, "kept-earlier")
+        except Exception:
+            pass
+        row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
     return True
 

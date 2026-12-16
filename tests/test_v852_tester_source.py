@@ -1,4 +1,4 @@
-"""v8.52.0: the page and files a tester (or other outside login) receives contain no Calhoun name, logo file
+"""v8.53.0: the page and files a tester (or other outside login) receives contain no Calhoun name, logo file
 reference or hidden company-screen text. Staff still get the full page with the Calhoun & Co logo."""
 import re
 from pathlib import Path
@@ -45,29 +45,18 @@ def _as(email, pw, monkeypatch):
     return c
 
 
-def test_tester_page_and_loaded_files_have_no_calhoun(login, monkeypatch):
+def test_tester_locked_out_of_contractor_ops_pages(login, monkeypatch):
+    """v8.53.0 (Mark): testers get no Contractor Ops pages for now, Field, legal and docs pages included."""
     owner = login("owner")
     email, pw = _mk_tester(owner)
     c = _as(email, pw, monkeypatch)
     try:
-        leftovers = {}
-        scripts = []
-        for page in ("/", "/index.html", "/launch"):
-            html = c.get(page).text
-            hits = re.findall(r"(?i).{0,40}calhoun.{0,30}", html)
-            if hits:
-                leftovers[page] = hits
-            scripts += re.findall(r'<script src="(/[^"]+)"', html)
-            scripts += re.findall(r'<link [^>]*href="(/[^"]+\.(?:css|webmanifest))"', html)
-            assert 'id="tab-rendering"' in html
-            assert 'id="tab-setup"' not in html and 'id="tab-accounting"' not in html
-        for src in sorted(set(scripts)) + ["/sw.js", "/themes.css", "/styles.css", "/i18n.css"]:
-            body = c.get(src).text
-            hits = re.findall(r"(?i).{0,40}calhoun.{0,30}", body)
-            if hits:
-                leftovers[src] = hits
-        assert c.get("/calhoun-logo.svg").status_code == 404
-        assert leftovers == {}, leftovers
+        for page in ("/", "/index.html", "/launch", "/field", "/field/", "/field.html", "/field.js", "/field_i18n.js",
+                     "/sw.js", "/app.js", "/calhoun-logo.svg", "/eula", "/privacy", "/docs", "/manifest.webmanifest"):
+            r = c.get(page)
+            assert r.status_code == 403, (page, r.status_code)
+            assert "calhoun" not in r.text.lower(), page
+            assert "Plan2Photo" in r.text, page
     finally:
         c.__exit__(None, None, None)
 

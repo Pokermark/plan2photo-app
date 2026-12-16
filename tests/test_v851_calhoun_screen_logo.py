@@ -1,4 +1,4 @@
-"""v8.52.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
+"""v8.53.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
 testers never get it (they keep only Plan2Photo). Runs headless Chrome against a local server when Chrome is installed."""
 import json
 import os
@@ -49,6 +49,7 @@ const { spawn } = require("node:child_process");
   out.anyLogoImg = await ev("[...document.images].some(i => /calhoun/i.test(i.getAttribute('src') || '') && i.offsetWidth > 0)");
   out.calhounText = await ev("/calhoun/i.test(document.body.innerText) || [...document.images].some(i => /calhoun/i.test(i.alt || '') && i.offsetWidth > 0)");
   out.role = await ev("document.body.dataset.role || ''");
+  out.locked = await ev("/does not have access to this app/.test(document.body.innerText)");
   console.log(JSON.stringify(out));
   ws.close(); chrome.kill();
 })().catch(e => { console.error(e); process.exit(1); });
@@ -121,6 +122,5 @@ def test_staff_sees_calhoun_logo_on_rendering_and_photo_mode(tmp_path):
 @pytest.mark.skipif(not CHROME or not shutil.which("node"), reason="needs Chrome and node")
 def test_tester_sees_no_calhoun_logo_or_name(tmp_path):
     v = _views(tmp_path, "tester", "tester-logo-test@example.com", "Tester-Pass-1")
-    assert v["role"] == "tester"
-    assert not v["rendering"] and not v["photo"] and not v["plan"], v
-    assert not v["anyLogoImg"] and not v["calhounText"], v
+    # v8.53.0 (Mark): testers are locked out of Contractor Ops pages entirely; they see a neutral Plan2Photo notice
+    assert v.get("locked") and not v["anyLogoImg"] and not v["calhounText"], v
