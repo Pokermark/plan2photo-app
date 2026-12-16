@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.47")
+    assert h["status"] == "ok" and h["version"].startswith("8.48")
 
 
 def test_start_revise_label_save_full(client):
@@ -338,3 +338,21 @@ def test_round9_edit29_restore_check_uses_pixels():
     assert m_doors is not None and m_doors < pq.OPENING_MATCH_MIN          # doors: does not match the photo
     assert m_fixed is not None and m_fixed >= pq.OPENING_MATCH_MIN         # restored window: matches
     assert m_fixed > m_doors + 0.3
+
+
+def test_round10_retry_uses_opening_located_in_photo_and_finds_new_openings():
+    from backend.services import photo_quality as pq
+    fx = Path(__file__).parent / "fixtures" / "photo_mode"
+    before = (fx / "edit29-before.jpg").read_bytes()
+    doors = (fx / "edit29-after-doors.jpg").read_bytes()
+    # the opening located in the original photo, starting from Grok boxes shifted up, down or sideways
+    for g in ([0.43, 0.36, 0.57, 0.52], [0.42, 0.50, 0.58, 0.80], [0.30, 0.46, 0.50, 0.69], [0.50, 0.46, 0.70, 0.69]):
+        cands = pq.candidate_boxes(g, before)
+        assert cands and all("Grok box" != name for name, _ in cands)
+        loc = cands[0][1]
+        assert 0.33 < loc[0] < 0.43 and 0.55 < loc[2] < 0.63 and 0.39 < loc[1] < 0.45, (g, loc)
+        fixed = pq.restore_openings(before, doors, [loc])
+        assert pq.opening_match(before, fixed, loc) >= pq.OPENING_MATCH_MIN
+    assert pq.find_new_openings(before, before) == []
+    new = pq.find_new_openings(before, doors)
+    assert any(b[0] > 0.6 and b[2] < 0.8 for b in new), new

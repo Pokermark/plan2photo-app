@@ -345,10 +345,10 @@ def test_ui_wiring_desktop_phone_spanish_and_version(client):
     missing = sorted(w for w in want if w.lower() not in ph)
     assert not missing, missing
     sw = (fe / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.47.0"' in sw and '"/payables.js"' in sw and '"/payables.css"' in sw
+    assert 'const VERSION = "co-shell-v8.48.0"' in sw and '"/payables.js"' in sw and '"/payables.css"' in sw
     from backend import __version__
-    assert __version__ == "8.47.0" and client.get("/health").json()["version"] == "8.47.0"
-    assert 'version = "8.47.0"' in (root / "pyproject.toml").read_text()
+    assert __version__ == "8.48.0" and client.get("/health").json()["version"] == "8.48.0"
+    assert 'version = "8.48.0"' in (root / "pyproject.toml").read_text()
 
 
 def test_check_amount_words_and_threshold():
