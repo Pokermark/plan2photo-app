@@ -27,6 +27,7 @@
     ".pmlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:8px}",
     ".pmthumb{border:2px solid transparent;border-radius:8px;padding:0;background:none;text-align:left}.pmthumb[aria-current=true]{border-color:var(--accent,#2b6cb0)}",
     ".pmthumb img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;display:block}.pmthumb span{font-size:.8em;display:block;padding:2px 4px}",
+    ".pmfixed{font-size:13px;color:#3b5b3b;background:#eef5ee;border-radius:8px;padding:5px 10px;margin:6px 0}",
     ".pmwarn{background:#fff4e5;border:1px solid #f0b46b;border-radius:8px;padding:6px 10px;margin:6px 0}"].join("");
   document.head.appendChild(css);
 
