@@ -3460,7 +3460,7 @@ def takeoff_pdf(job_id: int, p: P, db: DB):
 from . import photo_mode as _photo_mode_routes  # noqa: E402
 _photo_mode_routes.register(v1, P, DB, ACTOR, need)
 
-# v8.41.0 Plan from photos (floor plan drawn from customer photos / a sketch) - routes live in api/plan_photos.py
+# v8.42.0 Plan from photos (floor plan drawn from customer photos / a sketch) - routes live in api/plan_photos.py
 from . import plan_photos as _plan_photos_routes  # noqa: E402
 _plan_photos_routes.register(v1, P, DB, ACTOR, need)
 app.include_router(auth_router)

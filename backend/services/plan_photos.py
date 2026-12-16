@@ -1,4 +1,4 @@
-"""v8.41.0 Plan from photos (Plan2Photo): 1-12 photos of a house or room (+ an optional hand sketch, + optional known
+"""v8.42.0 Plan from photos (Plan2Photo): 1-12 photos of a house or room (+ an optional hand sketch, + optional known
 measurements) -> Grok vision (xAI, already paid for; XAI_API_KEY - no new paid service) reads rooms, openings, fixtures and
 approximate sizes -> a structured plan JSON -> a clean 2D floor plan (SVG + PNG) labeled "Approximate, not for construction".
 
@@ -266,7 +266,7 @@ def read_plan(imgs: list[bytes], n_photos: int, measurements: str, sketch: bool)
 
     if (os.environ.get("PLAN_VERIFY") or "1").strip() != "0":
         try:
-            draft = clean_plan(raw, measurements)
+            draft = clean_plan(raw, measurements, inv)
             png = _small_jpeg(to_png(for_display(draft), "Draft plan to check"), 1400)
             t0 = time.time()
             v, u = _ask_grok(VERIFY_PROMPT.format(n=n_photos, sketch=(", and a hand sketch last" if sketch else ""),
@@ -275,7 +275,7 @@ def read_plan(imgs: list[bytes], n_photos: int, measurements: str, sketch: bool)
             trace["verify_problems"] = [str(x)[:200] for x in (v.get("problems") or [])[:10]]
             fixed = v.get("plan") if isinstance(v.get("plan"), dict) else None
             if fixed and isinstance(fixed.get("rooms"), list) and fixed["rooms"]:
-                clean_plan(fixed, measurements)          # must be usable, else keep the draft
+                clean_plan(fixed, measurements, inv)          # must be usable, else keep the draft
                 raw = fixed
                 trace["verify_applied"] = True
         except ops.ServiceError as e:
@@ -620,8 +620,229 @@ def compute_walls(rooms: list[dict]) -> list[dict]:
                     out.append({"x1": c, "y1": round(lo, 2), "x2": c, "y2": round(hi, 2), "kind": kind})
     return out
 
+LAYOUT_TIDY = (os.environ.get("PLAN_LAYOUT") or "tidy").strip().lower() != "off"
 
-def clean_plan(raw: dict, measurements: str = "") -> dict:
+
+# ----------------------------------------------------------------------------- round 4: size priors + deterministic layout
+SIZE_PRIORS = {          # typical inside size per side (ft), small houses; applied unless the size was measured
+    "kitchen": (7.0, 14.0), "bathroom": (5.0, 9.0), "half bath": (3.0, 7.0), "bedroom": (9.0, 16.0),
+    "laundry": (5.0, 10.0), "utility": (4.0, 10.0), "pantry": (3.0, 8.0), "closet": (2.0, 8.0),
+    "dining": (8.0, 16.0), "office": (7.0, 14.0), "entry": (4.0, 10.0),
+}
+HALL_WIDE = (3.0, 5.0)
+
+
+def apply_size_priors(rooms: list[dict]) -> list[str]:
+    notes = []
+    for r in rooms:
+        if r.get("basis") == "measured" or is_open(r):
+            continue
+        t = r.get("type") or ""
+        name = (r.get("name") or "").lower()
+        old = (r["width"], r["depth"])
+        if t != "entry" and (t == "hall" or re.search(r"\b(hallway|corridor|gallery)\b", name)
+                             or (re.search(r"\bhall\b", name) and "entry" not in name)):
+            k = "width" if r["width"] <= r["depth"] else "depth"       # the narrow side is the hall width
+            r[k] = round(min(max(r[k], HALL_WIDE[0]), HALL_WIDE[1]), 2)
+        else:
+            rng = SIZE_PRIORS.get(t)
+            if not rng and "bath" in name:
+                rng = SIZE_PRIORS["bathroom"]
+            if rng:
+                for k in ("width", "depth"):
+                    r[k] = round(min(max(r[k], rng[0]), rng[1]), 2)
+        if (r["width"], r["depth"]) != old:
+            notes.append(f"{r['name']} kept within typical sizes: {old[0]:g} x {old[1]:g} -> {r['width']:g} x {r['depth']:g} ft")
+    return notes
+
+
+def _touch(a: dict, b: dict, tol: float = 0.15) -> bool:
+    """Rooms share a wall segment (not just a corner)."""
+    for w, opp in (("E", "W"), ("W", "E"), ("S", "N"), ("N", "S")):
+        sa, sb = _side_seg(a, w), _side_seg(b, opp)
+        if _on_line(sa, sb) and _shared_len(sa, sb) > tol:
+            return True
+    return False
+
+
+def _components(rooms: list[dict]) -> list[list[dict]]:
+    parent = {r["id"]: r["id"] for r in rooms}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for i, a in enumerate(rooms):
+        for b in rooms[i + 1:]:
+            if _touch(a, b):
+                parent[find(a["id"])] = find(b["id"])
+    groups: dict = {}
+    for r in rooms:
+        groups.setdefault(find(r["id"]), []).append(r)
+    return sorted(groups.values(), key=len, reverse=True)
+
+
+def _collides(moving: list[dict], still: list[dict]) -> bool:
+    return any(_overlap(m, s) for m in moving for s in still)
+
+
+def _adjacency(plan: dict, inventory: Optional[dict]) -> list[tuple]:
+    rooms = plan["rooms"]
+    by_id = {r["id"]: r for r in rooms}
+
+    def ref(name, exclude=None):
+        s = str(name or "").strip().lower()
+        if not s or s == "exterior":
+            return None
+        for r in rooms:
+            if r["name"].lower() == s and r is not exclude:
+                return r
+        m = _match_room(s, [r for r in rooms if r is not exclude])
+        return m
+    pairs, seen = [], set()
+
+    def addp(a, b):
+        if a and b and a is not b:
+            key = tuple(sorted((a["id"], b["id"])))
+            if key not in seen:
+                seen.add(key)
+                pairs.append((a, b))
+    for d in plan.get("doors") or []:
+        addp(by_id.get(d["room"]), ref(d.get("to"), by_id.get(d["room"])))
+    for ir in ((inventory or {}).get("rooms") or []):
+        if not isinstance(ir, dict):
+            continue
+        a = ref(ir.get("name"))
+        for other in list(ir.get("doors_to") or []) + list(ir.get("next_to") or []):
+            addp(a, ref(other, a))
+    return pairs
+
+
+def _gap_between(a: dict, b: dict) -> tuple:
+    """(axis, distance, direction) to bring b toward a; axis 'x' or 'y'."""
+    ax0, ax1, ay0, ay1 = a["x"], a["x"] + a["width"], a["y"], a["y"] + a["depth"]
+    bx0, bx1, by0, by1 = b["x"], b["x"] + b["width"], b["y"], b["y"] + b["depth"]
+    oy = min(ay1, by1) - max(ay0, by0)
+    ox = min(ax1, bx1) - max(ax0, bx0)
+    gx = max(bx0 - ax1, ax0 - bx1, 0.0)
+    gy = max(by0 - ay1, ay0 - by1, 0.0)
+    if oy > 0.15 and gx > 0:          # side by side in y: close horizontally
+        return ("x", gx)
+    if ox > 0.15 and gy > 0:
+        return ("y", gy)
+    return ("x" if gx <= gy else "y", min(gx, gy)) if (gx or gy) else ("", 0.0)
+
+
+def tidy_layout(plan: dict, inventory: Optional[dict] = None) -> list[str]:
+    """Round 4 deterministic layout: snap to a 0.5 ft grid, slide rooms toward neighbours they share a doorway / adjacency
+    with to close gaps, attach detached wings / halls to the nearest room, and resolve any overlap created. Keeps the
+    model's arrangement; moves rooms only."""
+    rooms = plan["rooms"]
+    if len(rooms) < 2:
+        return []
+    notes = []
+    for r in rooms:
+        for k in ("x", "y", "width", "depth"):
+            r[k] = round(round(r[k] * 2) / 2, 2)
+    pairs = _adjacency(plan, inventory)
+    closed = 0
+    for _ in range(6):
+        moved = False
+        for a, b in pairs:
+            if _touch(a, b):
+                continue
+            axis, gap = _gap_between(a, b)
+            if not axis or gap <= 0.01 or gap > 30:
+                continue
+            # move the room of the smaller connected group
+            comps = _components(rooms)
+            comp_of = {r["id"]: c for c in comps for r in c}
+            ga, gb = comp_of[a["id"]], comp_of[b["id"]]
+            if ga is gb:
+                mover, target = (b, a) if True else (a, b)
+                group = [mover]
+            else:
+                mover, target = (b, a) if len(gb) <= len(ga) else (a, b)
+                group = comp_of[mover["id"]]
+            k = axis
+            mc = mover[k] + (mover["width"] if k == "x" else mover["depth"]) / 2
+            tc = target[k] + (target["width"] if k == "x" else target["depth"]) / 2
+            delta = -gap if mc > tc else gap
+            old = [g[k] for g in group]
+            for g in group:
+                g[k] = round(g[k] + delta, 2)
+            others = [o for o in rooms if o not in group]
+            if _collides(group, others):
+                for g, o in zip(group, old):
+                    g[k] = o
+                continue
+            moved, closed = True, closed + 1
+        if not moved:
+            break
+    # attach detached pieces to the nearest room of the main block
+    attached = 0
+    for _ in range(20):
+        comps = _components(rooms)
+        if len(comps) <= 1:
+            break
+        main = comps[0]
+        best = None
+        for comp in comps[1:]:
+            for m in comp:
+                for t in main:
+                    dx = max(t["x"] - (m["x"] + m["width"]), m["x"] - (t["x"] + t["width"]), 0.0)
+                    dy = max(t["y"] - (m["y"] + m["depth"]), m["y"] - (t["y"] + t["depth"]), 0.0)
+                    dist = dx + dy
+                    if best is None or dist < best[0]:
+                        best = (dist, comp, m, t, dx, dy)
+        if best is None:
+            break
+        _, comp, m, t, dx, dy = best
+        moves = []
+        if dx > 0:
+            sx = -dx if m["x"] > t["x"] else dx
+            moves.append(("x", sx, dy))
+            if dy > 0:
+                moves.append(("y", -dy if m["y"] > t["y"] else dy, 0.0))
+        if dy > 0:
+            sy = -dy if m["y"] > t["y"] else dy
+            moves.append(("y", sy, dx))
+            if dx > 0:
+                moves.append(("x", -dx if m["x"] > t["x"] else dx, 0.0))
+        if not moves:   # overlapping projections but not touching (corner contact) - nudge sideways
+            moves = [("x", 0.5, 0), ("x", -0.5, 0), ("y", 0.5, 0), ("y", -0.5, 0)]
+        done = False
+        for axis, d1, d2 in moves:
+            snap = [(g["x"], g["y"]) for g in comp]
+            for g in comp:
+                g[axis] = round(g[axis] + d1, 2)
+            if d2:
+                other = "y" if axis == "x" else "x"
+                # also close the perpendicular gap if the rooms don't line up
+                pass
+            others = [o for o in rooms if o not in comp]
+            if not _collides(comp, others):
+                done = True
+                break
+            for g, (ox, oy) in zip(comp, snap):
+                g["x"], g["y"] = ox, oy
+        if not done:
+            break
+        attached += 1
+    resolve_overlaps(rooms)
+    mx = min(r["x"] for r in rooms)
+    my = min(r["y"] for r in rooms)
+    for r in rooms:
+        r["x"], r["y"] = round(r["x"] - mx, 2), round(r["y"] - my, 2)
+    if closed:
+        notes.append(f"Layout: closed {closed} gap(s) between rooms that connect")
+    if attached:
+        notes.append(f"Layout: attached {attached} detached part(s) to the house")
+    return notes
+
+
+def clean_plan(raw: dict, measurements: str = "", inventory: Optional[dict] = None) -> dict:
     rooms, by_name = [], {}
     for i, r in enumerate((raw.get("rooms") or [])[:40]):
         if not isinstance(r, dict):
@@ -656,6 +877,7 @@ def clean_plan(raw: dict, measurements: str = "") -> dict:
     if meas["ceiling_ft"]:
         for r in rooms:
             r["ceiling_ft"] = meas["ceiling_ft"]
+    prior_notes = apply_size_priors(rooms) if LAYOUT_TIDY else []
     resolve_overlaps(rooms)
     front = str(raw.get("front_side") or "S").strip().upper()[:1]
 
@@ -690,11 +912,14 @@ def clean_plan(raw: dict, measurements: str = "") -> dict:
     plan = {"units": "ft", "rooms": rooms, "doors": doors, "windows": windows, "fixtures": fixtures,
             "exterior": {"width_ft": _f(ex.get("width_ft"), 8, 300, None), "depth_ft": _f(ex.get("depth_ft"), 8, 300, None),
                          "stories": int(_f(ex.get("stories"), 1, 4, 1) or 1), "roof": str(ex.get("roof") or "")[:20]},
-            "notes": [str(x)[:200] for x in (raw.get("notes") or [])[:20]] + applied,
+            "notes": [str(x)[:200] for x in (raw.get("notes") or [])[:20]] + applied + prior_notes,
             "unclear": [str(x)[:200] for x in (raw.get("unclear") or [])[:20]],
             "front_side": front if front in "NSEW" else "S",
             "disclaimer": DISCLAIMER}
     place_porches(plan, plan["front_side"])
+    if LAYOUT_TIDY:
+        plan["notes"] += tidy_layout(plan, inventory)
+        place_porches(plan, plan["front_side"])
     plan["notes"] += scale_to_overall(plan, measurements)
     return finish_plan(plan)
 
@@ -1083,7 +1308,7 @@ def create(db: Session, p, actor: str, channel: str, *, job_id, photos: list[tup
     else:
         raw, usage = _ask_grok(prompt, imgs)
     secs = round(time.time() - t0, 1)
-    plan = clean_plan(raw, measurements)
+    plan = clean_plan(raw, measurements, trace.get("inventory"))
     plan["reading"] = trace.get("reading")
     raw = dict(raw, _trace=trace) if isinstance(raw, dict) else raw
     row = plm.PlanSketch(company_id=p.company_id, job_id=job.id, name=(name or "").strip()[:120] or "Plan from photos",
@@ -1137,7 +1362,7 @@ def discard(db: Session, p, actor: str, plan_id: int) -> dict:
 
 def for_display(plan: dict) -> dict:
     """Apply the round 2 drawing rules (one symbol per doorway, exterior doors swing in, porches at the front, open porch
-    edges) to plans saved by v8.41.0 too. Does not change the stored plan."""
+    edges) to plans saved by v8.42.0 too. Does not change the stored plan."""
     plan = json.loads(json.dumps(plan or {}))
     if not plan.get("rooms"):
         return plan

@@ -279,7 +279,7 @@ def test_frontend_schedule_logs_tab_wiring():
     for ep in ("/daily-logs", "/daily-logs/weekly-report.pdf", "/schedule", "/v1/schedule/", "/v1/daily-logs/"):
         assert ep in js, ep
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.41.0"' in sw and '"/field_ops.js"' in sw
+    assert 'const VERSION = "co-shell-v8.42.0"' in sw and '"/field_ops.js"' in sw
     css = (FRONTEND / "styles.css").read_text()
     block = css[css.index("/* Phase 20 (v8.5.0)"):]
     assert ".fo-" in block and not re.search(r"#[0-9a-fA-F]{3,8}\b", block)
@@ -287,8 +287,8 @@ def test_frontend_schedule_logs_tab_wiring():
 
 def test_version_850(client):
     from backend import __version__
-    assert __version__ == "8.41.0" and client.get("/health").json()["version"] == "8.41.0"
-    assert 'version = "8.41.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.42.0" and client.get("/health").json()["version"] == "8.42.0"
+    assert 'version = "8.42.0"' in (ROOT / "pyproject.toml").read_text()
 
 
 def test_index_html_has_no_duplicate_ids():

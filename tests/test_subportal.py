@@ -431,7 +431,7 @@ def test_new_tables_exist(env):
 # ============================================================================= wiring
 def test_version_and_frontend_wiring(login):
     c = login("owner")
-    assert c.get("/health").json()["version"] == "8.41.0"
+    assert c.get("/health").json()["version"] == "8.42.0"
     assert "subcontractor" in c.get("/v1/auth/config").json()["roles"]
     html = (FRONTEND / "index.html").read_text()
     for needle in ('id="inviteView"', "Set Password &amp; Sign In", 'id="inviteForm"', 'data-tab="myjobs"', 'data-perm="subportal.use"',
@@ -441,7 +441,7 @@ def test_version_and_frontend_wiring(login):
     for needle in ("/v1/auth/invite-info", "/v1/auth/accept-invite", "/v1/subportal/jobs", "/v1/auth/invites", "kind: \"reset\"",
                    "navigator.clipboard", "history.replaceState", "/sub-docs", "/v1/subcontractors"):
         assert needle in js, needle
-    assert "co-shell-v8.41.0" in (FRONTEND / "sw.js").read_text() and "/subportal.js" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v8.42.0" in (FRONTEND / "sw.js").read_text() and "/subportal.js" in (FRONTEND / "sw.js").read_text()
 
 
 # ============================================================================= frontend script collisions
