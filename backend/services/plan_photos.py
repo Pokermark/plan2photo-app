@@ -372,14 +372,101 @@ def scale_to_overall(plan: dict, measurements: str) -> list[str]:
     f = sum(factors) / len(factors)
     if not 0.2 <= f <= 5:
         return [f"Overall measurement not applied (scale {f:.2f} is out of range)"]
+    said = ", ".join(f"overall {k} {ov[k]:g} ft" for k in ("width", "depth") if ov[k])
+    if f <= 1.0 or not LAYOUT_TIDY:
+        for r in rooms:
+            for k in ("x", "y", "width", "depth"):
+                r[k] = round(r[k] * f, 2)
+        for o in plan.get("doors", []) + plan.get("windows", []):
+            o["offset"] = round(o["offset"] * f, 2)
+        notes.append(f"All sizes scaled x{f:.3f} to your {said}")
+        return notes
+    # Round 5: scale positions and the footprint, but do not inflate rooms past their typical sizes. Rooms keep their
+    # drawn size (limited to the typical range); the extra length goes into the spaces between rooms, spread in
+    # proportion, and rooms are then stretched only as far as needed (never past the typical range) to close gaps.
+    before = [dict(r) for r in rooms]
+    mins = (min(r["x"] for r in rooms), min(r["y"] for r in rooms))
     for r in rooms:
-        for k in ("x", "y", "width", "depth"):
-            r[k] = round(r[k] * f, 2)
+        r["x"] = round(mins[0] + (r["x"] - mins[0]) * f, 2)
+        r["y"] = round(mins[1] + (r["y"] - mins[1]) * f, 2)
+    apply_size_priors(rooms)
     for o in plan.get("doors", []) + plan.get("windows", []):
         o["offset"] = round(o["offset"] * f, 2)
-    said = ", ".join(f"overall {k} {ov[k]:g} ft" for k in ("width", "depth") if ov[k])
-    notes.append(f"All sizes scaled x{f:.3f} to your {said}")
+    _fill_gaps_within_priors(rooms, before)
+    # keep the footprint at the user's overall size: stretch rooms that have no typical-size limit (living, porches...)
+    for key, axis in (("width", 0), ("depth", 1)):
+        want = ov[key]
+        if not want:
+            continue
+        lo = min(r["x"] if axis == 0 else r["y"] for r in rooms)
+        hi_rooms = [r for r in rooms if abs((r["x"] + r["width"] if axis == 0 else r["y"] + r["depth"]) - (lo + _extent(rooms)[axis])) < 0.05]
+        have = _extent(rooms)[axis]
+        short = want - have
+        if short <= 0.05:
+            continue
+        size = "width" if axis == 0 else "depth"
+        free = [r for r in hi_rooms if _prior_max(r)[axis] == float("inf")] or []
+        if not free:
+            free = [r for r in rooms if _prior_max(r)[axis] == float("inf")]
+        if free:
+            g = max(free, key=lambda r: r[size])
+            edge = g[("x" if axis == 0 else "y")] + g[size]
+            g[size] = round(g[size] + short, 2)
+            for r in rooms:   # rooms beyond the stretched edge move along
+                kk = "x" if axis == 0 else "y"
+                if r is not g and r[kk] >= edge - 0.05:
+                    r[kk] = round(r[kk] + short, 2)
+    notes.append(f"Positions and footprint scaled x{f:.3f} to your {said}; rooms kept to typical sizes")
     return notes
+
+
+def _prior_max(r: dict) -> tuple:
+    """(max width, max depth) allowed by the size priors; inf when none."""
+    t = r.get("type") or ""
+    name = (r.get("name") or "").lower()
+    if r.get("basis") == "measured" or is_open(r):
+        return (float("inf"), float("inf"))
+    if t != "entry" and (t == "hall" or re.search(r"\b(hallway|corridor|gallery)\b", name)
+                         or (re.search(r"\bhall\b", name) and "entry" not in name)):
+        return (HALL_WIDE[1], float("inf")) if r["width"] <= r["depth"] else (float("inf"), HALL_WIDE[1])
+    rng = SIZE_PRIORS.get(t) or (SIZE_PRIORS["bathroom"] if "bath" in name else None)
+    return (rng[1], rng[1]) if rng else (float("inf"), float("inf"))
+
+
+def _fill_gaps_within_priors(rooms: list[dict], before: list[dict]) -> None:
+    """Grow rooms toward neighbours they touched before scaling, up to the typical-size limit, so the plan stays
+    connected without inflating rooms past that limit."""
+    old = {b["id"]: b for b in before}
+    for _ in range(4):
+        changed = False
+        for a in rooms:
+            for b in rooms:
+                if a is b or _touch(a, b):
+                    continue
+                oa, ob = old.get(a["id"]), old.get(b["id"])
+                if not oa or not ob or not _touch(oa, ob):
+                    continue
+                axis, gap = _gap_between(a, b)
+                if not axis or gap <= 0.01:
+                    continue
+                k, size = (axis, "width" if axis == "x" else "depth")
+                # extend the room on the low side toward the other
+                lo, hi = (a, b) if a[k] <= b[k] else (b, a)
+                lim = _prior_max(lo)[0 if size == "width" else 1]
+                grow = min(gap, max(0.0, lim - lo[size]))
+                if grow > 0.01:
+                    lo[size] = round(lo[size] + grow, 2)
+                    gap -= grow
+                    changed = True
+                if gap > 0.01:
+                    lim = _prior_max(hi)[0 if size == "width" else 1]
+                    grow = min(gap, max(0.0, lim - hi[size]))
+                    if grow > 0.01:
+                        hi[k] = round(hi[k] - grow, 2)
+                        hi[size] = round(hi[size] + grow, 2)
+                        changed = True
+        if not changed:
+            break
 
 
 def _words(s: str) -> set:

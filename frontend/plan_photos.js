@@ -35,6 +35,7 @@
     '<label class="btnlink">Choose sketch<input type="file" id="ppSketch" accept="image/*" hidden></label></span><div class="ppthumbs" id="ppSketchThumb"></div></div>' +
     '<label class="pmfield"><span>Measurements you know (optional) - e.g. living room 14x18, kitchen 12x13, ceiling 9 ft</span>' +
     '<textarea id="ppMeas" rows="2" maxlength="1000"></textarea></label>' +
+    '<p class="fine" id="ppRough"><b>Photo-only sizes are rough.</b> Typed measurements (even one, like the overall width) or a hand sketch with sizes written on it make the plan much more accurate.</p>' +
     '<p class="fine pphint" id="ppHint"><b>Help accuracy:</b> if you know one measurement, type it above - the overall width of the house ' +
     '(e.g. overall width 40 ft) or one room (e.g. living room 14x18). All the other sizes are scaled from it. Optional, never required.</p>' +
     '<label class="pmfield"><span>Plan name (optional)</span><input id="ppName" maxlength="120" autocomplete="off"></label>' +
