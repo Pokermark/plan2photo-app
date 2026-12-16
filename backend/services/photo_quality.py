@@ -1207,7 +1207,7 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
         boxes = []
         for sc, bx in found:
             m = opening_match(original, result, bx)
-            if m is None or m >= 0.30:
+            if m is None or m >= 0.42:
                 continue
             l0, t0, r0, b0 = int(bx[0] * W), int(bx[1] * H), int(bx[2] * W), int(bx[3] * H)
             vals = [A[y * W + x] for y in range(t0, b0) for x in range(l0, r0)]
@@ -1226,7 +1226,7 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
         out = []
         for bx in boxes:
             m = opening_match(original, result, bx)
-            if m is not None and m < 0.30 and not any(_overlap(bx, e) > 0.3 for e in (exclude or []) if e):
+            if m is not None and m < 0.42 and not any(_overlap(bx, e) > 0.3 for e in (exclude or []) if e):
                 out.append([round(v, 4) for v in bx])
         return out
     except Exception:
