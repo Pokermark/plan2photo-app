@@ -148,7 +148,8 @@ def main_page() -> str:
     html = _BRAND_RE.sub("Plan2Photo\u2122", html)
     html = html.replace('href="/manifest.webmanifest"', 'href="/p2p.webmanifest"')
     # Plan2Photo accounts all have the "tester" role; customer accounts are labelled "Customer" on the chip.
-    html = html.replace("</body>", BADGE_JS + "</body>", 1) if "</body>" in html else html + BADGE_JS
+    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>'   # v8.61.0: tester polish (Plan2Photo only)
+    html = html.replace("</body>", polish + "</body>", 1) if "</body>" in html else html + polish
     return html
 
 

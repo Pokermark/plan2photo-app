@@ -54,13 +54,13 @@ def test_eula_covers_license_and_disconnect(anon):
 
 
 def test_legal_routes_do_not_break_existing_routes(anon):
-    assert anon.get("/health").json()["version"] == "8.62.0"
+    assert anon.get("/health").json()["version"] == "8.61.0"
     assert anon.get("/").status_code == 200 and "Contractor Ops" in anon.get("/").text      # SPA static mount
     assert anon.get("/v1/jobs").status_code == 401                                          # API still protected
     assert anon.get("/sw.js").status_code == 200 and anon.get("/manifest.webmanifest").status_code == 200
     assert anon.get("/eula/").status_code in (200, 307, 404)                                 # no 500s on variants
     assert anon.post("/eula").status_code in (404, 405)
-    assert anon.get("/openapi.json").status_code == 401                                       # v8.58.0: docs need a staff sign-in
+    assert anon.get("/openapi.json").status_code == 401                                       # v8.56.0: docs need a staff sign-in
     from backend.api.main import app
     spec = app.openapi()["paths"]
     assert "/eula" not in spec and "/privacy" not in spec                                    # not in the API docs
@@ -106,7 +106,7 @@ def test_themes_js_persists_and_applies():
 
 def test_service_worker_cache_v760():
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.62.0"' in sw
+    assert 'const VERSION = "co-shell-v8.61.0"' in sw
     for asset in ("/themes.css", "/themes.js", "/calhoun-logo.svg"):
         assert f'"{asset}"' in sw
     assert "co-shell-v7.5" not in sw
@@ -114,8 +114,8 @@ def test_service_worker_cache_v760():
 
 def test_version_bumped(client):
     from backend import __version__
-    assert __version__ == "8.62.0" and client.get("/health").json()["version"] == "8.62.0"
-    assert 'version = "8.62.0"' in (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
+    assert __version__ == "8.61.0" and client.get("/health").json()["version"] == "8.61.0"
+    assert 'version = "8.61.0"' in (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
 
 
 # ----------------------------------------------------------------------------- themes: css integrity + legibility
