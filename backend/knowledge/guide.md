@@ -64,6 +64,14 @@ Screen: RFIs & Punch. Numbered RFIs (question, answer, due date), submittals (wi
 ## Plan Room [tab:plans]
 Screen: Plan Room. Plan sheets and revisions by job. (Drawings are not created by the assistant.)
 
+## Bids [tab:bids]
+Screen: Bids (estimating rights).
+- Each bid: project / job name, owner or GC, due date and time (Central), linked estimate and amount, commercial or residential.
+- Invite subs on a bid and track each one: invited, bidding, declined, quote received (with the amount).
+- Outcome: pending, won, lost or no-bid. Bids due within 72 hours are highlighted; past-due bids are flagged.
+- A won bid shows 'Turn into a job' - through its estimate when one is linked (budget lines and MS tax by contract type), otherwise a new job.
+- Ask AI can do all of this too: list_bids, create_bid, update_bid, add_bid_invite, update_bid_invite, convert_bid_to_job.
+
 ## Estimating and proposals [tab:estimating] [sub:estimates] [sub:import]
 Screen: Estimating > Estimates & Proposals / Import Estimate.
 - Build an estimate from CSI lines (quantity x unit cost, markup), see the MS contractor's tax, print the branded proposal.

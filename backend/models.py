@@ -1928,3 +1928,40 @@ class CustomerPayment(Base):
     voided: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[str] = mapped_column(String(120), default="unknown")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+class Bid(Base):
+    """v8.56.0: a bid we are chasing - project, owner / GC, due date and time, linked estimate and amount, outcome."""
+    __tablename__ = "bids"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    project_name: Mapped[str] = mapped_column(String(200))
+    owner_gc: Mapped[str] = mapped_column(String(200), default="")
+    project_type: Mapped[str] = mapped_column(String(12), default="")          # commercial | residential ("" = not chosen)
+    location: Mapped[str] = mapped_column(String(200), default="")
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    estimate_id: Mapped[Optional[int]] = mapped_column(ForeignKey("estimates.id", ondelete="SET NULL"), nullable=True)
+    amount: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(10), default="pending")        # pending | won | lost | no_bid
+    outcome_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="unknown")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BidInvite(Base):
+    """v8.56.0: a sub / supplier invited to price a bid, with their status and quote."""
+    __tablename__ = "bid_invites"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    bid_id: Mapped[int] = mapped_column(ForeignKey("bids.id", ondelete="CASCADE"), index=True)
+    sub_name: Mapped[str] = mapped_column(String(200))
+    csi_division: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    contact: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="invited")         # invited | bidding | declined | quote_received
+    quote_amount: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+

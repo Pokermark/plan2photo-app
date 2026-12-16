@@ -998,3 +998,6 @@ html,body{overflow-x:clip}
 @media (max-width:760px){.topctl .userchip{min-width:0}.topctl .userchip b{display:block;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 /* v8.45.0: Photo mode result label checkbox - full-width tappable row on phones */
 @media (max-width:520px){.pmacts label.pmlabrow{flex:1 1 100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box;cursor:pointer}.pmacts label.pmlabrow input{width:20px;height:20px;margin:0}}
+
+/* v8.56.0 Bids */
+.bid-form{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.bid-card{margin:.6rem 0}.bid-due-soon{border-left:5px solid var(--warn-bd)}.bid-overdue{border-left:5px solid var(--bad-bd)}.bid-invites{margin:.4rem 0;padding-left:1.1rem}.bid-invite-form{display:flex;gap:.4rem;flex-wrap:wrap}.bid-bad{color:var(--bad-fg)}.bid-ok{color:inherit}

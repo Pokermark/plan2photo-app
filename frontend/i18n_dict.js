@@ -3840,6 +3840,7 @@ window.I18N_DICT = {
 ]
 ],
 "nav": {
+"Bids": "Ofertas",
 "Rendering": "Renders",
 "Takeoff": "Medición",
 "Accounting": "Contabilidad",

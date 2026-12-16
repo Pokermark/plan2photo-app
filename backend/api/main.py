@@ -3611,6 +3611,46 @@ _photo_mode_routes.register(v1, P, DB, ACTOR, need)
 # v8.43.0 Plan from photos (floor plan drawn from customer photos / a sketch) - routes live in api/plan_photos.py
 from . import plan_photos as _plan_photos_routes  # noqa: E402
 _plan_photos_routes.register(v1, P, DB, ACTOR, need)
+# ----------------------------------------------------------------------------- v8.56.0: Bids
+from ..services import bids as bids_svc  # noqa: E402
+
+
+@v1.get("/bids", tags=["bids"], dependencies=[EST], summary="Bids (due-soon first), invited subs and outcomes")
+def get_bids(db: DB, cid: CID, outcome: Optional[str] = None):
+    return bids_svc.list_bids(db, cid, outcome)
+
+
+@v1.post("/bids", status_code=201, tags=["bids"], dependencies=[EST])
+def post_bid(body: dict, db: DB, cid: CID, actor: ACTOR):
+    return bids_svc.create_bid(db, cid, body, *actor)
+
+
+@v1.get("/bids/{bid_id}", tags=["bids"], dependencies=[EST])
+def get_bid(bid_id: int, db: DB, cid: CID):
+    return bids_svc.serialize_bid(db, bids_svc.get_bid(db, cid, bid_id))
+
+
+@v1.patch("/bids/{bid_id}", tags=["bids"], dependencies=[EST])
+def patch_bid(bid_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return bids_svc.update_bid(db, cid, bid_id, body, *actor)
+
+
+@v1.post("/bids/{bid_id}/invites", status_code=201, tags=["bids"], dependencies=[EST])
+def post_bid_invite(bid_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return bids_svc.add_invite(db, cid, bid_id, body, *actor)
+
+
+@v1.patch("/bid-invites/{invite_id}", tags=["bids"], dependencies=[EST])
+def patch_bid_invite(invite_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    return bids_svc.update_invite(db, cid, invite_id, body, *actor)
+
+
+@v1.post("/bids/{bid_id}/convert-to-job", tags=["bids"], dependencies=[EST, need("jobs.manage")],
+         summary="Won bid -> job (through the linked estimate when there is one)")
+def post_bid_convert(bid_id: int, db: DB, cid: CID, actor: ACTOR, body: Optional[dict] = None):
+    return bids_svc.convert_to_job(db, cid, bid_id, body or {}, *actor)
+
+
 app.include_router(auth_router)
 app.include_router(v1)
 

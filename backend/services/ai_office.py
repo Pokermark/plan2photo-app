@@ -426,3 +426,225 @@ for _t in ai_ops.TASKS:
         _t.update(coverage="end to end", how="Read receipts & bills, then list_bill_review_rows + post_reviewed_bills (confirm)")
 ai_ops.TASKS.append({"area": "weekly", "task": "Record customer payments / deposits (partial too)", "roles": (_O, _B),
                      "coverage": "end to end", "how": "record_customer_payment (summary + confirm), list_invoice_payments"})
+
+
+
+# ============================================================================= v8.56.0: bids + pay-rate changes
+from datetime import date as _date  # noqa: E402
+
+from . import bids as bids_svc  # noqa: E402
+from . import payroll as pr_svc  # noqa: E402
+
+
+def t_list_bids(db, p, a):
+    out = bids_svc.list_bids(db, p.company_id, a.get("outcome") or None)
+    return {**out, "how_to_cite": "Bids tab"}
+
+
+def _bid_rows(clean: dict) -> list[str]:
+    return [f"{k}: {v}" for k, v in clean.items() if k not in ("project_name", "invites")]
+
+
+def d_create_bid(db, p, a):
+    clean = {k: a[k] for k in ("project_name", "owner_gc", "project_type", "location", "due_at", "estimate_id", "amount", "notes")
+             if a.get(k) not in (None, "")}
+    if not clean.get("project_name"):
+        raise ai_ops.ops.ValidationError(T("Project name is required", "Falta el nombre del proyecto"))
+    due = bids_svc._due(clean.get("due_at"))
+    clean["due_at"] = due.astimezone(bids_svc.LOCAL).isoformat(timespec="minutes")
+    subs = [str(x).strip() for x in (a.get("invite_subs") or []) if str(x).strip()]
+    if subs:
+        clean["invites"] = [{"sub_name": x} for x in subs]
+    rows = [T(f"New bid: {clean['project_name']}", f"Nueva propuesta: {clean['project_name']}"),
+            T(f"Due {due.astimezone(bids_svc.LOCAL).strftime('%a %b %d %Y %I:%M %p')} CT", f"Vence {clean['due_at']}")]
+    rows += _bid_rows({k: v for k, v in clean.items() if k != "due_at"})
+    if subs:
+        rows.append(T(f"Invite: {', '.join(subs)}", f"Invitar: {', '.join(subs)}"))
+    return _card(rows), clean
+
+
+def x_create_bid(db, p, provider, a):
+    return bids_svc.create_bid(db, p.company_id, dict(a), _who(p, provider), "ai")
+
+
+def d_update_bid(db, p, a):
+    b = bids_svc.get_bid(db, p.company_id, int(a.get("bid_id")))
+    ch = {k: a[k] for k in ("project_name", "owner_gc", "project_type", "location", "due_at", "estimate_id", "amount",
+                            "outcome", "outcome_note", "notes") if a.get(k) not in (None, "")}
+    if not ch:
+        raise ai_ops.ops.ValidationError(T("Nothing to change", "Nada que cambiar"))
+    if ch.get("outcome") and ch["outcome"] not in bids_svc.OUTCOMES:
+        raise ai_ops.ops.ValidationError("outcome must be pending, won, lost or no_bid")
+    rows = [T(f"Update bid #{b.id} {b.project_name}", f"Cambiar la propuesta #{b.id} {b.project_name}")]
+    rows += [f"{k}: {getattr(b, k, '')} -> {v}" for k, v in ch.items()]
+    if ch.get("outcome") == "won" and not b.job_id:
+        rows.append(T("Next: convert_bid_to_job can turn it into a job.", "Luego: convert_bid_to_job la convierte en obra."))
+    return _card(rows), {"bid_id": b.id, **ch}
+
+
+def x_update_bid(db, p, provider, a):
+    a = dict(a)
+    return bids_svc.update_bid(db, p.company_id, int(a.pop("bid_id")), a, _who(p, provider), "ai")
+
+
+def d_add_bid_invite(db, p, a):
+    b = bids_svc.get_bid(db, p.company_id, int(a.get("bid_id")))
+    clean = {k: a[k] for k in ("sub_name", "csi_division", "contact", "status", "quote_amount", "notes") if a.get(k) not in (None, "")}
+    if not clean.get("sub_name"):
+        raise ai_ops.ops.ValidationError(T("Which sub?", "¿Qué subcontratista?"))
+    return _card([T(f"Invite {clean['sub_name']} to bid #{b.id} {b.project_name}", f"Invitar a {clean['sub_name']}")]
+                 + [f"{k}: {v}" for k, v in clean.items() if k != "sub_name"]), {"bid_id": b.id, **clean}
+
+
+def x_add_bid_invite(db, p, provider, a):
+    a = dict(a)
+    return bids_svc.add_invite(db, p.company_id, int(a.pop("bid_id")), a, _who(p, provider), "ai")
+
+
+def d_update_bid_invite(db, p, a):
+    i = bids_svc.get_invite(db, p.company_id, int(a.get("invite_id")))
+    ch = {k: a[k] for k in ("status", "quote_amount", "contact", "notes", "csi_division") if a.get(k) not in (None, "")}
+    if not ch:
+        raise ai_ops.ops.ValidationError(T("Nothing to change", "Nada que cambiar"))
+    if ch.get("status") and ch["status"] not in bids_svc.INVITE_STATUSES:
+        raise ai_ops.ops.ValidationError("status must be invited, bidding, declined or quote_received")
+    if ch.get("status") == "quote_received" and ch.get("quote_amount") is None and i.quote_amount is None:
+        raise ai_ops.ops.ValidationError(T("What was the quote amount?", "¿Cuál fue el monto de la cotización?"))
+    return _card([T(f"Update {i.sub_name} on bid #{i.bid_id}", f"Cambiar {i.sub_name} en la propuesta #{i.bid_id}")]
+                 + [f"{k}: {getattr(i, k, '')} -> {v}" for k, v in ch.items()]), {"invite_id": i.id, **ch}
+
+
+def x_update_bid_invite(db, p, provider, a):
+    a = dict(a)
+    return bids_svc.update_invite(db, p.company_id, int(a.pop("invite_id")), a, _who(p, provider), "ai")
+
+
+def d_convert_bid_to_job(db, p, a):
+    b = bids_svc.get_bid(db, p.company_id, int(a.get("bid_id")))
+    if b.outcome != "won":
+        raise ai_ops.ops.ValidationError(T("Only a won bid can become a job - mark it won first", "Solo una propuesta ganada"))
+    if b.job_id:
+        raise ai_ops.ops.ConflictError(f"This bid is already job {b.job_id}")
+    clean = {"bid_id": b.id}
+    for k in ("job_number", "project_type"):
+        if a.get(k):
+            clean[k] = a[k]
+    if not b.estimate_id:
+        pt = clean.get("project_type") or b.project_type
+        if pt not in ("commercial", "residential"):
+            raise ai_ops.ops.ValidationError(T("Commercial or residential? (MS contractor's tax depends on it)", "¿Comercial o residencial?"))
+        if not clean.get("job_number"):
+            raise ai_ops.ops.ValidationError(T("What job number should the new job get?", "¿Qué número de obra?"))
+    how = (T(f"through estimate #{b.estimate_id} (budget lines come across)", f"por el estimado #{b.estimate_id}")
+           if b.estimate_id else T(f"as new job {clean.get('job_number')}", f"como obra nueva {clean.get('job_number')}"))
+    amt = _usd(b.amount) if b.amount is not None else "-"
+    return _card([T(f"Turn won bid #{b.id} {b.project_name} ({amt}) into a job {how}",
+                    f"Convertir la propuesta ganada #{b.id} {b.project_name} en obra {how}")]), clean
+
+
+def x_convert_bid_to_job(db, p, provider, a):
+    a = dict(a)
+    return bids_svc.convert_to_job(db, p.company_id, int(a.pop("bid_id")), a, _who(p, provider), "ai")
+
+
+# ---- pay rates (summary with old / new / effective date, then Confirm; audit trail; payroll.setup only)
+def d_change_pay_rate(db, p, a):
+    try:
+        eid = int(a.get("employee_id"))
+    except (TypeError, ValueError):
+        raise ai_ops.ops.ValidationError(T("Which employee? (employee_id)", "¿Qué empleado?"))
+    emp = db.get(ai_ops.m.Employee, eid)
+    if emp is None or emp.company_id != p.company_id:
+        raise ai_ops.ops.NotFoundError(f"Employee {eid} not found")
+    ep = pr_svc._ep(db, p.company_id, eid, create=False)
+    if ep is None:
+        raise ai_ops.ops.ValidationError(T(f"{emp.name} isn't set up for payroll yet - do that on the Payroll setup screen",
+                                           f"{emp.name} no está en nómina todavía"))
+    kind = "salary_per_period" if (a.get("rate_type") == "salary" or ep.pay_type == "salary") else "hourly_rate"
+    new = ar_payments._d(a.get("new_rate"))
+    if new <= 0:
+        raise ai_ops.ops.ValidationError(T("The new rate must be more than $0", "La nueva tarifa debe ser mayor que $0"))
+    old = getattr(ep, kind)
+    eff = a.get("effective_date") or _date.today().isoformat()
+    try:
+        effd = _date.fromisoformat(str(eff)[:10])
+    except ValueError:
+        raise ai_ops.ops.ValidationError("effective_date must be YYYY-MM-DD")
+    if effd > _date.today():
+        raise ai_ops.ops.ValidationError(T("Future-dated rate changes aren't supported yet - confirm it on or after "
+                                           f"{effd.isoformat()}", "Los cambios con fecha futura aún no se admiten"))
+    if old is not None and ar_payments._d(old) == new:
+        raise ai_ops.ops.ValidationError(T("That's already the rate", "Esa ya es la tarifa"))
+    label = "Hourly rate" if kind == "hourly_rate" else "Salary per pay period"
+    olds = _usd(old) if old is not None else T("(none)", "(ninguna)")
+    rows = [T(f"Change {emp.name}'s pay rate", f"Cambiar la tarifa de {emp.name}"),
+            T(f"{label}: {olds} -> {_usd(new)}", f"{label}: {olds} -> {_usd(new)}"),
+            T(f"Effective: {effd.isoformat()}", f"Vigente: {effd.isoformat()}"),
+            T("Applies to payroll runs started or recalculated after Confirm. Logged in the audit trail.",
+              "Aplica a nóminas iniciadas o recalculadas después de confirmar. Queda en el registro.")]
+    return _card(rows), {"employee_id": eid, "field": kind, "old_rate": str(old) if old is not None else None,
+                         "new_rate": str(new), "effective_date": effd.isoformat()}
+
+
+def x_change_pay_rate(db, p, provider, a):
+    who = _who(p, provider)
+    out = pr_svc.update_employee(db, p.company_id, int(a["employee_id"]), {a["field"]: a["new_rate"]}, who, "ai")
+    ai_ops.ops.audit(db, p.company_id, "payroll.rate_change", "employee", int(a["employee_id"]), who, "ai",
+                     {"field": a["field"], "old_rate": a.get("old_rate"), "new_rate": a["new_rate"],
+                      "effective_date": a["effective_date"]})
+    return {"employee_id": out.get("employee_id"), "name": out.get("name"), "pay_type": out.get("pay_type"),
+            "hourly_rate": out.get("hourly_rate"), "salary_per_period": out.get("salary_per_period"),
+            "effective_date": a["effective_date"]}
+
+
+_BID_PERM = ("estimates.manage",)
+_DUE = _STR("Due date and time, YYYY-MM-DD HH:MM Central (date only = 5:00 PM)")
+ai_ops._reg("list_bids", _BID_PERM, "Bids: project, owner / GC, due date/time (due-soon and overdue flags), estimate and amount, "
+            "invited subs and their status / quotes, outcome (read only).",
+            _OBJ({"outcome": _STR("Optional: pending, won, lost or no_bid")}), fn=t_list_bids, roles=_ALL5)
+ai_ops._reg("create_bid", _BID_PERM, "PROPOSE a new bid (confirm card), optionally inviting subs by name.",
+            _OBJ({"project_name": _STR("Project / job name"), "owner_gc": _STR("Owner or GC"), "project_type": _STR("commercial or residential"),
+                  "location": _STR("City / address"), "due_at": _DUE, "estimate_id": _INT("Linked estimate id"),
+                  "amount": {"type": "number", "description": "Bid amount"}, "notes": _STR("Notes"),
+                  "invite_subs": {"type": "array", "items": {"type": "string"}, "description": "Sub names to invite"}},
+                 ["project_name", "due_at"]), d=d_create_bid, x=x_create_bid, roles=_ALL5)
+ai_ops._reg("update_bid", _BID_PERM, "PROPOSE a change to a bid: due date, amount, estimate, outcome (pending / won / lost / "
+            "no_bid) and notes (confirm card).",
+            _OBJ({"bid_id": _INT("Bid id"), "project_name": _STR("Name"), "owner_gc": _STR("Owner / GC"),
+                  "project_type": _STR("commercial or residential"), "location": _STR("Location"), "due_at": _DUE,
+                  "estimate_id": _INT("Estimate id"), "amount": {"type": "number", "description": "Amount"},
+                  "outcome": _STR("pending, won, lost or no_bid"), "outcome_note": _STR("Why won / lost"), "notes": _STR("Notes")},
+                 ["bid_id"]), d=d_update_bid, x=x_update_bid, roles=_ALL5)
+ai_ops._reg("add_bid_invite", _BID_PERM, "PROPOSE inviting a sub / supplier to a bid (confirm card).",
+            _OBJ({"bid_id": _INT("Bid id"), "sub_name": _STR("Sub name"), "csi_division": _STR("2-digit CSI division"),
+                  "contact": _STR("Contact"), "status": _STR("invited, bidding, declined or quote_received"),
+                  "quote_amount": {"type": "number", "description": "Quote amount"}, "notes": _STR("Notes")},
+                 ["bid_id", "sub_name"]), d=d_add_bid_invite, x=x_add_bid_invite, roles=_ALL5)
+ai_ops._reg("update_bid_invite", _BID_PERM, "PROPOSE a sub's bid status change (invited, bidding, declined, quote_received "
+            "with amount) - confirm card.",
+            _OBJ({"invite_id": _INT("Bid invite id (list_bids)"), "status": _STR("invited, bidding, declined or quote_received"),
+                  "quote_amount": {"type": "number", "description": "Quote amount"}, "contact": _STR("Contact"),
+                  "csi_division": _STR("CSI division"), "notes": _STR("Notes")}, ["invite_id"]),
+            d=d_update_bid_invite, x=x_update_bid_invite, roles=_ALL5)
+ai_ops._reg("convert_bid_to_job", ("estimates.manage",), "PROPOSE turning a WON bid into a job (through its estimate when linked; "
+            "otherwise needs job_number and commercial / residential) - confirm card.",
+            _OBJ({"bid_id": _INT("Bid id"), "job_number": _STR("New job number (no estimate linked)"),
+                  "project_type": _STR("commercial or residential")}, ["bid_id"]),
+            d=d_convert_bid_to_job, x=x_convert_bid_to_job, all_perms=False, roles=("owner", "pm"))
+ai.TOOLS["convert_bid_to_job"]["perms"] = ("jobs.manage",)
+ai_ops._reg("change_pay_rate", ("payroll.setup",), "PROPOSE changing an employee's pay rate (hourly or salary per period): the "
+            "card shows the old rate, the new rate and the effective date; runs only after Confirm; logged in the audit trail. "
+            "Never touches SSNs, tax settings or bank details.",
+            _OBJ({"employee_id": _INT("Employee id"), "new_rate": {"type": "number", "description": "New rate"},
+                  "rate_type": _STR("hourly or salary (default: the employee's pay type)"),
+                  "effective_date": _STR("YYYY-MM-DD (default today; future dates not supported yet)")},
+                 ["employee_id", "new_rate"]), d=d_change_pay_rate, x=x_change_pay_rate, roles=("owner", "bookkeeper"))
+
+for _t in ai_ops.TASKS:
+    if _t["task"] == "Employee setup, rates, tax settings":
+        _t.update(task="Employee pay rates", coverage="end to end",
+                  how="change_pay_rate (old / new / effective date, confirm, audit trail)")
+ai_ops.TASKS.append({"area": "payroll", "task": "Employee setup, tax settings, SSN / bank details", "roles": ("owner", "bookkeeper"),
+                     "coverage": "not possible", "how": "Payroll setup screen (sensitive ids)"})
+ai_ops.TASKS.append({"area": "job setup", "task": "Bids: track, invite subs, outcome, won -> job", "roles": ("owner", "pm"),
+                     "coverage": "end to end", "how": "list_bids, create_bid, update_bid, add_bid_invite, update_bid_invite, convert_bid_to_job"})

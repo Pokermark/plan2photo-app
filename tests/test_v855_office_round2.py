@@ -1,4 +1,4 @@
-"""v8.55.0: contract type required on estimates (never assumed commercial); API docs behind a staff sign-in;
+"""v8.56.0: contract type required on estimates (never assumed commercial); API docs behind a staff sign-in;
 Ask AI: customer payments / deposits incl. partial, post reviewed bills from photos, lien waivers and compliance docs,
 RFIs / submittals / punch items - every change waits for Confirm."""
 from datetime import date

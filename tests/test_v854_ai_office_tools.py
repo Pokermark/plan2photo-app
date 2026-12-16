@@ -1,4 +1,4 @@
-"""v8.55.0: Ask AI office-manager tools - schedule (list / add / update with confirm), compliance status (read only),
+"""v8.56.0: Ask AI office-manager tools - schedule (list / add / update with confirm), compliance status (read only),
 vendor setup (confirm, no tax id in chat), role limits and the task inventory."""
 import pytest
 from sqlalchemy import select

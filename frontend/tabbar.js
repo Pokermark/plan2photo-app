@@ -5,10 +5,10 @@
    Which tabs a person has is still decided by app.js (permissions / security groups); this file only arranges the ones they have. */
 "use strict";
 (function () {
-  var PRIORITY = ["myjobs", "dashboard", "timesheets", "receipts", "photos", "fieldops", "chat", "accounting", "reports", "closeout", "cos", "plans", "estimating", "tools", "setup"];
+  var PRIORITY = ["myjobs", "dashboard", "timesheets", "receipts", "photos", "fieldops", "chat", "accounting", "reports", "closeout", "cos", "plans", "estimating", "bids", "tools", "setup"];
   var SHORT = { myjobs: ["Jobs", "Obras"], dashboard: ["Costing", "Costos"], receipts: ["Receipts", "Recibos"], timesheets: ["Hours", "Horas"],
     photos: ["Photos", "Fotos"], fieldops: ["Schedule", "Agenda"], closeout: ["Punch", "Lista"], plans: ["Plans", "Planos"], rendering: ["Renders", "Render"], takeoff: ["Takeoff", "Medición"],
-    estimating: ["Estimates", "Estimados"], cos: ["COs/Subs", "Cambios"], accounting: ["Accounts", "Cuentas"], chat: ["Chat", "Chat"],
+    estimating: ["Estimates", "Estimados"], bids: ["Bids", "Ofertas"], cos: ["COs/Subs", "Cambios"], accounting: ["Accounts", "Cuentas"], chat: ["Chat", "Chat"],
     tools: ["Exports", "Exportar"], setup: ["Setup", "Config."], reports: ["Reports", "Reportes"] };
   var MAX_BAR = 4;                                   /* tabs on the bar when More is needed (the 5th slot is More) */
   var mq = window.matchMedia ? window.matchMedia("(max-width:759px)") : { matches: false };
