@@ -1,4 +1,4 @@
-"""v8.31.0: plain-language render fix requests from testers (designers, realtors) and phone dictation.
+"""v8.34.0: plain-language render fix requests from testers (designers, realtors) and phone dictation.
 
 Runs before the v8.29 clause parser in render_edit.plan():
   1. tidy() cleans dictation ("um can you like ... please", trailing "period") and fixes common misspellings
@@ -47,7 +47,8 @@ front thing things looks look like some more most much very really just still si
 
 
 def _fuzzy(w: str) -> str:
-    if len(w) < 5 or w in VOCAB or w in NO_FUZZY or not w.isalpha():
+    if len(w) < 5 or w in VOCAB or w in NO_FUZZY or not w.isalpha() or (w.endswith("s") and w[:-1] in VOCAB) or \
+            (w.endswith("es") and w[:-2] in VOCAB) or (w.endswith("ed") and w[:-2] in VOCAB) or (w.endswith("ing") and w[:-3] in VOCAB):
         return w
     m = difflib.get_close_matches(w, VOCAB, n=1, cutoff=0.86)
     return m[0] if m else w
@@ -262,7 +263,7 @@ def _surface_color(c: str, ctx, R) -> Optional[dict]:
     return None
 
 
-def _materials(c: str, ctx) -> Optional[dict]:
+def _materials(c: str, ctx, R=None) -> Optional[dict]:
     if rx(r"\bbrick\b", c) and not rx(r"\b(fireplace|path|walkway|pavers?|pier|piers|foundation)\b", c):
         if "brick" in _choices(ctx, "siding_style"):
             return _set("siding_style", "brick", "Exterior walls: brick", "Paredes: ladrillo")
@@ -278,7 +279,8 @@ def _materials(c: str, ctx) -> Optional[dict]:
             if _cur(ctx, "roof_material") == "asphalt_shingle":
                 return {"note": "The roof is already asphalt shingle."}
             return _set("roof_material", "asphalt_shingle", "Roof: asphalt shingles", "Techo: tejas asfalticas")
-        if rx(r"\bmetal\b|\bstanding\s+seam\b|\btin\b", c):
+        if rx(r"\bmetal\b|\bstanding\s+seam\b|\btin\b", c) and R is not None and not R.find_color(c, ctx.man) and \
+                not any(rx(r"\b" + k.replace("_", r"\s+") + r"\b", c) for k in _choices(ctx, "roof_metal")):
             if (_cur(ctx, "roof_material") or "standing_seam_metal") == "standing_seam_metal":
                 return {"note": "The roof is already standing seam metal."}
             return _set("roof_material", "standing_seam_metal", "Roof: standing seam metal", "Techo: metal")
@@ -430,6 +432,29 @@ def _vague(c: str, ctx) -> Optional[dict]:
     return None
 
 
+FENCE_IDS = {"SE1", "SE2", "SE3", "SE4", "SE5", "MC23", "PP15"}
+
+
+def _fence(c: str, ctx, R) -> Optional[dict]:
+    """'lose the fence' / 'get rid of the fence': remove the fence pieces themselves (not 'fence-line' planting beds).
+    Mark's rule is no fence, so adding one is declined in plain words."""
+    if not rx(r"\bfenc(e|es|ing)\b", c) or rx(r"\bfence[- ]line\b", c):
+        return None
+    if not ctx.stage():
+        return None
+    fences = [it for it in ctx.items if it["id"] in FENCE_IDS]
+    if rx(R.REMOVE_RX, c) or rx(r"\b(lose|drop|no)\b", c):
+        if not fences:
+            return {"note": "There is no fence in this draft. Mark's standard is a natural tree line with no fence."}
+        ids = sorted({it["id"] for it in fences})
+        return {"ops": [{"op": "remove", "select": {"id": ids}}], "en": f"Remove the fence ({len(fences)} piece{'s' if len(fences) != 1 else ''})",
+                "es": f"Quitar la cerca ({len(fences)})"}
+    if rx(R.ADD_RX, c) or rx(r"\b(put|build|install)\b", c):
+        return {"note": "Fences aren't added: Mark's standard for yards is a natural tree line with no fence. "
+                        "I can add shrubs or trees along the edge instead if you want more privacy."}
+    return None
+
+
 def plain_clause(c0: str, ctx, R) -> Optional[dict]:
     """A plain-language reading of one clause, or None to let the v8.29 clause parser try."""
     c = R.es_alias(R.norm(c0))
@@ -437,10 +462,16 @@ def plain_clause(c0: str, ctx, R) -> Optional[dict]:
         r = fn(c, ctx)
         if r:
             return r
+    r = _fence(c, ctx, R)
+    if r:
+        return r
     r = _surface_color(c, ctx, R)
     if r:
         return r
-    for fn in (_materials, _bright, _camera):
+    r = _materials(c, ctx, R)
+    if r:
+        return r
+    for fn in (_bright, _camera):
         r = fn(c, ctx)
         if r:
             return r

@@ -775,7 +775,8 @@ def plan(scene_type: str, spec: dict, text: str, lang: str = "en", *, man: Optio
     clauses: list[str] = []
     for cl in split_clauses(text):
         # "the lawn looks thin, can you fill it in": a follow-on with no subject of its own continues the clause before it
-        if clauses and re.fullmatch(r"(can you |please )?(fill|thicken|fix|brighten|darken)( it| that| them)?( in| up)?", cl.strip(" .?!"), re.I):
+        if clauses and re.fullmatch(r"(can you |please )?(fill|thicken|fix|brighten|darken)( it| that| them)?( in| up)?|"
+                                    r"(can you |please )?(make|get)( it| that| them)? (thicker|fuller|denser|lusher|brighter|darker)", cl.strip(" .?!"), re.I):
             clauses[-1] = clauses[-1] + " " + cl
         else:
             clauses.append(cl)
