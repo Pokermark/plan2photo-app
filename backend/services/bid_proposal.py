@@ -292,7 +292,8 @@ def proposal_pdf(session: Session, cid: int, bid_id: int) -> tuple[bytes, str]:
     rows.append([P("Total proposal price", cellb), P(""), P(_usd(P0["total"]), cellrb)])
     t = Table(rows, colWidths=[W * 0.36, W * 0.44, W * 0.20], repeatRows=1)
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), ivory), ("LINEBELOW", (0, 0), (-1, 0), 1.2, navy),
-                           ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEABOVE", (0, -1), (-1, -1), 1.0, navy),
+                           ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+                           ("LINEABOVE", (0, -1), (-1, -1), 1.0, navy),
                            ("BACKGROUND", (0, -1), (-1, -1), ivory)]))
     story += [t]
     if P0["scopes_using_low_quote"]:
@@ -308,6 +309,7 @@ def proposal_pdf(session: Session, cid: int, bid_id: int) -> tuple[bytes, str]:
             story.append(P(empty, small))
     bullets("Inclusions", P0["inclusions"], "Per the plans and specifications.")
     bullets("Exclusions", P0["exclusions"], "None noted.")
+    alt_at = len(story)
     story.append(P("Alternates", h2))
     if P0["alternates"]:
         ar = [[P("Alternate", cellb), P("Add / deduct", cellrb)]]
@@ -325,10 +327,25 @@ def proposal_pdf(session: Session, cid: int, bid_id: int) -> tuple[bytes, str]:
                  [P("Calhoun & Co - authorized signature / date", small), P((P0["owner_gc"] or "Owner") + " - signature / date", small)]],
                 colWidths=[W * 0.5, W * 0.5])
     sig.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
-    story += [KeepTogether(sig)]
+    story += [Spacer(1, 6), KeepTogether(sig)]
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch, topMargin=0.5 * inch,
                             bottomMargin=0.4 * inch, title="Proposal - " + P0["project_name"], author="Calhoun & Co")
+    import copy
+    fresh_story = copy.deepcopy(story)
     doc.build(story)
+    # v8.64.0: never leave the signature lines alone on the last page - start that page with Alternates instead
+    try:
+        from pypdf import PdfReader
+        pages = [pg.extract_text() or "" for pg in PdfReader(io.BytesIO(buf.getvalue())).pages]
+        if len(pages) > 2 and "signature" in pages[-1] and "Alternates" not in pages[-1] and "Validity" not in pages[-1]:
+            story = fresh_story
+            story.insert(alt_at, PageBreak())
+            buf = io.BytesIO()
+            doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch, topMargin=0.5 * inch,
+                                    bottomMargin=0.4 * inch, title="Proposal - " + P0["project_name"], author="Calhoun & Co")
+            doc.build(story)
+    except Exception:
+        pass
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in P0["project_name"])[:60].strip("-") or "bid"
     return buf.getvalue(), f"bid-proposal-{P0['bid_id']}-{safe}.pdf"
