@@ -1040,5 +1040,6 @@ tr.bid-prop-sub td{border-top:1px solid var(--line);font-weight:600}tr.bid-prop-
 .pntopt .pntcode{font-size:.82rem;color:var(--muted);white-space:nowrap}
 .pntmsg{padding:6px 8px;font-size:.86rem;color:var(--bad-fg)}
 .pntpicked{display:flex;align-items:center;gap:6px;font-size:.86rem}
-.pntnote{font-size:.76rem;color:var(--muted)}
+.card .pntnote, .pntnote{font-size:.76rem;color:var(--muted);text-transform:none;letter-spacing:normal;font-weight:normal}
+.card .pntbox, .card .pntbox *, .pntbox, .pntbox *{text-transform:none;letter-spacing:normal}
 .pmbrand{display:flex;flex-direction:column;gap:4px;margin:4px 0}
