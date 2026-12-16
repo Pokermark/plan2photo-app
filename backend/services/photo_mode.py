@@ -447,6 +447,10 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
         notes.append("replaced leftover round shrubs with natural plantings")
     if isinstance(npnt, dict) and npnt.get("applied"):
         notes.append("adjusted the siding to match the " + str(npnt.get("name") or "picked") + " color")
+    if ch.get("restore_attempts"):
+        steps.append({"step": "restore attempts", "outcome": "; ".join(
+            "#" + str(a.get("attempt")) + " " + str(a.get("source")) + " box " + json.dumps(a.get("boxes")) + " match " + json.dumps(a.get("match")) + " -> " + str(a.get("outcome"))
+            for a in ch["restore_attempts"]), "attempts": ch["restore_attempts"], "cost_usd": 0.0})
     if rs and "restored" in str(rs):
         notes.append("put back a window or door from your photo")
     note = ("What we fixed automatically: " + ", ".join(notes) + ".") if notes else ""
@@ -826,6 +830,39 @@ def _verify_openings_final(row: pm.PhotoEdit, checks: dict) -> None:
             issues.append(msg)
         checks["issues"] = issues
 
+_PRE_RESTORE: dict = {}
+
+
+def _retry_restore(row: pm.PhotoEdit, checks: dict, items: list) -> bool:
+    """Round 10: the restore failed the pixel check. Try up to 2 other boxes around the Grok box, checking pixels each time."""
+    boxes0 = checks.get("restore_boxes") or []
+    base = _PRE_RESTORE.get(row.id)
+    if not boxes0 or base is None:
+        return False
+    for name, cb in pq.candidate_boxes(boxes0[0], row.input_bytes)[:2]:
+        trial = [cb] + list(boxes0[1:])
+        try:
+            fixed = pq.restore_openings(row.input_bytes, base, trial)
+        except Exception:
+            continue
+        scores = [pq.opening_match(row.input_bytes, fixed, b) for b in trial]
+        before = [pq.opening_match(row.input_bytes, base, b) for b in trial]
+        ok = all(m is not None and m >= pq.OPENING_MATCH_MIN for m in scores)
+        ok = ok and all(b is None or m >= b + 0.05 for m, b in zip(scores, before))
+        ok = ok and structure_score(row.input_bytes, fixed) >= STRUCTURE_OK
+        attempts = checks.setdefault("restore_attempts", [])
+        attempts.append({"attempt": len(attempts) + 1, "source": name, "boxes": trial, "match": scores,
+                         "outcome": "restored" if ok else "not confirmed"})
+        if ok:
+            row.image_bytes = fixed
+            checks["restore_boxes"] = trial
+            checks["openings_restored"] = str(len(trial)) + " restored (retry: " + name + ")"
+            checks.pop("opening_warning", None)
+            checks["issues"] = [i for i in (checks.get("issues") or []) if "may have changed" not in i
+                                and not i.startswith("a window became a door")]
+            return True
+    return False
+
 def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
     """Round 6: when the openings check still says a window became a door, or a window/door is (confirmed) missing, paste the
     original opening back from the source photo (Grok-located box, feathered, edge matched to the new paint) and re-check."""
@@ -845,6 +882,7 @@ def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
     if not items:
         return
     checks["openings_restored"] = "tried"
+    _PRE_RESTORE[row.id] = row.image_bytes
     try:
         boxes = pq.locate_changed(row.input_bytes, row.image_bytes, items)
         use = [b for b in (boxes or []) if b]
@@ -889,7 +927,14 @@ def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
                     issues.append(msg)
             checks["issues"] = issues
             checks["opening_warning"] = True
+            attempts = checks.setdefault("restore_attempts", [])
+            attempts.append({"attempt": len(attempts) + 1, "source": "Grok box", "boxes": use,
+                             "match": [m["after"] for m in matches], "outcome": checks["openings_restored"]})
+            _retry_restore(row, checks, items)
             return
+        attempts = checks.setdefault("restore_attempts", [])
+        attempts.append({"attempt": len(attempts) + 1, "source": "Grok box", "boxes": use,
+                         "match": [m["after"] for m in matches], "outcome": "restored"})
         old_issues = list(checks.get("issues") or [])
         keep = [i for i in old_issues if not (i.startswith("a window became a door") or " disappeared" in i
                                              or i.startswith("a new ") or i == "the camera angle changed")]

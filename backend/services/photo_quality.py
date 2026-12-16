@@ -1013,6 +1013,77 @@ def shrub_mask(size: tuple, boxes: list) -> Optional[Any]:
     return m.filter(ImageFilter.GaussianBlur(max(3, W // 250)))
 
 # ----------------------------------------------------------------------------- round 9: pixel check that a restored opening really matches the photo
+def locate_original_opening(original: bytes, grok_box: list) -> Optional[list]:
+    """Round 10: find the opening in the ORIGINAL photo near Grok's box. A window or door is a darker rectangle inside a
+    lighter frame/wall, so search rectangles near Grok's box (0.7-1.3x its size, within 9% of the picture) and pick the one
+    whose inside is darkest compared with the ring just outside it, with a small penalty for moving away from Grok's box.
+    On the bungalow photo this finds the porch window (about [0.41, 0.42, 0.59, 0.63]) from boxes shifted up, down or sideways.
+    Returns fractions, or None."""
+    try:
+        from PIL import Image
+        S = (640, 424)
+        W, H = S
+        G = list(Image.open(io.BytesIO(original)).convert("L").resize(S).getdata())
+        I = [[0] * (W + 1) for _ in range(H + 1)]
+        for y in range(H):
+            rs = 0
+            for x in range(W):
+                rs += G[y * W + x]
+                I[y + 1][x + 1] = I[y][x + 1] + rs
+
+        def mean(l, t, r, b):
+            return (I[b][r] - I[t][r] - I[b][l] + I[t][l]) / max(1, (b - t) * (r - l))
+
+        gx0, gy0, gx1, gy1 = grok_box[:4]
+        gw, gh = (gx1 - gx0) * W, (gy1 - gy0) * H
+        if gw < 8 or gh < 8:
+            return None
+        best = None
+        for fw in (0.7, 0.85, 1.0, 1.15, 1.3):
+            w = int(gw * fw)
+            for fh in (0.7, 0.85, 1.0, 1.15, 1.3):
+                h = int(gh * fh)
+                for t in range(max(3, int((gy0 - 0.09) * H)), int((gy0 + 0.09) * H) + 1, 3):
+                    b = t + h
+                    if b > H - 3:
+                        continue
+                    for l in range(max(3, int((gx0 - 0.09) * W)), int((gx0 + 0.09) * W) + 1, 3):
+                        r = l + w
+                        if r > W - 3:
+                            continue
+                        inside = mean(l, t, r, b)
+                        ring = (mean(l - 3, t - 3, r + 3, t) + mean(l - 3, b, r + 3, b + 3)
+                                + mean(l - 3, t, l, b) + mean(r, t, r + 3, b)) / 4
+                        dist = abs((l + r) / 2 / W - (gx0 + gx1) / 2) + abs((t + b) / 2 / H - (gy0 + gy1) / 2)
+                        sc = ring - inside - 80 * dist
+                        if best is None or sc > best[0]:
+                            best = (sc, [l / W, t / H, r / W, b / H])
+        if best is None or best[0] < 15:
+            return None
+        l, t, r, b = best[1]
+        # include the trim/sill around the dark glass
+        return [round(max(0.0, l - 0.012), 4), round(max(0.0, t - 0.012), 4),
+                round(min(1.0, r + 0.012), 4), round(min(1.0, b + 0.03), 4)]
+    except Exception:
+        return None
+
+
+def candidate_boxes(grok_box: list, original: Optional[bytes] = None) -> list:
+    """Round 10: boxes to try when the Grok box restore fails the pixel check. -> list of (source name, box).
+    Sources that do not depend on Grok alone: the opening located in the original photo, and the union of that with Grok's box."""
+    out = []
+    loc = locate_original_opening(original, grok_box) if original else None
+    if loc:
+        out.append(("opening located in your photo near Grok box", loc))
+        u = [min(loc[0], grok_box[0]), min(loc[1], grok_box[1]), max(loc[2], grok_box[2]), max(loc[3], grok_box[3])]
+        if any(abs(u[k] - loc[k]) > 0.005 for k in range(4)):
+            out.append(("union of located opening and Grok box", [round(v, 4) for v in u]))
+        else:
+            out.append(("located opening widened", [round(max(0.0, loc[0] - 0.02), 4), round(max(0.0, loc[1] - 0.02), 4),
+                                                   round(min(1.0, loc[2] + 0.02), 4), round(min(1.0, loc[3] + 0.02), 4)]))
+    return out
+
+
 OPENING_MATCH_MIN = 0.18
 
 
