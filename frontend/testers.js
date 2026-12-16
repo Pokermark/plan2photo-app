@@ -36,7 +36,7 @@
     $("#tfQueueCounts").textContent = d.counts.pending + " waiting, " + d.counts.approved + " approved, " + d.counts.rejected + " rejected";
     box.innerHTML = d.items.length ? d.items.map((q, i) => '<div class="tfq card" data-key="' + esc(q.fix_key) + '"><div class="rnhead"><h3>' + (i + 1) + ". " + esc(q.label) + "</h3>" +
       '<span class="tag ' + (q.status === "approved" ? "approved" : q.status === "rejected" ? "flagged" : "") + '">' + esc(q.status) + "</span></div>" +
-      "<p><b>" + q.count + "</b> requests from <b>" + q.people + "</b> people &middot; kept " + q.kept + " &middot; reverted " + q.reverted + (q.could_not ? " &middot; couldn't do " + q.could_not : "") + "</p>" +
+      "<p><strong>" + q.count + "</strong> requests from <strong>" + q.people + "</strong> people &middot; kept " + q.kept + " &middot; reverted " + q.reverted + (q.could_not ? " &middot; couldn't do " + q.could_not : "") + "</p>" +
       (q.decided_by ? '<p class="fine">' + esc(q.status) + " by " + esc(q.decided_by) + " " + esc(when(q.decided_at)) + (q.decision_note ? " - " + esc(q.decision_note) : "") + "</p>" : "") +
       "<details><summary>Examples</summary><ul>" + q.examples.map(exHtml).join("") + "</ul></details>" +
       '<div class="rnacts">' + (q.status !== "approved" ? '<button type="button" class="primary sm" data-tfapprove="' + esc(q.fix_key) + '">&#10003; Approve as default</button>' : "") +
@@ -51,7 +51,7 @@
     const d = await api("/v1/render-feedback/log?days=" + ($("#tfDays").value || 7) + "&limit=200");
     box.innerHTML = "<thead><tr><th>When</th><th>Who</th><th>Project</th><th>What they typed</th><th>How the app read it</th><th>Before / after</th><th>Result</th></tr></thead><tbody>" +
       (d.entries.length ? d.entries.map(e => "<tr><td><small>" + esc(when(e.when)) + "</small></td><td>" + esc(e.who) + '<br><small class="fine">' + esc(e.role) + "</small></td><td><small>" + esc(e.project) + "</small></td>" +
-        "<td>" + esc(e.instruction) + "</td><td><small>" + esc(e.interpreted).replace(/\n/g, "<br>") + "</small></td>" +
+        "<td>" + esc(e.instruction) + "</td><td><small>" + esc((e.could_not_detail && e.outcome === "not_possible") ? e.could_not_detail : e.interpreted).replace(/\\n|\\\\n/g, "<br>") + "</small></td>" +
         "<td>" + (e.before_image_url ? '<a href="' + e.before_image_url + '" target="_blank" rel="noopener">#' + e.before_render_id + "</a>" : "") +
         (e.after_image_url ? ' / <a href="' + e.after_image_url + '" target="_blank" rel="noopener">#' + e.after_render_id + "</a>" : "") + "</td>" +
         "<td>" + esc(OUT[e.outcome] || e.outcome) + (e.could_not && e.outcome !== "not_possible" ? '<br><small class="fine">partly not possible</small>' : "") + "</td></tr>").join("")

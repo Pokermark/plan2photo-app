@@ -212,7 +212,7 @@
     const ok = R.opts && R.opts.ok;
     const typedNew = !jobSel.value && !!($("#rnJobType") && $("#rnJobType").value.trim()) && canNew();
     draftBtn.disabled = !ok || !(jobSel.value || typedNew) || !mayMake() || R.loading;
-    $("#rnRef").hidden = !mayMake(); $("#rnCustNew").hidden = !mayMake(); newBtn.hidden = !canNew();
+    $("#rnRef").hidden = !mayMake(); $("#rnCustNew").hidden = !mayMake(); newBtn.hidden = isTester() || !canNew();          // v8.30.0: testers use the "Name your project" box
     $("#rnNeed").textContent = !mayMake() ? "Your security group needs the Save right on Renderings to start renders." : !(jobSel.value || typedNew) ? "Pick the job first, or type a new job name." : "";
   }
 
@@ -596,7 +596,7 @@
     jobList.innerHTML = realOpts().map(o => '<option value="' + esc(labelOf(o)) + '"></option>').join("");
     const sel = jobSel.value ? [...jobSel.options].find(o => o.value === jobSel.value) : null;
     if (document.activeElement !== jobType) jobType.value = sel ? labelOf(sel) : "";
-    jobType.placeholder = isTester() ? (realOpts().length ? "Pick one of your projects" : "No projects yet - use Name your project below")
+    jobType.placeholder = isTester() ? "Pick one of your projects or type a new project name"
       : realOpts().length ? "Pick a job or type a new name" : "Type a new job name";
   }
   function matchJob(text) {
@@ -620,7 +620,10 @@
       if (!text) { if (jobSel.value) { jobSel.value = ""; localStorage.setItem("co.rnjob", ""); R.current = null; updateButtons(); loadJob(); } return false; }
       const m = matchJob(text);
       if (m) { chooseJob(m.value); jobType.value = labelOf(m); return true; }
-      if (isTester()) { toast('No project named "' + text + '". Use the "Name your project" box to start a new one.'); jobType.value = sel ? labelOf(sel) : ""; return false; }
+      if (isTester()) {                                      // v8.30.0: a typed new name makes a new PRIVATE tester project (never a company job)
+        try { const job = await createProject(text, { client_name: "", city_state: "" }); syncJobType(); return !!job; }
+        catch (e) { fail(e); return false; }
+      }
       if (!canNew()) { toast("No job named \"" + text + "\". Ask the office to create it (it needs the Jobs right)."); return false; }
       try { const job = await createProject(text, { client_name: "", city_state: "" }); syncJobType(); return !!job; }
       catch (e) { fail(e); return false; }
@@ -715,6 +718,7 @@
     root.dataset.tester = "1";
     document.body.classList.add("tester-mode");
     const lab = jobSel.closest(".rnfield").querySelector("span"); if (lab) lab.textContent = "Your project";
+    if (jobType) jobType.setAttribute("aria-label", "Your project - pick one of your projects or type a new project name");
     newBtn.hidden = true;
     newForm.hidden = false;                                  // "Name your project" box is always shown for testers
     const h = $("h3", newForm); if (h) h.textContent = "Name your project";

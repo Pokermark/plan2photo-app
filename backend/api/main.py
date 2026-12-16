@@ -1686,7 +1686,7 @@ def renders_edit_preview(render_id: int, body: dict, p: P, db: DB):
     from ..services import tester_feedback as _tf
     prm = (db.get(m.AiPendingAction, pend.get("action_id")).params or {}) if pend.get("action_id") else {}
     _tf.log_edit(db, p, instruction=text, source="edit_preview", action_id=pend.get("action_id"), before_render_id=render_id,
-                 interpreted="\\n".join(["Changes:"] + ["- " + x for x in (prm.get("edits") or [])]) if prm.get("edits")
+                 interpreted="\n".join(["Changes:"] + ["- " + x for x in (prm.get("edits") or [])]) if prm.get("edits")
                  else (pend.get("detail") or pend.get("summary") or ""),
                  could_not=any(w in (pend.get("detail") or "") for w in ("Not done in this draft", "No se puede en este borrador")),
                  could_not_detail=(pend.get("detail") if any(w in (pend.get("detail") or "") for w in ("Not done in this draft", "No se puede en este borrador")) else None))

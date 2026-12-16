@@ -985,3 +985,7 @@ html,body{overflow-x:clip}
 .tfimgs{display:flex;gap:.4rem;margin:.25rem 0}
 .tfimgs img{max-width:180px;border-radius:6px}
 .tfsummary{white-space:pre-wrap;font-size:.85rem;padding:.6rem;border:1px solid var(--line);border-radius:8px;max-height:420px;overflow:auto}
+.tfq p strong{font-weight:700}
+#tfLogTable{table-layout:auto;width:100%}
+#tfLogTable td,#tfLogTable th{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#tfLogTable td:nth-child(5){max-width:340px}
