@@ -49,7 +49,7 @@ def test_options_and_health(client):
     assert o["configured"] is True and o["model"] == "Qwen-Image-Edit-2511" and o["license"] == "Apache-2.0"
     assert o["price_per_image_usd"] == 0.02
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
-    assert o["draft_long_side"] == 1280 and o["full_long_side"] == 1536
+    assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
     assert h["status"] == "ok" and h["version"].startswith("8.31")
 
@@ -75,7 +75,8 @@ def test_start_revise_label_save_full(client):
     assert s.status_code == 201 and s.json()["photo"]["id"]
     f = c.post(f"/v1/photo-mode/edits/{e['id']}/full")
     assert f.status_code == 201, f.text
-    assert f.json()["stage"] == "full" and (f.json()["width"], f.json()["height"]) == (1536, 864)
+    assert f.json()["stage"] == "full" and (f.json()["width"], f.json()["height"]) == (1600, 900)
+    assert f.json()["full_method"] in ("upscale", "lanczos") and f.json()["cost_usd"] == 0.0 and f.json()["status"] == "succeeded"
     lst = c.get(f"/v1/photo-mode/edits?job_id={jid}").json()
     assert len(lst["edits"]) == 3 and lst["pending"] == 0
     assert c.delete(f"/v1/photo-mode/edits/{r2.json()['id']}").status_code == 200
@@ -150,3 +151,32 @@ def test_testers_may_use_photo_mode_only_their_own():
     q_c = str(svc._scope(select(pm.PhotoEdit), Cp()).compile(compile_kwargs={"literal_binds": True}))
     assert "created_by_user_id = 99" in q_t
     assert "created_by_role != 'tester'" in q_c
+
+
+def test_round2_prompts_and_checks():
+    from backend.services import photo_quality as pq
+    p = svc.build_prompt("stage", "gray sofa", [], room="bedroom", keep="radiator")
+    assert "bed with a headboard" in p and "without covering or removing the radiator" in p
+    e = svc.build_prompt("exterior", "sage siding, fresh mulch beds", [{"area": "Siding / body", "name": "Sage green", "hex": "#9CAF88"}])
+    assert "no round trimmed boxwood balls, no fence, no string lights" in e and "dark textured bark" in e
+    assert "clearly visible" in e
+    # openings: a window that became a door, and a lost door
+    before = [{"type": "window", "box": [0.1, 0.1, 0.3, 0.5]}, {"type": "door", "box": [0.6, 0.3, 0.75, 0.9]}]
+    after = [{"type": "door", "box": [0.1, 0.1, 0.3, 0.5]}, {"type": "door", "box": [0.6, 0.3, 0.75, 0.9]}]
+    oc = pq.openings_check(_png(), _png(), before, after)
+    assert oc["changed"] and oc["changed"][0]["from"] == "window" and not oc["ok"]
+    same = pq.openings_check(_png(), _png(), before, before)
+    assert same["ok"]
+    r = pq.clean_reading({"scene": "interior", "room": "Living Room", "fixed_features": ["Radiator", "walls", "Fireplace"],
+                          "openings": [{"type": "window", "box": [0.1, 0.1, 0.3, 0.4]}, {"type": "door", "box": [0.5, 0.5, 0.5, 0.9]}]})
+    assert r["fixed_features"] == ["radiator", "fireplace"] and len(r["openings"]) == 1 and r["room"] == "living room"
+
+
+def test_round2_color_check_and_analyze(client):
+    from backend.services import photo_quality as pq
+    c, _ = client
+    green = _png(400, 300, (150, 170, 130))
+    yellow = _png(400, 300, (215, 190, 110))
+    assert pq.color_distance(green, "siding / body", "#9CAF88") < pq.color_distance(yellow, "siding / body", "#9CAF88")
+    a = c.post("/v1/photo-mode/analyze", files={"photo": ("r.png", _png(), "image/png")})
+    assert a.status_code == 200 and a.json()["available"] is False      # no Grok key in tests

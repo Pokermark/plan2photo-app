@@ -43,7 +43,9 @@ class PhotoEdit(Base):
     cost_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     seconds: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     structure_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)   # see services/photo_mode.structure_score
-    attempts: Mapped[int] = mapped_column(Integer, default=1)                      # 2 = retried once with a new seed
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    checks: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)            # round 2: {"structure":..,"openings":{..},"color":[..],"issues":[..]}
+    full_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # round 2: "upscale" (Real-ESRGAN of the approved draft)                      # 2 = retried once with a new seed
     input_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
     original_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)
     image_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, deferred=True)

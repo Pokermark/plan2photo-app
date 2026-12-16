@@ -20,6 +20,12 @@ def register(v1, P, DB, ACTOR, need) -> None:
     def photo_mode_options():
         return svc.options()
 
+    @v1.post("/photo-mode/analyze", tags=tags, dependencies=[view],
+             summary="Round 2: read a photo (multipart 'photo') with Grok and suggest the room type and the fixed features that must stay")
+    async def photo_mode_analyze(p: P, photo: Annotated[UploadFile, File()]):
+        data = await photo.read(svc.MAX_UPLOAD + 1)
+        return await run_in_threadpool(svc.analyze, data)
+
     @v1.get("/photo-mode/edits", tags=tags, dependencies=[view], summary="Photo edits for a job (yours only for a tester), newest first")
     def photo_mode_list(p: P, db: DB, job_id: Optional[int] = None):
         return svc.list_edits(db, p, job_id)

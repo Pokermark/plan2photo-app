@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session, defer
 
 from .. import photo_models as pm
 from . import operations as ops
+from . import photo_quality as pq
 
 MODEL_NAME = "Qwen-Image-Edit-2511"
 MODEL_LICENSE = "Apache-2.0"
@@ -40,7 +41,7 @@ MODEL_LICENSE_URL = "https://huggingface.co/Qwen/Qwen-Image-Edit-2511"
 PROVIDER = "RunPod Model API (existing Calhoun & Co RunPod account)"
 PRICE_PER_IMAGE = 0.02
 DRAFT_LONG = 1280            # Mark's rule: 1280x720 (or the photo's own shape at that size) first; full resolution on request
-FULL_LONG = 1536           # RunPod qwen-image-edit-2511 accepts 256-1536 px per side (Dec 2026)
+FULL_LONG = 2048           # round 2: uploads are kept up to 2048 px so the full-resolution copy can match the photo size
 MIN_SHORT = 384
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_INSTR = 1500
@@ -82,6 +83,22 @@ TEMPLATES = {
     "exterior": ("Update this house exterior: {what}. {colors}Keep the house shape, roofline, windows, doors, porch, trees, yard{keep} "
                  "and the camera angle exactly as they are."),
 }
+# Round 2: staging hints by room type (short, and they only name furniture, never parts of the room that might not be there)
+STAGE_HINTS = {
+    "living room": " Arrange the seating as a conversation area with a rug under it, at a realistic scale.",
+    "family room": " Arrange the seating as a conversation area with a rug under it, at a realistic scale.",
+    "bedroom": " Put a bed with a headboard as the main piece, with nightstands, at a realistic scale.",
+    "dining room": " Put a dining table with chairs on a rug, at a realistic scale.",
+    "office": " Put a desk with a chair and a small bookcase, at a realistic scale.",
+    "kitchen": " Keep it a working kitchen; add only small decor such as bar stools, a bowl of fruit or a plant.",
+    "bathroom": " Add only towels, a bath mat, a plant and simple decor; keep every fixture.",
+}
+STAGE_TAIL = " Place the furniture on the floor without covering or removing{keep_and}."
+# Round 2: Mark's landscaping rules, added only when the instructions mention landscaping / yard / beds
+LANDSCAPE_WORDS = ("landscap", "mulch", "shrub", "plant", "bed", "yard", "lawn", "garden", "bush", "hedge", "turf", "curb appeal")
+LANDSCAPE_RULES = (" Landscaping: dense healthy green turf, beds of dark textured bark, natural mixed plantings of shrubs, "
+                   "grasses and perennials in varied sizes; no round trimmed boxwood balls, no fence, no string lights.")
+PAINT_RULE = " Make each picked color clearly visible and true to its name on that surface."
 ROOMS = {"stage": ["living room", "bedroom", "dining room", "family room", "office", "kitchen", "bathroom", "room"],
          "remodel": ["kitchen", "bathroom", "living room", "bedroom", "dining room", "laundry room", "room"],
          "exterior": []}
@@ -259,14 +276,37 @@ def _keep_text(keep: str) -> str:
     return "".join(", the " + k if not k.lower().startswith(("the ", "a ", "an ")) else ", " + k for k in items)
 
 
+def _keep_and(keep: str) -> str:
+    items = [k.strip() for k in (keep or "").replace(";", ",").split(",") if k.strip()][:8]
+    items = [k if k.lower().startswith(("the ", "a ", "an ")) else "the " + k for k in items]
+    if not items:
+        return " anything that is already there"
+    return " " + (items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1])
+
+
 def build_prompt(mode: str, instructions: str, colors: list[dict], revision: Optional[str] = None, room: str = "",
-                 keep: str = "") -> str:
+                 keep: str = "", strong_color: bool = False) -> str:
     if revision is not None:
         t = revision.strip().rstrip(".")
         return REVISION.format(what=t[:1].upper() + t[1:])
     what = instructions.strip().rstrip(".") or DEFAULT_WHAT[mode]
     rm = (room or "").strip().lower() or ("room" if mode != "exterior" else "")
-    return TEMPLATES[mode].format(what=what, colors=_colors_text(colors), room=rm, keep=_keep_text(keep))
+    kt = _keep_text(keep)
+    cols = colors
+    if strong_color:   # color retry: name the hex codes too, and ask for a clear change
+        cols = [dict(c, name=((c.get("name") or "") + " " + (c.get("hex") or "")).strip()) for c in colors]
+    out = TEMPLATES[mode].format(what=what, colors=_colors_text(cols), room=rm, keep=kt)
+    if mode == "stage":
+        out += STAGE_HINTS.get(rm, "") + (STAGE_TAIL.format(keep_and=_keep_and(keep)) if kt else "")
+    if mode == "exterior":
+        low = (instructions or "").lower()
+        if any(w in low for w in LANDSCAPE_WORDS):
+            out += LANDSCAPE_RULES
+        if any((c.get("area") or "").lower() in pq.COLOR_AREAS for c in colors):
+            out += PAINT_RULE
+            if strong_color:
+                out += " Repaint fully, covering the old color completely."
+    return out
 
 
 def structure_score(before: bytes, after: bytes) -> float:
@@ -353,7 +393,10 @@ def serialize(r: pm.PhotoEdit) -> dict:
             "colors": r.colors or [], "label": bool(r.label), "label_text": r.label_text, "status": r.status, "error": r.error,
             "width": r.width, "height": r.height, "cost_usd": r.cost_usd, "seconds": r.seconds, "model": r.model,
             "structure_score": r.structure_score, "structure_ok": None if r.structure_score is None else r.structure_score >= STRUCTURE_OK,
-            "attempts": r.attempts or 1,
+            "attempts": r.attempts or 1, "full_method": r.full_method,
+            "issues": ((r.checks or {}).get("issues") if isinstance(r.checks, dict) else None),
+            "openings": ((r.checks or {}).get("openings") if isinstance(r.checks, dict) else None),
+            "color_check": ((r.checks or {}).get("color") if isinstance(r.checks, dict) else None),
             "photo_id": r.photo_id, "created_by": r.created_by,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None,
@@ -363,7 +406,8 @@ def serialize(r: pm.PhotoEdit) -> dict:
 
 def options() -> dict:
     return {"configured": configured(), "model": MODEL_NAME, "license": MODEL_LICENSE, "license_url": MODEL_LICENSE_URL,
-            "provider": PROVIDER, "price_per_image_usd": PRICE_PER_IMAGE, "draft_long_side": DRAFT_LONG, "full_long_side": FULL_LONG,
+            "provider": PROVIDER, "price_per_image_usd": PRICE_PER_IMAGE, "draft_long_side": DRAFT_LONG, "full_long_side": 2048, "full_method": "upscale of the approved draft (Real-ESRGAN x4v3, BSD-3-Clause)",
+            "reader": "grok" if pq.grok_available() else None,
             "modes": [{"key": k, **v} for k, v in MODES.items()], "areas": AREAS, "rooms": ROOMS,
             "colors": [{"name": n, "hex": h} for n, h in COLORS],
             "notes": ["The model keeps the room's structure; check windows, doors and trim before you send a picture to a client.",
@@ -399,6 +443,17 @@ def _new_row(db: Session, p, actor: str, *, job_id: int, mode: str, instructions
     return row
 
 
+def analyze(photo: bytes) -> dict:
+    """Round 2: pre-fill the 'must stay' field and room type from the photo (Grok reads it)."""
+    im = read_photo(photo)
+    if not pq.grok_available():
+        return {"available": False, "keep": "", "room": "", "fixed_features": [], "openings": []}
+    r = pq.read_features(jpeg(im, 88))
+    if r is None:
+        return {"available": False, "keep": "", "room": "", "fixed_features": [], "openings": []}
+    return {"available": True, "keep": ", ".join(r["fixed_features"]), **r}
+
+
 def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mode: str, instructions: str = "", colors: Any = None,
           label: Any = None, seed: Any = None, room: str = "", keep: str = "") -> dict:
     _need_key()
@@ -415,6 +470,13 @@ def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mod
         raise ops.ValidationError("Pick the room from the list")
     keep = (keep or "").strip()[:300]
     im = read_photo(photo)
+    reading = pq.read_features(jpeg(im, 88)) if pq.grok_available() else None
+    auto_keep = False
+    if reading:
+        if not keep and reading["fixed_features"]:
+            keep, auto_keep = ", ".join(reading["fixed_features"])[:300], True
+        if not room and reading.get("room") in ROOMS[mode]:
+            room = reading["room"]
     _cap_and_count(db, p)
     w, h = target_size(*im.size)
     original = jpeg(im, 92)
@@ -425,6 +487,8 @@ def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mod
                    w=w, h=h, stage="draft")
     row.root_id, row.original_bytes, row.input_bytes = row.id, original, original
     row.room, row.keep = room, keep
+    if reading:
+        row.checks = {"reading": reading, "auto_keep": auto_keep}
     _submit(row, original)
     _cap_and_count(db, p, row.id)
     ops.audit(db, p.company_id, "photo_mode.start", "photo_edit", row.id, actor, channel,
@@ -452,6 +516,8 @@ def revise(db: Session, p, actor: str, channel: str, edit_id: int, changes: str)
                    label_text=parent.label_text, w=parent.width, h=parent.height, stage="draft",
                    root_id=parent.root_id or parent.id, parent_id=parent.id)
     row.input_bytes, row.room, row.keep = src, parent.room, parent.keep
+    if _reading(parent):
+        row.checks = {"reading": _reading(parent)}
     _submit(row, src)
     _cap_and_count(db, p, row.id)
     ops.audit(db, p.company_id, "photo_mode.revise", "photo_edit", row.id, actor, channel, {"from": parent.id})
@@ -460,8 +526,9 @@ def revise(db: Session, p, actor: str, channel: str, edit_id: int, changes: str)
 
 
 def full_resolution(db: Session, p, actor: str, channel: str, edit_id: int) -> dict:
-    """Full-resolution copy of a finished draft: the same picture-in, prompt and seed at up to 1536 px (the photo's own shape; RunPod's limit)."""
-    _need_key()
+    """Round 2: full-resolution copy of a finished draft, made by UPSCALING the approved draft (Real-ESRGAN x4v3, BSD-3,
+    on this server's CPU) to the photo's own size, at most 2048 px on the long side. The draft is not re-generated, so the
+    full-resolution picture is the same picture, only sharper. Costs no RunPod image."""
     d = _get(db, p, edit_id)
     if d.stage != "draft" or d.status != "succeeded":
         raise ops.ConflictError("Full resolution is made from a finished draft")
@@ -469,28 +536,86 @@ def full_resolution(db: Session, p, actor: str, channel: str, edit_id: int) -> d
                                                          pm.PhotoEdit.status != "failed"))
     if have is not None:
         return serialize(have)
-    _cap_and_count(db, p)
     Image, _ = _pil()
     root = db.get(pm.PhotoEdit, d.root_id or d.id)
     orig = db.scalar(select(pm.PhotoEdit.original_bytes).where(pm.PhotoEdit.id == root.id))
-    src = db.scalar(select(pm.PhotoEdit.input_bytes).where(pm.PhotoEdit.id == d.id))
     ow, oh = Image.open(io.BytesIO(orig)).size
-    w, h = target_size(ow, oh, FULL_LONG)
-    if max(w, h) <= max(d.width or 0, d.height or 0):
-        raise ops.ConflictError("The uploaded photo isn't any bigger than this draft, so there is no larger version to make")
-    if d.parent_id:          # a revision: send the full-size picture it came from (best available) scaled to the new size
-        src = jpeg(Image.open(io.BytesIO(src)).convert("RGB").resize((w, h), Image.LANCZOS), 93)
+    long_side = max(DRAFT_LONG, min(2048, max(ow, oh)))
+    if ow >= oh:
+        w, h = long_side, round(long_side * oh / ow)
     else:
-        src = orig
+        w, h = round(long_side * ow / oh), long_side
+    if max(w, h) <= max(d.width or 0, d.height or 0):
+        w, h = (d.width or 1280) * 3 // 2, (d.height or 960) * 3 // 2      # small upload: still give a sharper copy
+    draft = db.scalar(select(pm.PhotoEdit.image_bytes).where(pm.PhotoEdit.id == d.id))
+    t0 = time.time()
+    method = "upscale"
+    try:
+        pic = pq.upscale(draft, w, h) if pq.upscaler_available() else pq.lanczos_upscale(draft, w, h)
+        if not pq.upscaler_available():
+            method = "lanczos"
+    except Exception:
+        pic, method = pq.lanczos_upscale(draft, w, h), "lanczos"
     row = _new_row(db, p, actor, job_id=d.job_id, mode=d.mode, instructions=d.instructions, colors=d.colors or [],
                    prompt=d.prompt, seed=d.seed, label=d.label, label_text=d.label_text, w=w, h=h, stage="full",
                    root_id=d.root_id or d.id, parent_id=d.id)
-    row.input_bytes = src
-    _submit(row, src)
-    _cap_and_count(db, p, row.id)
-    ops.audit(db, p.company_id, "photo_mode.full", "photo_edit", row.id, actor, channel, {"from": d.id, "size": f"{w}x{h}"})
+    row.room, row.keep, row.input_bytes = d.room, d.keep, draft
+    row.image_bytes, row.full_method, row.model = pic, method, ("Real-ESRGAN general x4v3" if method == "upscale" else "Lanczos")
+    row.cost_usd, row.seconds = 0.0, round(time.time() - t0, 1)
+    try:
+        row.structure_score = structure_score(draft, pic)
+    except Exception:
+        pass
+    row.status, row.finished_at = "succeeded", datetime.now(timezone.utc)
+    ops.audit(db, p.company_id, "photo_mode.full", "photo_edit", row.id, actor, channel, {"from": d.id, "size": f"{w}x{h}", "method": method})
     db.commit()
     return serialize(row)
+
+
+def _reading(row: pm.PhotoEdit) -> Optional[dict]:
+    c = row.checks or {}
+    return c.get("reading") if isinstance(c, dict) else None
+
+
+def evaluate(row: pm.PhotoEdit, pic: bytes, prev: Optional[dict]) -> tuple[float, dict]:
+    """All quality checks for one result. rank: lower is better (issues weigh more than the structure score)."""
+    checks: dict = {"reading": _reading(row)} if _reading(row) else {}
+    issues: list[str] = []
+    try:
+        score = structure_score(row.input_bytes, pic)
+    except Exception:
+        score = 0.0
+    checks["structure"] = score
+    if score < STRUCTURE_OK:
+        issues.append("the camera view or the room shape changed")
+    first = row.stage == "draft" and not row.parent_id
+    reading = _reading(row)
+    if first and reading and reading.get("openings"):
+        res_open = (prev or {}).get("result_openings")
+        if res_open is None:
+            res_open = pq.read_result_openings(pic, row.input_bytes)
+        if res_open is not None:
+            oc = pq.openings_check(row.input_bytes, pic, reading["openings"], res_open["openings"])
+            if res_open.get("camera_changed") and score < STRUCTURE_OK + 0.15:
+                issues.append("the camera angle changed")
+            for x in oc["lost"]:
+                issues.append(f"a {x['type']} disappeared" + (f" ({x['where']})" if x.get("where") else ""))
+            for x in oc["changed"]:
+                issues.append(f"a {x['from']} became a {x['to']}" + (f" ({x['where']})" if x.get("where") else ""))
+            for x in oc["new"]:
+                issues.append(f"a new {x['type']} appeared" + (f" ({x['where']})" if x.get("where") else ""))
+            checks["openings"] = oc
+            checks["result_openings"] = res_open
+    if row.mode == "exterior" and row.colors:
+        cc = pq.color_check(pic, row.input_bytes, row.colors)
+        if cc:
+            checks["color"] = cc
+            for x in cc:
+                if not x["ok"]:
+                    issues.append(f"the {x['area'].lower()} color {x['name'] or x['hex']} is weak")
+    checks["issues"] = issues
+    rank = score - 0.5 * len(issues)
+    return rank, checks
 
 
 def _finish(row: pm.PhotoEdit, res: dict) -> None:
@@ -507,20 +632,22 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
     cost = float(out.get("cost")) if isinstance(out.get("cost"), (int, float)) else PRICE_PER_IMAGE
     row.cost_usd = round((row.cost_usd or 0) + cost, 4)
     row.seconds = round((row.seconds or 0) + ((res.get("delayTime") or 0) + (res.get("executionTime") or 0)) / 1000.0, 1)
-    try:
-        score = structure_score(row.input_bytes, pic)
-    except Exception:
-        score = None
-    if score is not None and row.image_bytes and (row.structure_score or -1) > score:
-        pic, score = row.image_bytes, row.structure_score        # an earlier try kept the structure better
+    rank, checks = evaluate(row, pic, None)
+    prev = row.checks if isinstance(row.checks, dict) else {}
+    if row.image_bytes and prev.get("rank") is not None and prev["rank"] > rank:
+        pic, checks, rank = row.image_bytes, dict(prev), prev["rank"]       # an earlier try was better
+    checks["rank"] = rank
     retry = row.stage == "draft" and not row.parent_id and (row.attempts or 1) < MAX_ATTEMPTS
-    if score is not None and score < STRUCTURE_OK and retry:
-        # the model re-framed or rebuilt the space: keep the best picture so far and try again with a new seed
-        row.image_bytes, row.structure_score, row.attempts = pic, score, (row.attempts or 1) + 1
+    if checks.get("issues") and retry:
+        # something went wrong (structure, openings or a weak paint color): keep the best so far, try again with a new seed
+        row.image_bytes, row.structure_score, row.checks = pic, checks.get("structure"), checks
+        row.attempts = (row.attempts or 1) + 1
         row.seed = random.randint(1, 2_000_000_000)
+        if any("color" in i for i in checks["issues"]):
+            row.prompt = build_prompt(row.mode, row.instructions, row.colors or [], room=row.room, keep=row.keep, strong_color=True)
         _submit(row, row.input_bytes)
         return
-    row.image_bytes, row.structure_score = pic, score
+    row.image_bytes, row.structure_score, row.checks = pic, checks.get("structure"), checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
 

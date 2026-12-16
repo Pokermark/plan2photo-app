@@ -132,6 +132,9 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("receipts", "invoice_number", String(80), None),
     ("receipts", "due_date", Date(), None),
     ("receipts", "ai_document_id", Integer(), None),
+    # Photo mode round 2: quality checks (structure, openings, color) and how a full-res copy was made
+    ("photo_edits", "checks", JSON(), None),
+    ("photo_edits", "full_method", String(20), None),
 )
 # one-time-safe data fixes run after the columns exist (each is idempotent)
 STARTUP_BACKFILLS: tuple[str, ...] = (

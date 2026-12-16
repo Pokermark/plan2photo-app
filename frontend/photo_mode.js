@@ -53,7 +53,7 @@
     '<label class="pmfield" id="pmRoomF"><span>Room</span><select id="pmRoom"></select></label>' +
     '<label class="pmfield"><span><input type="checkbox" id="pmLabel"> Add the "Virtually staged" label (many MLS rules require it)</span></label></div>' +
     '<label class="pmfield"><span>What you want - type your instructions</span><textarea id="pmText" rows="3" maxlength="1500"></textarea></label>' +
-    '<label class="pmfield"><span>Things in the photo that must stay (optional) - e.g. radiator, fireplace, ceiling fan, built-in shelves</span><input id="pmKeep" maxlength="300" autocomplete="off"></label>' +
+    '<label class="pmfield"><span>Things in the photo that must stay (filled in automatically from the photo - edit if needed)</span><input id="pmKeep" maxlength="300" autocomplete="off"></label>' +
     '<div class="pmgrid"><label class="pmfield"><span>Color for</span><select id="pmArea"></select></label>' +
     '<label class="pmfield"><span>Color</span><select id="pmColor"></select></label></div>' +
     '<div class="pmacts"><button type="button" id="pmAddColor">+ Add color</button><span class="fine">Optional, up to 10.</span></div>' +
@@ -115,7 +115,26 @@
     if (!f) return;
     P.file = f;
     const url = URL.createObjectURL(f);
-    $c("#pmPreview").innerHTML = '<img alt="Your photo" src="' + url + '"><div class="fine">' + esc(f.name || "photo") + "</div>";
+    $c("#pmPreview").innerHTML = '<img alt="Your photo" src="' + url + '"><div class="fine">' + esc(f.name || "photo") + '</div><div class="fine" id="pmRead" role="status"></div>';
+    readPhoto(f);
+  }
+  async function readPhoto(f) {
+    const note = () => $c("#pmRead");
+    if (note()) note().textContent = "Reading the photo for things that must stay...";
+    const fd = new FormData(); fd.append("photo", f);
+    let r; try { r = await api("/v1/photo-mode/analyze", { method: "POST", body: fd }); } catch (_) { if (note()) note().textContent = ""; return; }
+    if (P.file !== f) return;
+    if (!r || !r.available) { if (note()) note().textContent = ""; return; }
+    const keepEl = $c("#pmKeep");
+    if (r.keep && (!keepEl.value.trim() || keepEl.dataset.auto === "1")) { keepEl.value = r.keep; keepEl.dataset.auto = "1"; }
+    const modeSel = $c("#pmMode");
+    if (r.scene === "exterior" && modeSel.value !== "exterior") { modeSel.value = "exterior"; modeChanged(); }
+    else if (r.scene === "interior" && modeSel.value === "exterior") { modeSel.value = "stage"; modeChanged(); }
+    const rs = $c("#pmRoom");
+    if (r.room && [...rs.options].some(o => o.value === r.room)) rs.value = r.room;
+    const n = (r.openings || []).length;
+    if (note()) note().textContent = (r.keep ? "Must stay: " + r.keep + ". " : "No fixed features found besides walls, windows and floor. ") +
+      (n ? n + " window(s) / door(s) found - the app checks they stay." : "");
   }
   ["#pmFile", "#pmCam"].forEach(id => $c(id).addEventListener("change", e => pick(e.target.files[0])));
   const drop = $c("#pmDrop");
@@ -184,11 +203,12 @@
       (e.cost_usd != null ? " - $" + e.cost_usd.toFixed(2) : "") + "</figcaption></figure>";
     h += "</div>";
     if (e.status === "succeeded") {
-      if (e.structure_ok === false) h += '<p class="pmwarn">Check this one: the camera view or the room may have shifted (structure check ' + e.structure_score + "). Try again, or describe the change more simply.</p>";
+      if (e.issues && e.issues.length) h += '<p class="pmwarn">Check this one: ' + esc(e.issues.join("; ")) + (e.attempts > 1 ? " (tried " + e.attempts + " times and kept the best)" : "") + ".</p>";
+      else if (e.structure_ok === false) h += '<p class="pmwarn">Check this one: the camera view or the room may have shifted (structure check ' + e.structure_score + "). Try again, or describe the change more simply.</p>";
       h += '<div class="pmacts"><label><input type="checkbox" id="pmLab"' + (e.label ? " checked" : "") + "> " + esc(e.label_text) + ' label</label>' +
         '<a class="btnlink" href="' + e.image_url + '?download=1">Download</a>' +
         (mayMake() ? '<button type="button" id="pmSave">' + (e.photo_id ? "Saved to Job Photos" : "Save to Job Photos") + "</button>" : "") +
-        (mayMake() && e.stage === "draft" ? '<button type="button" id="pmFull">Make full resolution</button>' : "") +
+        (mayMake() && e.stage === "draft" ? '<button type="button" id="pmFull">Make full resolution (sharper copy of this picture)</button>' : "") +
         (mayMake() ? '<button type="button" id="pmDel">Remove</button>' : "") + "</div>";
       if (mayMake() && e.stage === "draft") h += '<label class="pmfield"><span>Change something - type it (e.g. "make the sofa navy", "remove the plant")</span>' +
         '<textarea id="pmRev" rows="2" maxlength="1500"></textarea></label><div class="pmacts"><button type="button" class="primary" id="pmRevGo">Make this change</button></div>';
