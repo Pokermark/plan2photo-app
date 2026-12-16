@@ -14,7 +14,7 @@
     ".ppthumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.ppthumbs figure{margin:0;position:relative}.ppthumbs img{width:84px;height:64px;object-fit:cover;border-radius:6px;display:block}",
     ".ppthumbs figcaption{position:absolute;top:2px;left:4px;background:#000a;color:#fff;font-size:.75em;padding:0 4px;border-radius:4px}",
     ".ppplan{width:100%;height:auto;border:1px solid #dde;border-radius:8px;background:#fff;display:block;margin:8px 0}",
-    ".pptable{width:100%;border-collapse:collapse;font-size:.92em}.pptable td,.pptable th{border-bottom:1px solid #e3e3e3;padding:4px;text-align:left}",
+    ".pptable{width:100%;border-collapse:collapse;font-size:.92em;table-layout:fixed}.pptable td,.pptable th{border-bottom:1px solid #e3e3e3;padding:4px;text-align:left}",
     ".pptable input{width:100%;min-width:0}.pptable input[type=number]{max-width:90px}",
     ".pptag{font-size:.75em;padding:1px 6px;border-radius:10px;background:#eef}.pptag.m{background:#e6f6ea}",
     ".ppwarn{background:#fff4e5;border:1px solid #f0b46b;border-radius:8px;padding:6px 10px;margin:6px 0}"].join("");

@@ -74,6 +74,10 @@ PROMPT = (
     "porch is on and what you saw there.\n"
     "Front door: list it as a door to 'exterior'. Front doors swing INTO the house.\n"
     "For every room size, prefer a scale you can name (a door, window, counter or the user's measurement); say which in notes.\n"
+    "Count rooms carefully: list every separate bedroom, bathroom and small room (study, utility, heater room) you can see or "
+    "that a hallway or door implies; do not merge two bedrooms into one and do not invent rooms. If one open space holds living "
+    "and dining, keep it as one room unless a wall separates them. Give each room's INSIDE size (wall to wall).\n"
+    "Also add 'front_side': 'S' (the front / entry is drawn at the bottom).\n"
     "Answer with ONE JSON object only, no prose:\n"
     '{{"rooms": [{{"name": "Living Room", "type": one of {types}, "x": 0, "y": 0, "width": 14.0, "depth": 18.0, '
     '"ceiling_ft": 9, "basis": "measured" (given by the user or written on the sketch) | "scaled" (from a door, counter or '
@@ -862,7 +866,9 @@ def list_plans(db: Session, p, job_id: Optional[int] = None, limit: int = 40) ->
 
 
 def get_plan(db: Session, p, plan_id: int) -> dict:
-    return serialize(_get(db, p, plan_id))
+    d = serialize(_get(db, p, plan_id))
+    d["plan"] = for_display(d.get("plan"))
+    return d
 
 
 def edit(db: Session, p, actor: str, plan_id: int, body: dict) -> dict:
@@ -885,12 +891,23 @@ def discard(db: Session, p, actor: str, plan_id: int) -> dict:
     return {"ok": True, "id": row.id}
 
 
+def for_display(plan: dict) -> dict:
+    """Apply the round 2 drawing rules (one symbol per doorway, exterior doors swing in, porches at the front, open porch
+    edges) to plans saved by v8.36.0 too. Does not change the stored plan."""
+    plan = json.loads(json.dumps(plan or {}))
+    if not plan.get("rooms"):
+        return plan
+    place_porches(plan, plan.get("front_side") or "S")
+    return finish_plan(plan)
+
+
 def drawing(db: Session, p, plan_id: int, fmt: str) -> tuple[bytes, str, str]:
     row = _get(db, p, plan_id)
     title = f"{row.name} - plan #{row.id}"
+    plan = for_display(row.plan)
     if fmt == "svg":
-        return to_svg(row.plan, title).encode(), "image/svg+xml", f"plan-{row.id}.svg"
-    return to_png(row.plan, title), "image/png", f"plan-{row.id}.png"
+        return to_svg(plan, title).encode(), "image/svg+xml", f"plan-{row.id}.svg"
+    return to_png(plan, title), "image/png", f"plan-{row.id}.png"
 
 
 def spec_for(db: Session, p, plan_id: int, room_id: Optional[str]) -> dict:
