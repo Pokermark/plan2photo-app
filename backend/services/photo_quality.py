@@ -1122,6 +1122,132 @@ def opening_match(original: bytes, result: bytes, box: list) -> Optional[float]:
         return None
 
 
+def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = None) -> list:
+    """Round 10: strong window-like rectangles in the result (framed, darker inside than the wall around) where the original
+    photo has no such frame and the edges do not match the original (opening_match < 0.30). Partial boxes of one opening are
+    merged. Boxes overlapping exclude (already restored openings) are skipped. -> list of boxes as fractions."""
+    try:
+        from PIL import Image
+        S = (320, 212)
+        W, H = S
+        A = list(Image.open(io.BytesIO(original)).convert("L").resize(S).getdata())
+        B = list(Image.open(io.BytesIO(result)).convert("L").resize(S).getdata())
+
+        def grads(G):
+            dx = [0] * (W * H)
+            dy = [0] * (W * H)
+            for y in range(H):
+                for x in range(1, W - 1):
+                    dx[y * W + x] = abs(G[y * W + x + 1] - G[y * W + x - 1])
+            for y in range(1, H - 1):
+                for x in range(W):
+                    dy[y * W + x] = abs(G[(y + 1) * W + x] - G[(y - 1) * W + x])
+            return dx, dy
+
+        def integ(v):
+            I = [[0] * (W + 1) for _ in range(H + 1)]
+            for y in range(H):
+                rs = 0
+                for x in range(W):
+                    rs += v[y * W + x]
+                    I[y + 1][x + 1] = I[y][x + 1] + rs
+            return I
+
+        def mean(I, l, t, r, b):
+            l, t, r, b = max(0, l), max(0, t), min(W, r), min(H, b)
+            return (I[b][r] - I[t][r] - I[b][l] + I[t][l]) / max(1, (b - t) * (r - l))
+
+        dxb, dyb = grads(B)
+        dxa, dya = grads(A)
+        vb = [1 if v > 16 else 0 for v in dxb]
+        va = [1 if v > 16 else 0 for v in dxa]
+        hb = [1 if v > 16 else 0 for v in dyb]
+        ha = [1 if v > 16 else 0 for v in dya]
+        def dilv(v, d):
+            o = list(v)
+            for y in range(H):
+                for x in range(1, W - 1):
+                    o[y * W + x] = max(v[y * W + x - 1], v[y * W + x], v[y * W + x + 1])
+            return o
+
+        def dilh(v, d):
+            o = list(v)
+            for y in range(1, H - 1):
+                for x in range(W):
+                    o[y * W + x] = max(v[(y - 1) * W + x], v[y * W + x], v[(y + 1) * W + x])
+            return o
+
+        vb, va, hb, ha = dilv(vb, dxb), dilv(va, dxa), dilh(hb, dyb), dilh(ha, dya)
+        Ivb, Iva, Ihb, Iha = integ(vb), integ(va), integ(hb), integ(ha)
+        IB = integ(B)
+        found = []
+        for w in range(14, 60, 3):
+            for h in range(14, 50, 3):
+                for t in range(int(0.25 * H), int(0.62 * H) - h, 2):
+                    b = t + h
+                    for l in range(int(0.03 * W), int(0.97 * W) - w, 2):
+                        r = l + w
+                        ya, yb = t + h // 6, b - h // 6
+                        xa, xb = l + w // 6, r - w // 6
+                        sb = (mean(Ivb, l, ya, l + 1, yb) + mean(Ivb, r - 1, ya, r, yb)
+                              + mean(Ihb, xa, t, xb, t + 1) + mean(Ihb, xa, b - 1, xb, b)) / 4
+                        if sb < 0.7:
+                            continue
+                        sa = (mean(Iva, l, ya, l + 1, yb) + mean(Iva, r - 1, ya, r, yb)
+                              + mean(Iha, xa, t, xb, t + 1) + mean(Iha, xa, b - 1, xb, b)) / 4
+                        if sa > 0.45 or sb - sa < 0.35:
+                            continue
+                        inb = mean(IB, l + 2, t + 2, r - 2, b - 2)
+                        ring = (mean(IB, l - 3, t - 3, r + 3, t) + mean(IB, l - 3, b, r + 3, b + 3)
+                                + mean(IB, l - 3, t, l, b) + mean(IB, r, t, r + 3, b)) / 4
+                        if ring - inb < 20:
+                            continue
+                        found.append((sb - sa, [l / W, t / H, r / W, b / H]))
+        found.sort(key=lambda z: -z[0])
+        boxes = []
+        for sc, bx in found:
+            m = opening_match(original, result, bx)
+            if m is None or m >= 0.30:
+                continue
+            l0, t0, r0, b0 = int(bx[0] * W), int(bx[1] * H), int(bx[2] * W), int(bx[3] * H)
+            vals = [A[y * W + x] for y in range(t0, b0) for x in range(l0, r0)]
+            if vals and sum(vals) / len(vals) > 140:
+                continue   # the original already has a bright (window) area here, not plain wall or a dark porch
+            if any(_overlap(bx, e) > 0.3 for e in (exclude or []) if e):
+                continue
+            merged = False
+            for o in boxes:
+                if (_overlap(bx, o) > 0.05 or _near(bx, o)) and max(o[2], bx[2]) - min(o[0], bx[0]) <= 0.2 and max(o[3], bx[3]) - min(o[1], bx[1]) <= 0.2:
+                    o[0], o[1], o[2], o[3] = min(o[0], bx[0]), min(o[1], bx[1]), max(o[2], bx[2]), max(o[3], bx[3])
+                    merged = True
+                    break
+            if not merged and len(boxes) < 3:
+                boxes.append(list(bx))
+        out = []
+        for bx in boxes:
+            m = opening_match(original, result, bx)
+            if m is not None and m < 0.30 and not any(_overlap(bx, e) > 0.3 for e in (exclude or []) if e):
+                out.append([round(v, 4) for v in bx])
+        return out
+    except Exception:
+        return []
+
+
+def _overlap(a: list, b: list) -> float:
+    """intersection over the smaller box"""
+    iw = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return iw * ih / small if small > 0 else 0.0
+
+
+def _near(a: list, b: list) -> bool:
+    gx = max(a[0], b[0]) - min(a[2], b[2])
+    gy = max(a[1], b[1]) - min(a[3], b[3])
+    return gx < 0.015 and gy < 0.015
+
+
+
 # ----------------------------------------------------------------------------- upscaler
 _sess = None
 _lock = threading.Lock()

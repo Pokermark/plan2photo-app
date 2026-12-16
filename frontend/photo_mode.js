@@ -217,6 +217,14 @@
     if (e.status === "succeeded") {
       if (e.issues && e.issues.length) h += '<p class="pmwarn">Check this one: ' + esc(e.issues.join("; ")) + (e.attempts > 1 ? " (tried " + e.attempts + " times and kept the best)" : "") + ".</p>";
       if (e.pipeline && e.pipeline.note) h += '<p class="pmfixed">' + esc(e.pipeline.note) + '</p>';
+      if (e.opening_warning || (e.issues || []).some(i => i.indexOf("may have changed") >= 0)) {
+        const idx = P.edits.findIndex(x => x.id === e.id);
+        const prev = P.edits.slice(idx + 1).find(x => x.status === "succeeded" && x.image_url && (x.root_id || x.id) === (e.root_id || e.id))
+          || P.edits.slice(idx + 1).find(x => x.status === "succeeded" && x.image_url);
+        h += '<p class="pmacts pmearlier">' + (prev
+          ? '<button type="button" class="btnlink" id="pmEarlier" data-id="' + prev.id + '">Use earlier draft</button>'
+          : '<a class="btnlink" id="pmEarlier" href="' + e.before_url + '" target="_blank" rel="noopener">Use earlier draft (your original photo)</a>') + '</p>';
+      }
       else if (e.structure_ok === false) h += '<p class="pmwarn">Check this one: the camera view or the room may have shifted (structure check ' + e.structure_score + "). Try again, or describe the change more simply.</p>";
       h += '<div class="pmacts"><label class="pmlabrow"><input type="checkbox" id="pmLab"' + (e.label ? " checked" : "") + "> " + esc(e.label_text) + ' label</label>' +
         '<a class="btnlink" href="' + e.image_url + '?download=1">Download</a>' +
@@ -227,6 +235,8 @@
         '<textarea id="pmRev" rows="2" maxlength="1500"></textarea></label><div class="pmacts"><button type="button" class="primary" id="pmRevGo">Make this change</button></div>';
     }
     box.innerHTML = h;
+    const eb = box.querySelector("button#pmEarlier");
+    if (eb) eb.addEventListener("click", () => { P.current = +eb.dataset.id; drawList(); drawCurrent(); });
     const on = (id, fn) => { const el = box.querySelector(id); if (el) el.addEventListener(id === "#pmLab" ? "change" : "click", fn); };
     on("#pmLab", async ev => { try { await api("/v1/photo-mode/edits/" + e.id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: ev.target.checked }) }); await refresh(); } catch (x) { fail(x); } });
     on("#pmSave", async () => { try { await api("/v1/photo-mode/edits/" + e.id + "/save", { method: "POST" }); toast("Saved to Job Photos"); await refresh(); } catch (x) { fail(x); } });

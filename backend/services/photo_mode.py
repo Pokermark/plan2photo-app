@@ -447,6 +447,11 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
         notes.append("replaced leftover round shrubs with natural plantings")
     if isinstance(npnt, dict) and npnt.get("applied"):
         notes.append("adjusted the siding to match the " + str(npnt.get("name") or "picked") + " color")
+    nn = ch.get("new_openings")
+    if isinstance(nn, dict):
+        steps.append({"step": "new openings", "outcome": str(len(nn.get("restored") or [])) + " of " + str(len(nn.get("found") or []))
+                      + " new window-like rectangles put back from your photo", "boxes": nn.get("found"),
+                      "attempts": nn.get("attempts"), "cost_usd": 0.0})
     if ch.get("restore_attempts"):
         steps.append({"step": "restore attempts", "outcome": "; ".join(
             "#" + str(a.get("attempt")) + " " + str(a.get("source")) + " box " + json.dumps(a.get("boxes")) + " match " + json.dumps(a.get("match")) + " -> " + str(a.get("outcome"))
@@ -473,6 +478,8 @@ def serialize(r: pm.PhotoEdit) -> dict:
             "landscape_pass": ((r.checks or {}).get("landscape_pass") if isinstance(r.checks, dict) else None),
             "neutral_paint": ((r.checks or {}).get("neutral_paint") if isinstance(r.checks, dict) else None),
             "pipeline": pipeline_status(r),
+            "opening_warning": bool(isinstance(r.checks, dict) and r.checks.get("opening_warning")),
+            "restore_attempts": ((r.checks or {}).get("restore_attempts") if isinstance(r.checks, dict) else None),
             "photo_id": r.photo_id, "created_by": r.created_by,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None,
@@ -809,6 +816,46 @@ def _neutral_pass(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bytes:
         return pic
 
 
+def _remove_new_openings(row: pm.PhotoEdit, checks: dict) -> None:
+    """Round 10: window-like rectangles that appeared where the original photo has plain wall or a dark porch (the right side
+    of the porch on the bungalow) are replaced with the original pixels, and kept only if the pixel check confirms it."""
+    if not (row.stage == "draft" and not row.parent_id) or not row.image_bytes or not row.input_bytes:
+        return
+    if checks.get("new_openings_checked"):
+        return
+    checks["new_openings_checked"] = True
+    try:
+        boxes = pq.find_new_openings(row.input_bytes, row.image_bytes, checks.get("restore_boxes") or [])
+    except Exception:
+        boxes = []
+    if not boxes:
+        checks["new_openings"] = "none found"
+        return
+    kept, log = [], []
+    cur = row.image_bytes
+    for b in boxes:
+        try:
+            trial = pq.restore_openings(row.input_bytes, cur, [b])
+            before = pq.opening_match(row.input_bytes, cur, b)
+            after = pq.opening_match(row.input_bytes, trial, b)
+            ok = after is not None and after >= pq.OPENING_MATCH_MIN and (before is None or after >= before + 0.05)
+            ok = ok and structure_score(row.input_bytes, trial) >= STRUCTURE_OK
+        except Exception:
+            before, after, ok, trial = None, None, False, cur
+        log.append({"box": b, "match_before": before, "match_after": after, "outcome": "restored" if ok else "not confirmed"})
+        if ok:
+            cur = trial
+            kept.append(b)
+    row.image_bytes = cur
+    checks["new_openings"] = {"found": boxes, "restored": kept, "attempts": log}
+    if kept:
+        issues = [i for i in (checks.get("issues") or []) if not i.startswith("a new ")]
+        checks["issues"] = issues
+        oc = checks.get("openings")
+        if isinstance(oc, dict) and oc.get("new"):
+            checks["openings"] = dict(oc, new_removed=oc.get("new"), new=[])
+
+
 def _verify_openings_final(row: pm.PhotoEdit, checks: dict) -> None:
     """Round 9: last look at the finished picture. If an opening was flagged as turned into a door or missing, the spot Grok
     located must match the original photo (edge match). Otherwise say so honestly instead of reporting success."""
@@ -1086,6 +1133,7 @@ def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
         return
     row.checks = checks
     _restore_openings(row, checks)
+    _remove_new_openings(row, checks)
     _verify_openings_final(row, checks)
     row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
@@ -1119,6 +1167,7 @@ def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
         return
     row.checks = checks
     _restore_openings(row, checks)
+    _remove_new_openings(row, checks)
     _verify_openings_final(row, checks)
     row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
@@ -1167,6 +1216,7 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
     row.structure_score = checks.get("structure")
     row.image_bytes, row.checks = pic, dict(checks)
     _restore_openings(row, checks)
+    _remove_new_openings(row, checks)
     _verify_openings_final(row, checks)
     pic = row.image_bytes
     if _post(row, pic, checks):
