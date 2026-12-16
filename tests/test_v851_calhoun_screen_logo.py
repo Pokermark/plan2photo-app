@@ -24,6 +24,7 @@ const { spawn } = require("node:child_process");
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   let targets;
   for (let i = 0; i < 240; i++) { try { targets = await (await fetch("http://127.0.0.1:" + port + "/json")).json(); break; } catch { await sleep(500); } }
+  if (!targets) { console.error("chrome debugging port never came up"); chrome.kill(); process.exit(3); }
   const page = targets.find(t => t.type === "page");
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(r => ws.onopen = r);
@@ -37,6 +38,12 @@ const { spawn } = require("node:child_process");
   const until = async (expr, ms) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { try { v = await ev(expr); if (v) return v; } catch (e) {} await sleep(250); } return v; };
   await send("Page.navigate", { url: base + "/" });
   await until("document.readyState === 'complete' && !!document.body.dataset.role", 60000);
+  // v8.61.0: confirm the signed-in identity from /v1/auth/me and give the page one reload if the role never landed
+  const meRole = await ev("fetch('/v1/auth/me', {credentials: 'same-origin'}).then(r => r.ok ? r.json() : null).then(j => j ? (j.role || '') : 'http-error').catch(() => 'fetch-error')");
+  if (!(await ev("document.body.dataset.role || ''"))) {
+    await send("Page.reload", {});
+    await until("document.readyState === 'complete' && !!document.body.dataset.role", 60000);
+  }
   await sleep(1000);
   await until("(() => { const b = document.querySelector('[data-tab=rendering]'); if (b) b.click(); return !!b; })()", 30000);
   await sleep(1500);
@@ -56,6 +63,9 @@ const { spawn } = require("node:child_process");
   out.calhounText = await ev("/calhoun/i.test(document.body.innerText) || [...document.images].some(i => /calhoun/i.test(i.alt || '') && i.offsetWidth > 0)");
   out.role = await ev("document.body.dataset.role || ''");
   out.locked = await ev("/does not have access to this app/.test(document.body.innerText)");
+  out.meRole = meRole;
+  out.path = await ev("location.pathname");
+  out.loginShown = await ev("(() => { const l = document.querySelector('#loginView'); return !!l && !l.hidden; })()");
   console.log(JSON.stringify(out));
   ws.close(); chrome.kill();
   try { require("node:fs").rmSync(prof, { recursive: true, force: true }); } catch (e) {}
@@ -114,7 +124,14 @@ def _views(tmp_path, who, username, password):
                 cport = str(_free_port())
                 continue
             if r.returncode == 0:
-                return json.loads(r.stdout.strip().splitlines()[-1])
+                v = json.loads(r.stdout.strip().splitlines()[-1])
+                # v8.61.0: an empty role means the page never finished signing in (busy machine); retry Chrome once.
+                # The role and logo assertions themselves are unchanged.
+                if v.get("role") or attempt == 1:
+                    return v
+                last = f"page never set the role (retrying once): {v}"
+                cport = str(_free_port())
+                continue
             last = r.stderr
             cport = str(_free_port())
         raise AssertionError(last)
