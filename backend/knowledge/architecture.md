@@ -587,6 +587,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - DELETE /v1/renders/{render_id} - Discard an unwanted draft (removes it from the job's list). A draft that has a final is kept; a final is only deleted with ?confirm_final=true (its copy in Job Photos stays). [needs: renders.create]
 - GET /v1/custom-renders - Custom render requests (things the render service can't build), newest first. status=open (requested + in_progress) | requested | in_progress | delivered | cancelled | all. Chief of Staff polls ?status=open. [needs: renders.view]
 - GET /v1/custom-renders/{request_id} - One custom render request with its brief [needs: renders.view]
+- GET /v1/paint-colors - v8.67.0: paint brand color lookup (Sherwin-Williams, Benjamin Moore, Behr) from the app's static color list [needs: renders.view]
 - GET /v1/render-edits/{action_id}/picture - v8.29.1: the quick preview picture's status, or the PNG once it is ready (?image=1) [needs: renders.create]
 - GET /v1/renders - A job's renderings (drafts and finals), newest first [needs: renders.view]
 - GET /v1/renders/activity - Render log: who rendered what and when [needs: renders.view]
