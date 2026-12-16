@@ -437,7 +437,7 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
     rs = ch.get("openings_restored")
     if rs:
         steps.append({"step": "opening restore", "outcome": rs, "cost_usd": 0.0})
-        steps.append({"step": "re-check after restore", "outcome": ("passed" if isinstance(oc, dict) and not oc.get("lost") and not any(x.get("from") == "window" and x.get("to") == "door" for x in oc.get("changed") or []) else "still flagged") + (" (other notes: " + "; ".join(ch.get("issues") or []) + ")" if ch.get("issues") else "") if "restored" in str(rs) else "not needed", "cost_usd": 0.0})
+        steps.append({"step": "re-check after restore", "outcome": ("passed" if isinstance(oc, dict) and not oc.get("lost") and not any(x.get("from") == "window" and x.get("to") == "door" for x in oc.get("changed") or []) else "still flagged") + (" (other notes: " + "; ".join(ch.get("issues") or []) + ")" if ch.get("issues") else "") if "restored" in str(rs) else ("failed - the opening still does not match your photo" if ch.get("opening_warning") else "not needed"), "cost_usd": 0.0})
     notes = []
     if att > 1:
         notes.append("retried the edit to keep the house and camera the same")
@@ -450,6 +450,9 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
     if rs and "restored" in str(rs):
         notes.append("put back a window or door from your photo")
     note = ("What we fixed automatically: " + ", ".join(notes) + ".") if notes else ""
+    if ch.get("opening_warning"):
+        warn = [i for i in (ch.get("issues") or []) if "may have changed" in i]
+        note = (note + " " if note else "") + (warn[0][0].upper() + warn[0][1:] + "." if warn else "A window or door may have changed. Try again or use the earlier draft.")
     return {"steps": steps, "note": note}
 
 def serialize(r: pm.PhotoEdit) -> dict:
@@ -843,8 +846,27 @@ def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
         after_n = None
         if oc2 is not None:
             after_n = sum(1 for x in oc2.get("changed") or [] if x.get("from") == "window" and x.get("to") == "door") + len(oc2.get("lost") or [])
-        if oc2 is None or after_n >= before_n:
-            checks["openings_restored"] = "no improvement"
+        # round 9: pixel check. Each restored box must look like the original photo again, and better than before.
+        matches = []
+        for b in use:
+            matches.append({"after": pq.opening_match(row.input_bytes, fixed, b),
+                            "before": pq.opening_match(row.input_bytes, row.image_bytes, b)})
+        checks["opening_match"] = matches
+        pixel_bad = any(m["after"] is not None and (m["after"] < pq.OPENING_MATCH_MIN
+                        or (m["before"] is not None and m["after"] < m["before"] + 0.05)) for m in matches)
+        grok_bad = oc2 is not None and after_n >= before_n   # round 9: if Grok is unavailable, the pixel check decides
+        if grok_bad or pixel_bad:
+            checks["openings_restored"] = "not confirmed" if pixel_bad else "no improvement"
+            if pixel_bad and all((m["after"] or 0) >= (m["before"] or 0) for m in matches):
+                row.image_bytes = fixed
+            issues = list(checks.get("issues") or [])
+            for it in items:
+                where = it.split(" at ", 1)[1].rsplit(" that ", 1)[0] if " at " in it else ""
+                msg = "a window or door may have changed" + ((" (" + where + ")") if where and where != "unknown place" else "") + " - try again or use the earlier draft"
+                if msg not in issues:
+                    issues.append(msg)
+            checks["issues"] = issues
+            checks["opening_warning"] = True
             return
         old_issues = list(checks.get("issues") or [])
         keep = [i for i in old_issues if not (i.startswith("a window became a door") or " disappeared" in i

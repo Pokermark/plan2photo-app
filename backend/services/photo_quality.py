@@ -1012,6 +1012,45 @@ def shrub_mask(size: tuple, boxes: list) -> Optional[Any]:
         d.ellipse((x0 * W, y0 * H, x1 * W, y1 * H), fill=255)
     return m.filter(ImageFilter.GaussianBlur(max(3, W // 250)))
 
+# ----------------------------------------------------------------------------- round 9: pixel check that a restored opening really matches the photo
+OPENING_MATCH_MIN = 0.18
+
+
+def opening_match(original: bytes, result: bytes, box: list) -> Optional[float]:
+    """Round 9: how closely the edges inside box (fractions) of result follow the original photo, from -1 to 1.
+    Edit 29 showed Grok can miss a porch window that became doors; restored windows scored 0.24-0.88 here, doors 0.04-0.16.
+    Small shifts are searched. None if it cannot be computed."""
+    try:
+        from PIL import Image, ImageFilter
+        S = (640, 424)
+        A = Image.open(io.BytesIO(original)).convert("L").resize(S)
+        X = Image.open(io.BytesIO(result)).convert("L").resize(S)
+        ea = list(A.filter(ImageFilter.FIND_EDGES).getdata())
+        ex = list(X.filter(ImageFilter.FIND_EDGES).getdata())
+        W, H = S
+        x0, y0 = max(2, int(box[0] * W)), max(2, int(box[1] * H))
+        x1, y1 = min(W - 2, int(box[2] * W)), min(H - 2, int(box[3] * H))
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return None
+        ref = [ea[y * W + x] for y in range(y0, y1) for x in range(x0, x1)]
+        mr = sum(ref) / len(ref)
+        ref = [v - mr for v in ref]
+        nr = sum(v * v for v in ref) ** 0.5 + 1e-9
+        best = -1.0
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                if not (0 <= x0 + dx and x1 + dx <= W and 0 <= y0 + dy and y1 + dy <= H):
+                    continue
+                p = [ex[(y + dy) * W + x + dx] for y in range(y0, y1) for x in range(x0, x1)]
+                mp = sum(p) / len(p)
+                p = [v - mp for v in p]
+                den = (sum(v * v for v in p) ** 0.5) * nr + 1e-9
+                best = max(best, sum(a * b for a, b in zip(ref, p)) / den)
+        return round(best, 3)
+    except Exception:
+        return None
+
+
 # ----------------------------------------------------------------------------- upscaler
 _sess = None
 _lock = threading.Lock()

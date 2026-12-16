@@ -322,3 +322,19 @@ def test_round8_blend_restored_seam_keeps_glass():
     glass = out.getpixel((200, 165))
     assert glass[2] > glass[0] + 20 and glass[2] < 130
     assert out.getpixel((20, 20))[2] > 110                     # outside the patch unchanged
+
+
+def test_round9_edit29_restore_check_uses_pixels():
+    """Edit 29: the porch window became double doors, yet the Grok re-check said passed. The pixel check must tell them apart."""
+    from pathlib import Path
+    from backend.services import photo_quality as pq
+    fx = Path(__file__).parent / "fixtures" / "photo_mode"
+    before = (fx / "edit29-before.jpg").read_bytes()
+    doors = (fx / "edit29-after-doors.jpg").read_bytes()
+    restored = (fx / "edit29-restored.jpg").read_bytes()
+    box = [0.415, 0.465, 0.585, 0.685]
+    m_doors = pq.opening_match(before, doors, box)
+    m_fixed = pq.opening_match(before, restored, box)
+    assert m_doors is not None and m_doors < pq.OPENING_MATCH_MIN          # doors: does not match the photo
+    assert m_fixed is not None and m_fixed >= pq.OPENING_MATCH_MIN         # restored window: matches
+    assert m_fixed > m_doors + 0.3
