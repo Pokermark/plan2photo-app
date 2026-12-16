@@ -283,7 +283,7 @@ def test_frontend_compliance_ui_wired():
     assert re.search(r"^\(function\s*\(\)\s*\{", js, re.M) and js.rstrip().endswith("})();")
     assert "compliance_hold" in subs and "override_hold" in subs
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.29.1"' in sw and '"/compliance.js"' in sw
+    assert 'const VERSION = "co-shell-v8.29.2"' in sw and '"/compliance.js"' in sw
 
 
 def test_phase18_styles_use_theme_variables():
@@ -294,8 +294,8 @@ def test_phase18_styles_use_theme_variables():
 
 def test_version_830(client):
     from backend import __version__
-    assert __version__ == "8.29.1" and client.get("/health").json()["version"] == "8.29.1"
-    assert 'version = "8.29.1"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.29.2" and client.get("/health").json()["version"] == "8.29.2"
+    assert 'version = "8.29.2"' in (ROOT / "pyproject.toml").read_text()
 
 
 # ----------------------------------------------------------------------------- v8.3.0 extras: 8-char passwords, company rename

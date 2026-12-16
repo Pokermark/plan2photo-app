@@ -354,7 +354,7 @@
       <ol class="rnsteps" id="rnSteps"><li><b>1.</b> Pick or create a project</li><li><b>2.</b> Upload a drawing or sketch, or choose options</li><li><b>3.</b> Make Draft, then Approve for the final</li></ol>
       <div id="rnNote" class="rnnote" role="status" hidden></div>
       <div class="rngrid rntop">
-        <div class="rnfield"><span>Job</span><div class="rnjobrow"><select id="rnJob" aria-label="Job"></select><button type="button" id="rnNewBtn" class="primary" hidden>+ New project</button></div></div>
+        <div class="rnfield"><span>Job</span><div class="rnjobrow"><select id="rnJob" aria-label="Job"></select><input id="rnJobType" class="rnjobtype" list="rnJobList" autocomplete="off" placeholder="Pick a job or type a new name" aria-label="Job - pick one or type a new job name"><datalist id="rnJobList"></datalist><button type="button" id="rnNewBtn" class="primary" hidden>+ New project</button></div></div>
         <label class="rnfield"><span>What to render</span><select id="rnScene" aria-label="What to render"></select></label>
       </div>
       <form id="rnNewForm" class="rnnewform" hidden autocomplete="off">

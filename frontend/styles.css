@@ -963,3 +963,17 @@ button.danger{border-color:var(--bad);color:var(--bad);background:transparent}
 @media (max-width:640px){.ai-headbtns #aiFull{display:none}}
 
 @media (max-width:640px){.ai-chips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;max-height:none}.ai-form .aiattach{min-width:34px;padding:0 4px}}
+
+/* v8.29.2: Rendering tab - the Job box is typeable (pick a job from the list or type a new job name) */
+#rnJob{display:none}
+.rnjobrow input.rnjobtype{flex:1 1 160px;min-width:0;width:100%}
+/* v8.29.2: phone fix - the render setup stays centered. Fieldsets refuse to shrink below their content (min-width:min-content),
+   and the two option columns made "Style & materials" wider than a phone, so focusing a color swatch scrolled the body sideways
+   and overflow-x:hidden kept it from scrolling back. */
+html,body{overflow-x:clip}
+#tab-rendering,#tab-rendering .card,#tab-rendering .rnform,#rnFields,#rnFields fieldset.rnset{min-width:0;max-width:100%}
+#rnFields .rngrid>*,#rnFields .rnfield,#rnFields .swpick{min-width:0;max-width:100%}
+#rnFields select,#rnFields input,#rnFields .swbtn{min-width:0;max-width:100%}
+@media (max-width:640px){#rnFields .rngrid,.rngrid{grid-template-columns:minmax(0,1fr)}#rnFields .rnschemegrid{grid-template-columns:minmax(0,1fr)}}
+.rnjobsmsg{display:block;margin-top:6px;font:inherit;font-size:.85rem;color:var(--warn);background:none;border:0;padding:2px 0;text-align:left;cursor:pointer}
+.rnjobsmsg[hidden]{display:none}

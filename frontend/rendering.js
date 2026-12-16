@@ -22,6 +22,7 @@
     const opt = j => '<option value="' + j.id + '">' + esc(j.job_number) + " - " + esc(j.name) + "</option>";
     jobSel.innerHTML = '<option value="">Pick the job...</option>' + active.map(opt).join("") + (rest.length ? '<optgroup label="Completed">' + rest.map(opt).join("") + "</optgroup>" : "");
     if (keep && [...jobSel.options].some(o => o.value === keep)) jobSel.value = keep;
+    syncJobType();
   }
 
   function scene() { return ((R.opts && R.opts.scenes) || []).find(s => s.key === sceneSel.value); }
@@ -55,7 +56,7 @@
     $$(".swpick").forEach(x => { if (x !== box) swClose(x); });
     const l = $(".swlist", box), b = $(".swbtn", box);
     l.hidden = false; b.setAttribute("aria-expanded", "true");
-    const cur = $('.swopt[aria-selected="true"]', l) || $(".swopt", l); if (cur) { cur.tabIndex = 0; cur.focus({ preventScroll: false }); cur.scrollIntoView({ block: "nearest" }); }
+    const cur = $('.swopt[aria-selected="true"]', l) || $(".swopt", l); if (cur) { cur.tabIndex = 0; cur.focus({ preventScroll: true }); cur.scrollIntoView({ block: "nearest", inline: "nearest" }); resetSideScroll(); }
   }
   function swChoose(box, btn) {
     const sel = $(".swnative", box), v = btn.dataset.v;
@@ -76,7 +77,7 @@
     const opts = $$(".swopt", box), i = opts.indexOf(document.activeElement);
     if (ev.target.closest(".swbtn") && ["ArrowDown", "ArrowUp"].includes(ev.key)) { ev.preventDefault(); swOpen(box); return; }
     if (i < 0) return;
-    const go = n => { ev.preventDefault(); opts.forEach(x => (x.tabIndex = -1)); opts[n].tabIndex = 0; opts[n].focus(); };
+    const go = n => { ev.preventDefault(); opts.forEach(x => (x.tabIndex = -1)); opts[n].tabIndex = 0; opts[n].focus({ preventScroll: true }); opts[n].scrollIntoView({ block: "nearest", inline: "nearest" }); resetSideScroll(); };
     if (ev.key === "ArrowDown" || ev.key === "ArrowRight") go(Math.min(opts.length - 1, i + 1));
     else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") go(Math.max(0, i - 1));
     else if (ev.key === "Home") go(0);
@@ -200,9 +201,10 @@
 
   function updateButtons() {
     const ok = R.opts && R.opts.ok;
-    draftBtn.disabled = !ok || !jobSel.value || !mayMake() || R.loading;
+    const typedNew = !jobSel.value && !!($("#rnJobType") && $("#rnJobType").value.trim()) && canNew();
+    draftBtn.disabled = !ok || !(jobSel.value || typedNew) || !mayMake() || R.loading;
     $("#rnRef").hidden = !mayMake(); $("#rnCustNew").hidden = !mayMake(); newBtn.hidden = !canNew();
-    $("#rnNeed").textContent = !mayMake() ? "Your security group needs the Save right on Renderings to start renders." : !jobSel.value ? "Pick the job first." : "";
+    $("#rnNeed").textContent = !mayMake() ? "Your security group needs the Save right on Renderings to start renders." : !(jobSel.value || typedNew) ? "Pick the job first, or type a new job name." : "";
   }
 
   function progress(r) {
@@ -540,18 +542,14 @@
   }
   newBtn.addEventListener("click", () => (newForm.hidden ? openNew() : (newForm.hidden = true)));
   $("#rnNewCancel").addEventListener("click", () => { newForm.hidden = true; R.afterNew = null; });
-  newForm.addEventListener("submit", async ev => {
-    ev.preventDefault();
-    const name = $("#rnNewName").value.trim();
-    if (!name) { toast("Name the project"); return; }
-    const b = $("#rnNewSave"); b.disabled = true;
-    try {
+  async function createProject(name, extra) {
+    extra = extra || {};
       let job = null;
       for (let tries = 0; tries < 3 && !job; tries++) {
         try {
           job = await api("/v1/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-            job_number: nextNumber(), name, project_type: $("#rnNewType").value, client_name: $("#rnNewClient").value.trim(),
-            city_state: $("#rnNewAddr").value.trim(), status: "bidding" }) });
+            job_number: nextNumber(), name, project_type: extra.project_type || $("#rnNewType").value, client_name: extra.client_name != null ? extra.client_name : $("#rnNewClient").value.trim(),
+            city_state: extra.city_state != null ? extra.city_state : $("#rnNewAddr").value.trim(), status: "bidding" }) });
         } catch (e) { if (!/already exists/i.test(e.message)) throw e; S.jobs = await api("/v1/jobs"); }
       }
       if (!job) throw new Error("Could not make a job number - try again");
@@ -562,9 +560,131 @@
       R.current = null; R.cleared = false; updateButtons(); await loadJob();
       toast("Project created");
       const then = R.afterNew; R.afterNew = null; if (then) then();
-    } catch (e) { fail(e); }
+      return job;
+  }
+  newForm.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const name = $("#rnNewName").value.trim();
+    if (!name) { toast("Name the project"); return; }
+    const b = $("#rnNewSave"); b.disabled = true;
+    try { await createProject(name); } catch (e) { fail(e); }
     b.disabled = false;
   });
+
+  /* v8.29.2: the Job box is a text box with the job list attached, so it always takes typing. Pick a job from the list, or type a
+     new job name: the project is created (same as + New project) when you leave the box, press Enter, or start a draft / read a
+     drawing. The hidden <select id="rnJob"> still holds the chosen job id, so everything else works as before. Also: the job list
+     is filled again when the jobs finish loading (co:refs), so opening Rendering (or signing in on #rendering) before the jobs
+     arrived no longer leaves the list empty. */
+  const jobType = $("#rnJobType"), jobList = $("#rnJobList");
+  const labelOf = o => (o.textContent || "").trim();
+  const realOpts = () => [...jobSel.options].filter(o => o.value);
+  function syncJobType() {
+    if (!jobType) return;
+    jobList.innerHTML = realOpts().map(o => '<option value="' + esc(labelOf(o)) + '"></option>').join("");
+    const sel = jobSel.value ? [...jobSel.options].find(o => o.value === jobSel.value) : null;
+    if (document.activeElement !== jobType) jobType.value = sel ? labelOf(sel) : "";
+    jobType.placeholder = realOpts().length ? "Pick a job or type a new name" : "Type a new job name";
+  }
+  function matchJob(text) {
+    const t = text.trim().toLowerCase();
+    if (!t) return null;
+    const os = realOpts();
+    return os.find(o => labelOf(o).toLowerCase() === t) || os.find(o => { const j = (S.jobs || []).find(x => String(x.id) === o.value); return j && String(j.name || "").trim().toLowerCase() === t; })
+      || os.find(o => { const j = (S.jobs || []).find(x => String(x.id) === o.value); return j && String(j.job_number || "").trim().toLowerCase() === t; }) || null;
+  }
+  function chooseJob(id) {
+    if (jobSel.value === String(id)) return;
+    jobSel.value = String(id); localStorage.setItem("co.rnjob", jobSel.value); R.current = null; R.cleared = false; updateButtons(); loadJob();
+  }
+  let resolving = null;
+  function resolveTypedJob() {
+    if (resolving) return resolving;
+    resolving = (async () => {
+      const text = jobType.value.trim();
+      const sel = jobSel.value ? [...jobSel.options].find(o => o.value === jobSel.value) : null;
+      if (sel && labelOf(sel) === text) return true;
+      if (!text) { if (jobSel.value) { jobSel.value = ""; localStorage.setItem("co.rnjob", ""); R.current = null; updateButtons(); loadJob(); } return false; }
+      const m = matchJob(text);
+      if (m) { chooseJob(m.value); jobType.value = labelOf(m); return true; }
+      if (!canNew()) { toast("No job named \"" + text + "\". Ask the office to create it (it needs the Jobs right)."); return false; }
+      try { const job = await createProject(text, { client_name: "", city_state: "" }); syncJobType(); return !!job; }
+      catch (e) { fail(e); return false; }
+    })().finally(() => { resolving = null; });
+    return resolving;
+  }
+  if (jobType) {
+    jobType.addEventListener("input", () => {
+      const m = matchJob(jobType.value);
+      if (m) chooseJob(m.value);
+      else if (!jobType.value.trim() && jobSel.value) { jobSel.value = ""; R.current = null; updateButtons(); loadJob(); }
+      else updateButtons();
+    });
+    jobType.addEventListener("change", () => { resolveTypedJob(); });
+    jobType.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); jobType.blur(); } });
+  }
+  // Before an action that needs a job: turn a typed new name into a project first.
+  root.addEventListener("click", async ev => {
+    const b = ev.target.closest("#rnDraft, #rnRefRead");
+    if (!b || !jobType || jobSel.value) return;
+    if (!jobType.value.trim()) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (await resolveTypedJob() && jobSel.value) b.click();
+  }, true);
+  const dropZone = $("#rnDrop");
+  if (dropZone) ["click", "drop"].forEach(type => dropZone.addEventListener(type, async ev => {
+    if (jobSel.value || !jobType || !jobType.value.trim()) return;
+    if (type === "click" && ev.target.closest("label, input")) return;       // file pickers still open; the read button resolves the name
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    await resolveTypedJob();
+  }, true));
+
+  /* v8.29.2: phone fix - focusing a color swatch scrolled the <body> sideways (the option columns made a fieldset wider than the
+     screen) and overflow-x: hidden meant it could not be scrolled back. Keep the page at the left edge. */
+  function resetSideScroll() {
+    const fix = () => { if (document.body.scrollLeft) document.body.scrollLeft = 0; if (document.documentElement.scrollLeft) document.documentElement.scrollLeft = 0; if (window.scrollX) window.scrollTo(0, window.scrollY); };
+    fix(); requestAnimationFrame(fix); setTimeout(fix, 350);
+  }
+  root.addEventListener("focusin", () => { if (document.body.dataset.tab === "rendering") resetSideScroll(); });
+  document.body.addEventListener("scroll", () => { if (document.body.scrollLeft && document.body.dataset.tab === "rendering") document.body.scrollLeft = 0; }, { passive: true });
+
+  /* v8.29.2: jobs must show on every load. If the page opens on #rendering, app.js switches to that tab while the page is still
+     loading, before this file is running, so the tab event is missed and the Job box was never filled. And if the jobs request
+     failed, the list stayed empty with no message. Now: fill on load when Rendering is already open, fill again when the jobs
+     arrive (co:refs), fetch the jobs ourselves with retries, and show "Couldn't load jobs - tap to retry" if that fails. */
+  let jobsMsg = null, jobsTries = 0, jobsLoading = null;
+  function showJobsMsg(text, retry) {
+    if (!jobsMsg) {
+      jobsMsg = document.createElement("button"); jobsMsg.type = "button"; jobsMsg.id = "rnJobsMsg"; jobsMsg.className = "rnjobsmsg";
+      jobsMsg.addEventListener("click", () => { if (jobsMsg.dataset.retry === "1") { jobsTries = 0; loadJobsWithRetry(true); } });
+      const row = jobSel.closest(".rnjobrow"); row.parentElement.appendChild(jobsMsg);
+    }
+    jobsMsg.hidden = !text; jobsMsg.textContent = text || ""; jobsMsg.dataset.retry = retry ? "1" : "0";
+  }
+  function loadJobsWithRetry(force) {
+    if (jobsLoading) return jobsLoading;
+    if (!force && Array.isArray(S.jobs) && S.jobs.length) { fillJobs(); showJobsMsg(""); return Promise.resolve(); }
+    if (!S.me) return Promise.resolve();                     // not signed in yet; co:refs fills the list after sign-in
+    jobsLoading = (async () => {
+      for (let i = 0; i < 3; i++) {
+        try {
+          const js = await api("/v1/jobs");
+          if (!Array.isArray(js)) throw new Error("Unexpected jobs response");
+          S.jobs = js; fillJobs();
+          showJobsMsg(js.length ? "" : "No jobs yet - type a new job name to start.");
+          if (jobSel.value) loadJob();
+          return;
+        } catch (e) {
+          if (e.message === "401") return;
+          await new Promise(r => setTimeout(r, 800 * (i + 1)));
+        }
+      }
+      if (!(Array.isArray(S.jobs) && S.jobs.length)) showJobsMsg("Couldn't load jobs - tap to retry. You can still type a new job name.", true);
+    })().finally(() => { jobsLoading = null; });
+    return jobsLoading;
+  }
+  window.addEventListener("co:refs", () => { fillJobs(); if (Array.isArray(S.jobs) && S.jobs.length) showJobsMsg(""); else loadJobsWithRetry(); if (jobSel.value) loadJob(); });
+  window.addEventListener("co:signed-in", () => { setTimeout(() => { if (document.body.dataset.tab === "rendering") loadJobsWithRetry(); }, 0); });
 
   $("#rnAskAi").addEventListener("click", () => { const b = $("#askAiBtn"); if (b) b.click(); });   // back-and-forth with the assistant, right from this tab
   root.addEventListener("input", ev => { if (ev.target.id === "rnRevText") R.revText = ev.target.value; });
@@ -574,10 +694,14 @@
 
   async function enter() {
     fillJobs();
+    loadJobsWithRetry();
     if (!R.opts || !R.opts.ok) await loadOptions();
     updateButtons();
     loadJob();
+    resetSideScroll();
   }
   window.addEventListener("co:tab", ev => { if (ev.detail === "rendering") enter(); else clearTimeout(R.timer); });
   window.CoRendering = { enter, reload: loadJob };
+  // Opened directly on #rendering (refresh, installed app, bookmark): the tab event fired before this file loaded.
+  if (document.body.dataset.tab === "rendering" || location.hash === "#rendering") enter();
 })();

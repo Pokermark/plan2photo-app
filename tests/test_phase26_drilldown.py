@@ -411,10 +411,10 @@ def test_frontend_is_wired_for_drilldown():
 
 def test_version_is_8_10_0(login, app_):
     from backend import __version__
-    assert __version__ == "8.29.1"
+    assert __version__ == "8.29.2"
     with TestClient(app_) as c:
-        assert c.get("/health").json()["version"] == "8.29.1"
-    assert 'version = "8.29.1"' in (ROOT / "pyproject.toml").read_text()
-    assert 'const VERSION = "co-shell-v8.29.1"' in SW
+        assert c.get("/health").json()["version"] == "8.29.2"
+    assert 'version = "8.29.2"' in (ROOT / "pyproject.toml").read_text()
+    assert 'const VERSION = "co-shell-v8.29.2"' in SW
     for f in ("/drilldown.js", "/drilldown.css"):
         assert f in SW
