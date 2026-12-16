@@ -260,6 +260,32 @@ def color_distance(img_bytes: bytes, area: str, hexv: str) -> Optional[float]:
 COLOR_OK = 30.0          # calibrated Dec 16 on the round-1 exteriors: sage bungalow after 17, before 51
 
 
+def color_presence(img_bytes: bytes, hexv: str) -> float:
+    """Share of pixels whose color is close to the target (hue within 25 degrees for chromatic targets, Lab distance < 18
+    for neutrals). Works for small surfaces such as a front door."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    im.thumbnail((400, 400))
+    tl = _lab(_hex(hexv))
+    chromatic = _chroma(tl) > 10
+    hit = n = 0
+    px = im.load()
+    W, H = im.size
+    for y in range(0, H, 2):
+        for x in range(0, W, 2):
+            cl = _lab(px[x, y])
+            n += 1
+            if chromatic:
+                if _chroma(cl) >= 8 and _hue_gap(cl, tl) <= 25 and abs(cl[0] - tl[0]) < 35:
+                    hit += 1
+            elif math.dist(cl, tl) < 18:
+                hit += 1
+    return round(hit / max(1, n), 4)
+
+
+PRESENCE_MIN = {"siding / body": 0.04, "trim": 0.02, "front door": 0.0015, "shutters": 0.004}
+
+
 def color_check(result: bytes, before: bytes, colors: list[dict]) -> list[dict]:
     out = []
     for c in colors or []:
@@ -268,9 +294,12 @@ def color_check(result: bytes, before: bytes, colors: list[dict]) -> list[dict]:
             continue
         d_after = color_distance(result, area, c["hex"])
         d_before = color_distance(before, area, c["hex"])
-        ok = d_after is not None and (d_after <= COLOR_OK or (d_before is not None and d_after <= 0.6 * d_before))
+        p_after, p_before = color_presence(result, c["hex"]), color_presence(before, c["hex"])
+        present = p_after >= PRESENCE_MIN.get(area, 0.01) and p_after >= 1.5 * p_before or p_before >= PRESENCE_MIN.get(area, 0.01) and p_after >= 0.8 * p_before
+        close = d_after is not None and (d_after <= COLOR_OK or (d_before is not None and d_after <= 0.6 * d_before))
+        ok = bool(present and (close or area in ("front door", "shutters")))
         out.append({"area": c.get("area"), "name": c.get("name"), "hex": c.get("hex"), "distance": d_after,
-                    "distance_before": d_before, "ok": bool(ok)})
+                    "distance_before": d_before, "presence": p_after, "presence_before": p_before, "ok": ok})
     return out
 
 

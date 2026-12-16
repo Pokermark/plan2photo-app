@@ -22,3 +22,12 @@ Plan2Photo (Calhoun & Co Contractor Ops rendering) is sold commercially. Every i
 ## Test photos
 
 CC0 / public-domain only (Openverse license filter cc0,pdm); sources listed in docs/PHOTO_MODE_SAMPLES.md.
+
+## Round 2 additions (Dec 15, 2026)
+
+3. Real-ESRGAN general x4v3 (xinntao / Real-ESRGAN) - used for: full-resolution copy, by upscaling the approved draft on the app server's CPU (onnxruntime)
+   - Source: https://github.com/xinntao/Real-ESRGAN (weights: releases v0.2.5.0, realesr-general-x4v3.pth, converted to ONNX and stored at backend/assets/realesr-general-x4v3.onnx)
+   - License: BSD-3-Clause - commercial use allowed
+   - Cost: none per image (no RunPod call)
+
+4. Grok vision (xAI), the picture reader Contractor Ops already uses (XAI_API_KEY on contractor-ops-app) - used for: reading the uploaded photo to pre-fill "must stay", the room type and the window/door list, and reading the result's windows/doors for the openings check. Hosted API already paid for; not an open-weights model, so no weights license applies. If Grok is unavailable, Photo mode still works and these checks are skipped.
