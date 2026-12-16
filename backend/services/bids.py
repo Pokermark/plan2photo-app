@@ -74,7 +74,8 @@ def _invites(session: Session, bid_id: int) -> list[m.BidInvite]:
 
 def serialize_invite(i: m.BidInvite) -> dict:
     return {"id": i.id, "bid_id": i.bid_id, "sub_name": i.sub_name, "csi_division": i.csi_division, "contact": i.contact,
-            "status": i.status, "quote_amount": float(i.quote_amount) if i.quote_amount is not None else None, "notes": i.notes}
+            "status": i.status, "quote_amount": float(i.quote_amount) if i.quote_amount is not None else None, "notes": i.notes,
+            "scope": i.scope, "inclusions": i.inclusions, "exclusions": i.exclusions, "selected": bool(i.selected)}
 
 
 def serialize_bid(session: Session, b: m.Bid, now: Optional[datetime] = None) -> dict:

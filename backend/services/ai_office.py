@@ -547,6 +547,70 @@ def x_convert_bid_to_job(db, p, provider, a):
     return bids_svc.convert_to_job(db, p.company_id, int(a.pop("bid_id")), a, _who(p, provider), "ai")
 
 
+# ---- v8.62.0: bid leveling (read the comparison; changes go through a confirm card)
+def _lvl_text(L):
+    rows = []
+    for g in L["groups"]:
+        rows.append(f"{g['label']}: low {_usd(g['low_quote']) if g['low_quote'] is not None else '-'}"
+                    f" ({', '.join(g['low_subs']) or 'no quotes'}), spread {_usd(g['spread']) if g['spread'] is not None else '-'},"
+                    f" picked {g['selected_sub'] or 'none'}")
+        for s in g["subs"]:
+            extra = "".join(x for x in [f"; includes: {s['inclusions']}" if s["inclusions"] else "",
+                                        f"; excludes: {s['exclusions']}" if s["exclusions"] else ""] )
+            rows.append(f"  - {s['sub_name']} (invite #{s['invite_id']}): {s['status'].replace('_', ' ')}"
+                        + (f", {_usd(s['quote_amount'])}" if s["quote_amount"] is not None else "")
+                        + (" [LOW]" if s["is_low"] else "") + (" [PICKED]" if s["selected"] else "") + extra)
+    return rows
+
+
+def t_bid_leveling(db, p, a):
+    from . import bid_leveling as lvl
+    try:
+        bid_id = int(a.get("bid_id"))
+    except (TypeError, ValueError):
+        raise ai_ops.ops.ValidationError(T("Which bid? (bid_id from list_bids)", "¿Cuál propuesta?"))
+    L = lvl.leveling(db, p.company_id, bid_id)
+    return {**L, "summary_lines": _lvl_text(L), "pdf": f"/v1/bids/{bid_id}/leveling.pdf", "how_to_cite": "Bids tab > Level quotes"}
+
+
+def _lvl_invite(db, p, a):
+    from . import bids as _b
+    try:
+        iid = int(a.get("invite_id"))
+    except (TypeError, ValueError):
+        raise ai_ops.ops.ValidationError(T("Which sub? (invite_id from bid_leveling)", "¿Cuál subcontratista?"))
+    return _b.get_invite(db, p.company_id, iid)
+
+
+def d_update_bid_leveling(db, p, a):
+    i = _lvl_invite(db, p, a)
+    ch = {k: a[k] for k in ("scope", "csi_division", "inclusions", "exclusions", "selected") if k in a and a[k] is not None}
+    if not ch:
+        raise ai_ops.ops.ValidationError(T("What should change? scope, inclusions, exclusions or selected", "¿Qué cambiar?"))
+    rows = [T(f"Bid leveling - {i.sub_name} on bid #{i.bid_id}", f"Comparar propuestas - {i.sub_name}")]
+    labels = {"scope": ("Scope", "Alcance"), "csi_division": ("CSI division", "División CSI"),
+              "inclusions": ("Inclusions", "Incluye"), "exclusions": ("Exclusions", "Excluye")}
+    for k, (en, es) in labels.items():
+        if k in ch:
+            old = getattr(i, k) or "-"
+            rows.append(T(f"{en}: {old} -> {ch[k] or '-'}", f"{es}: {old} -> {ch[k] or '-'}"))
+    if "selected" in ch:
+        want = ch["selected"] in (True, "true", "True", 1, "1", "yes")
+        ch["selected"] = want
+        rows.append(T(f"Picked for this scope: {'yes' if i.selected else 'no'} -> {'yes' if want else 'no'}",
+                      f"Elegido: {'sí' if want else 'no'}"))
+        if want:
+            rows.append(T("Any other sub picked for the same CSI division / scope is unpicked.",
+                          "Cualquier otro sub elegido para el mismo alcance se quita."))
+    return _card(rows), {"invite_id": i.id, **ch}
+
+
+def x_update_bid_leveling(db, p, provider, a):
+    from . import bid_leveling as lvl
+    a = dict(a)
+    return lvl.update_leveling(db, p.company_id, int(a.pop("invite_id")), a, _who(p, provider), "ai")
+
+
 # ---- pay rates (summary with old / new / effective date, then Confirm; audit trail; payroll.setup only)
 def d_change_pay_rate(db, p, a):
     try:
@@ -626,6 +690,16 @@ ai_ops._reg("update_bid_invite", _BID_PERM, "PROPOSE a sub's bid status change (
                   "quote_amount": {"type": "number", "description": "Quote amount"}, "contact": _STR("Contact"),
                   "csi_division": _STR("CSI division"), "notes": _STR("Notes")}, ["invite_id"]),
             d=d_update_bid_invite, x=x_update_bid_invite, roles=_ALL5)
+ai_ops._reg("bid_leveling", _BID_PERM, "Bid leveling for one bid: invited subs' quotes side by side, grouped by CSI division / "
+            "scope, with the low quote, the spread, inclusions / exclusions and the sub picked for each scope (read only). "
+            "The Bid leveling sheet PDF is at /v1/bids/{bid_id}/leveling.pdf.",
+            _OBJ({"bid_id": _INT("Bid id (list_bids)")}, ["bid_id"]), fn=t_bid_leveling, roles=_ALL5)
+ai_ops._reg("update_bid_leveling", _BID_PERM, "PROPOSE a bid leveling change for one invited sub: scope, CSI division, inclusions, "
+            "exclusions, or picking / unpicking this sub for its scope (confirm card).",
+            _OBJ({"invite_id": _INT("Bid invite id (bid_leveling)"), "scope": _STR("Scope within the CSI division"),
+                  "csi_division": _STR("CSI division"), "inclusions": _STR("What the quote includes"),
+                  "exclusions": _STR("What the quote excludes"), "selected": {"type": "boolean", "description": "Pick this sub for its scope"}},
+                 ["invite_id"]), d=d_update_bid_leveling, x=x_update_bid_leveling, roles=_ALL5)
 ai_ops._reg("convert_bid_to_job", ("estimates.manage",), "PROPOSE turning a WON bid into a job (through its estimate when linked; "
             "otherwise needs job_number and commercial / residential) - confirm card.",
             _OBJ({"bid_id": _INT("Bid id"), "job_number": _STR("New job number (no estimate linked)"),

@@ -1003,3 +1003,11 @@ html,body{overflow-x:clip}
 
 /* v8.56.0 Bids */
 .bid-form{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.bid-card{margin:.6rem 0}.bid-due-soon{border-left:5px solid var(--warn-bd)}.bid-overdue{border-left:5px solid var(--bad-bd)}.bid-invites{margin:.4rem 0;padding-left:1.1rem}.bid-invite-form{display:flex;gap:.4rem;flex-wrap:wrap}.bid-bad{color:var(--bad-fg)}.bid-ok{color:inherit}
+
+/* v8.62.0 bid leveling */
+.bid-lvl-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bid-lvl-actions a.bid-pdf{display:inline-flex;align-items:center;text-decoration:none;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
+.bid-lvl{margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:10px;max-width:100%}.bid-lvl-title{margin:4px 0 8px;font-size:16px}
+.bid-lvl-group{margin:0 0 10px}.bid-lvl-h{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-bottom:4px}
+table.bid-lvl-table{min-width:760px;width:100%}table.bid-lvl-table th,table.bid-lvl-table td{text-align:left;vertical-align:top;padding:4px 6px}table.bid-lvl-table td.num{text-align:right;white-space:nowrap}
+table.bid-lvl-table input:not([type=radio]){max-width:100%;min-width:90px}table.bid-lvl-table input[type=radio]{width:20px;height:20px}
+tr.bid-lvl-picked td{background:var(--ok-bg,rgba(22,163,74,.10))}

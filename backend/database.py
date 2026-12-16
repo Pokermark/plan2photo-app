@@ -88,6 +88,11 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, LargeBinary, String, Text  # noqa: E402
 
 STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
+    # v8.62.0: bid leveling on bid invites
+    ("bid_invites", "scope", String(120), None),
+    ("bid_invites", "inclusions", Text(), None),
+    ("bid_invites", "exclusions", Text(), None),
+    ("bid_invites", "selected", Boolean(), "false"),
     # Phase 7: jobsite geofence + punch distances
     ("jobs", "site_lat", Float(), None),
     ("jobs", "site_lng", Float(), None),

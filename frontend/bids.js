@@ -21,6 +21,48 @@
         (i.status === "quote_received" ? " " + money(i.quote_amount) : "") + "</li>";
     }).join("");
   }
+
+  /* ---------- v8.62.0: bid leveling ---------- */
+  var LVL = { open: null };
+  var ST = { invited: "Invited", bidding: "Bidding", declined: "Declined", quote_received: "Quote received" };
+  function lvlHtml(L) {
+    if (!L.groups.length) return "<p class='fine'>No subs invited yet. Invite subs with a CSI division to compare their quotes.</p>";
+    var h = "<h3 class='bid-lvl-title'>Bid leveling - " + esc(L.project_name) + "</h3>";
+    L.groups.forEach(function (g) {
+      h += "<div class='bid-lvl-group'><div class='bid-lvl-h'><strong>" + esc(g.label) + "</strong> <span class='fine'>Low " + money(g.low_quote) +
+        (g.low_subs.length ? " (" + esc(g.low_subs.join(", ")) + ")" : "") + " - Spread " + money(g.spread) + " - " + g.quote_count + " quote" + (g.quote_count === 1 ? "" : "s") +
+        " - Picked: " + esc(g.selected_sub || "none yet") + "</span></div>" +
+        "<div class='tablewrap'><table class='bid-lvl-table'><thead><tr><th>Pick</th><th>Sub / supplier</th><th>Status</th><th>Quote</th><th>Over low</th><th>Scope</th><th>Inclusions</th><th>Exclusions</th></tr></thead><tbody>";
+      g.subs.forEach(function (s) {
+        h += "<tr class='" + (s.selected ? "bid-lvl-picked " : "") + (s.is_low ? "bid-lvl-low" : "") + "' data-lvlrow='" + s.invite_id + "'>" +
+          "<td><input type='radio' name='pick-" + L.bid_id + "-" + esc(g.key) + "' data-lvlpick='" + s.invite_id + "'" + (s.selected ? " checked" : "") + " aria-label='Pick " + esc(s.sub_name) + " for " + esc(g.label) + "'></td>" +
+          "<td>" + esc(s.sub_name) + (s.is_low ? " <span class='tag ok'>Low</span>" : "") + (s.selected ? " <span class='tag'>Picked</span>" : "") + "</td>" +
+          "<td>" + esc(ST[s.status] || s.status) + "</td><td class='num'>" + money(s.quote_amount) + "</td><td class='num'>" + (s.over_low ? "+" + money(s.over_low) : (s.quote_amount != null && s.status === "quote_received" ? money(0) : "-")) + "</td>" +
+          "<td><input data-lvlf='scope' size='10' value='" + esc(s.scope || "") + "' aria-label='Scope for " + esc(s.sub_name) + "'></td>" +
+          "<td><input data-lvlf='inclusions' size='16' value='" + esc(s.inclusions || "") + "' placeholder='What is included' aria-label='Inclusions for " + esc(s.sub_name) + "'></td>" +
+          "<td><input data-lvlf='exclusions' size='16' value='" + esc(s.exclusions || "") + "' placeholder='What is excluded' aria-label='Exclusions for " + esc(s.sub_name) + "'></td></tr>";
+      });
+      h += "</tbody></table></div></div>";
+    });
+    h += "<p class='fine'>Total of low quotes: <strong>" + money(L.low_total) + "</strong> - With picked subs (low quote where none picked): <strong>" + money(L.selected_total) + "</strong>. Scope, inclusions and exclusions save when you leave the box.</p>";
+    return h;
+  }
+  async function loadLvl(bidId) {
+    var box = $("#bidLvl" + bidId); if (!box) return;
+    try { box.innerHTML = lvlHtml(await api("GET", "/v1/bids/" + bidId + "/leveling")); }
+    catch (e) { box.innerHTML = "<p class='fine bid-bad'>" + esc(e.message) + "</p>"; }
+  }
+  async function lvlChange(t) {
+    var row = t.closest("[data-lvlrow]"); if (!row) return false;
+    var id = row.dataset.lvlrow, body = {};
+    if (t.dataset.lvlpick) { body.selected = true; if (!t.checked) return true; }
+    else if (t.dataset.lvlf) body[t.dataset.lvlf] = t.value;
+    else return false;
+    var card = t.closest("[data-bid]");
+    try { await api("PATCH", "/v1/bid-invites/" + id + "/leveling", body); note("Leveling saved"); if (card) await loadLvl(card.dataset.bid); }
+    catch (e) { note(e.message, true); }
+    return true;
+  }
   async function render() {
     var box = $("#bidList"); if (!box) return;
     try {
@@ -36,14 +78,19 @@
           "<label>Outcome <select data-outcome='" + b.id + "'>" + outs + "</select></label>" +
           (b.can_convert ? " <button type='button' class='sm' data-convert='" + b.id + "'>Turn into a job</button>" : "") +
           (b.job_id ? " <span class='fine'>Job #" + b.job_id + "</span>" : "") +
+          "<div class='bid-lvl-actions'><button type='button' class='ghost sm' data-level='" + b.id + "'>" + (LVL.open === b.id ? "Hide quote leveling" : "Level quotes") + "</button> " +
+          "<a class='ghost sm bid-pdf' href='/v1/bids/" + b.id + "/leveling.pdf' target='_blank' rel='noopener'>Bid leveling sheet PDF</a></div>" +
+          (LVL.open === b.id ? "<div class='bid-lvl' id='bidLvl" + b.id + "'><p class='fine'>Loading leveling...</p></div>" : "") +
           "<ul class='bid-invites'>" + inviteRows(b) + "</ul>" +
           "<form class='bid-invite-form' data-addinv='" + b.id + "'><input name='sub_name' placeholder='Invite a sub' aria-label='Sub name'>" +
           "<input name='csi_division' placeholder='CSI' size='3' aria-label='CSI division'><button class='ghost sm'>Invite</button></form></div>";
       }).join("") : "<p class='fine'>No bids yet. Add one above.</p>";
     } catch (e) { note(e.message, true); }
+    if (LVL.open) await loadLvl(LVL.open);
   }
   async function onChange(ev) {
     var t = ev.target;
+    if (await lvlChange(t)) return;
     try {
       if (t.dataset.outcome) {
         await api("PATCH", "/v1/bids/" + t.dataset.outcome, { outcome: t.value });
@@ -60,6 +107,8 @@
     } catch (e) { note(e.message, true); await render(); }
   }
   async function onClick(ev) {
+    var lb = ev.target.closest("[data-level]");
+    if (lb) { LVL.open = LVL.open === +lb.dataset.level ? null : +lb.dataset.level; await render(); return; }
     var t = ev.target.closest("[data-convert]"); if (!t) return;
     var body = {};
     try {

@@ -3645,6 +3645,28 @@ def patch_bid_invite(invite_id: int, body: dict, db: DB, cid: CID, actor: ACTOR)
     return bids_svc.update_invite(db, cid, invite_id, body, *actor)
 
 
+@v1.get("/bids/{bid_id}/leveling", tags=["bids"], dependencies=[EST],
+        summary="Bid leveling: quotes side by side by CSI division / scope, low quote, spread, picked sub")
+def get_bid_leveling(bid_id: int, db: DB, cid: CID):
+    from ..services import bid_leveling as lvl
+    return lvl.leveling(db, cid, bid_id)
+
+
+@v1.patch("/bid-invites/{invite_id}/leveling", tags=["bids"], dependencies=[EST],
+          summary="Bid leveling: scope, inclusions, exclusions, pick this sub for its scope")
+def patch_bid_leveling(invite_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    from ..services import bid_leveling as lvl
+    return lvl.update_leveling(db, cid, invite_id, body, *actor)
+
+
+@v1.get("/bids/{bid_id}/leveling.pdf", tags=["bids"], dependencies=[EST], summary="Branded Calhoun & Co bid leveling sheet PDF")
+def get_bid_leveling_pdf(bid_id: int, db: DB, cid: CID):
+    from ..services import bid_leveling as lvl
+    pdf, name = lvl.leveling_pdf(db, cid, bid_id)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @v1.post("/bids/{bid_id}/convert-to-job", tags=["bids"], dependencies=[EST, need("jobs.manage")],
          summary="Won bid -> job (through the linked estimate when there is one)")
 def post_bid_convert(bid_id: int, db: DB, cid: CID, actor: ACTOR, body: Optional[dict] = None):

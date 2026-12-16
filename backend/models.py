@@ -1963,5 +1963,10 @@ class BidInvite(Base):
     status: Mapped[str] = mapped_column(String(16), default="invited")         # invited | bidding | declined | quote_received
     quote_amount: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # v8.62.0: bid leveling - scope within the CSI division, inclusions / exclusions notes, and the sub picked for that scope
+    scope: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    inclusions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    exclusions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    selected: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
