@@ -1,4 +1,4 @@
-"""v8.34.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
+"""v8.35.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
 from __future__ import annotations
 
 import io
@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.34")
+    assert h["status"] == "ok" and h["version"].startswith("8.35")
 
 
 def test_start_revise_label_save_full(client):
@@ -180,3 +180,27 @@ def test_round2_color_check_and_analyze(client):
     assert pq.color_distance(green, "siding / body", "#9CAF88") < pq.color_distance(yellow, "siding / body", "#9CAF88")
     a = c.post("/v1/photo-mode/analyze", files={"photo": ("r.png", _png(), "image/png")})
     assert a.status_code == 200 and a.json()["available"] is False      # no Grok key in tests
+
+
+def test_round3_compare_regions_neutral_and_beds(monkeypatch):
+    from backend.services import photo_quality as pq
+    monkeypatch.setattr(pq, "grok_available", lambda: True)
+    monkeypatch.setattr(pq, "_grok", lambda prompt, images: {"missing": [], "changed": [
+        {"where": "center porch", "from": "large multi-pane window", "to": "blue door with sidelights"}], "added": []})
+    oc = pq.compare_openings(_png(), _png())
+    assert not oc["ok"] and oc["changed"][0]["from"] == "window" and oc["changed"][0]["to"] == "door"
+    monkeypatch.setattr(pq, "_grok", lambda prompt, images: {"missing": [], "changed": [], "added": []})
+    assert pq.compare_openings(_png(), _png())["ok"]
+    reg = pq.clean_regions({"siding": [[[0, 0.3], [1, 0.3], [1, 0.7], [0, 0.7]], [[0, 0]]], "beds": [[[0, 0.7], [1, 0.7], [1, 0.9], [0, 0.9]]]})
+    assert len(reg["siding"]) == 1 and len(reg["beds"]) == 1 and reg["roof"] == []
+    # near-neutral paint: gray siding moved onto the greige swatch, measured in Lab
+    im = Image.new("RGB", (400, 300), (150, 150, 150))
+    buf = io.BytesIO(); im.save(buf, "JPEG", quality=95)
+    new, info = pq.neutral_paint_pass(buf.getvalue(), [{"area": "Siding / body", "name": "greige", "hex": "#BDB5A8"}], reg)
+    assert info["applied"] and info["de_after"] < 2 < info["de_before"]
+    assert pq.is_neutral("#BDB5A8") and pq.is_neutral("#D3D3D0") and not pq.is_neutral("#1F2F4F")
+    m = pq.beds_mask((400, 300), reg)
+    assert m is not None and m.getpixel((200, 250)) > 200
+    red = io.BytesIO(); Image.new("RGB", (400, 300), (200, 30, 30)).save(red, "JPEG")
+    out = Image.open(io.BytesIO(pq.composite_beds(buf.getvalue(), red.getvalue(), m)))
+    assert out.getpixel((200, 250))[0] > 150 and out.getpixel((200, 20))[0] < 170   # beds from the 2nd pass, top unchanged

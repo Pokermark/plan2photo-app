@@ -397,6 +397,8 @@ def serialize(r: pm.PhotoEdit) -> dict:
             "issues": ((r.checks or {}).get("issues") if isinstance(r.checks, dict) else None),
             "openings": ((r.checks or {}).get("openings") if isinstance(r.checks, dict) else None),
             "color_check": ((r.checks or {}).get("color") if isinstance(r.checks, dict) else None),
+            "landscape_pass": ((r.checks or {}).get("landscape_pass") if isinstance(r.checks, dict) else None),
+            "neutral_paint": ((r.checks or {}).get("neutral_paint") if isinstance(r.checks, dict) else None),
             "photo_id": r.photo_id, "created_by": r.created_by,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None,
@@ -591,12 +593,21 @@ def evaluate(row: pm.PhotoEdit, pic: bytes, prev: Optional[dict]) -> tuple[float
     first = row.stage == "draft" and not row.parent_id
     reading = _reading(row)
     if first and reading and reading.get("openings"):
-        res_open = (prev or {}).get("result_openings")
-        if res_open is None:
-            res_open = pq.read_result_openings(pic, row.input_bytes)
-        if res_open is not None:
-            oc = pq.openings_check(row.input_bytes, pic, reading["openings"], res_open["openings"])
-            if res_open.get("camera_changed") and score < STRUCTURE_OK + 0.15:
+        # round 3: Grok compares the windows and doors directly; the box-matching check (often misplaced boxes) is the fallback
+        oc = (prev or {}).get("openings_compare")
+        if oc is None:
+            oc = pq.compare_openings(row.input_bytes, pic)
+        res_open = None
+        if oc is not None:
+            checks["openings_compare"] = oc
+        else:
+            res_open = (prev or {}).get("result_openings")
+            if res_open is None:
+                res_open = pq.read_result_openings(pic, row.input_bytes)
+            if res_open is not None:
+                oc = pq.openings_check(row.input_bytes, pic, reading["openings"], res_open["openings"])
+        if oc is not None:
+            if (oc.get("camera_changed") or (res_open or {}).get("camera_changed")) and score < STRUCTURE_OK + 0.15:
                 issues.append("the camera angle changed")
             for x in oc["lost"]:
                 issues.append(f"a {x['type']} disappeared" + (f" ({x['where']})" if x.get("where") else ""))
@@ -605,7 +616,8 @@ def evaluate(row: pm.PhotoEdit, pic: bytes, prev: Optional[dict]) -> tuple[float
             for x in oc["new"]:
                 issues.append(f"a new {x['type']} appeared" + (f" ({x['where']})" if x.get("where") else ""))
             checks["openings"] = oc
-            checks["result_openings"] = res_open
+            if res_open is not None:
+                checks["result_openings"] = res_open
     if row.mode == "exterior" and row.colors:
         cc = pq.color_check(pic, row.input_bytes, row.colors)
         if cc:
@@ -618,7 +630,101 @@ def evaluate(row: pm.PhotoEdit, pic: bytes, prev: Optional[dict]) -> tuple[float
     return rank, checks
 
 
+def _wants_landscape(row: pm.PhotoEdit) -> bool:
+    return row.mode == "exterior" and any(w in (row.instructions or "").lower() for w in LANDSCAPE_WORDS)
+
+
+LANDSCAPE_PASS_PROMPT = (
+    "Change only the landscaping in the planting beds and borders of this house. Fill the beds with natural mixed Gulf Coast "
+    "plantings: pink muhly grass, dwarf palmetto, burgundy loropetalum, native ornamental grasses and a few low shrubs of "
+    "different heights and shapes, with dark brown textured bark mulch showing between them. No round trimmed boxwood balls, "
+    "no red or orange dyed mulch, no thick mulch beds with only a few small plants, no fence, no string lights. Keep the house, "
+    "siding color, windows, doors, porch, roof, lawn, walkway, steps, trees, sky and camera angle exactly the same."
+)
+
+
+def _neutral_pass(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bytes:
+    """Round 3: near-neutral siding colors (greige, light gray, off-white) - measure the siding in Lab against the swatch and
+    move the siding mask onto it when it is off."""
+    if row.mode != "exterior" or not row.colors or not any(
+            (c.get("area") or "").strip().lower() in ("siding / body", "siding", "body") and c.get("hex") and pq.is_neutral(c["hex"])
+            for c in row.colors):
+        return pic
+    try:
+        regions = checks.get("regions") or pq.find_regions(pic)
+        if regions:
+            checks["regions"] = regions
+        new, info = pq.neutral_paint_pass(pic, row.colors, regions)
+        if info:
+            checks["neutral_paint"] = info
+        return new or pic
+    except Exception:
+        return pic
+
+
+def _post(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bool:
+    """Finishing steps once the best draft is chosen. -> True when a landscaping second pass was started (row stays running)."""
+    if row.stage == "draft" and not row.parent_id and _wants_landscape(row) and not checks.get("landscape_pass"):
+        try:
+            regions = checks.get("regions") or pq.find_regions(pic)
+        except Exception:
+            regions = None
+        if regions and regions.get("beds") and pq.beds_mask((row.width, row.height), regions) is not None:
+            checks["regions"] = regions
+            pic = _neutral_pass(row, pic, checks)
+            keep_prompt, keep_seed = row.prompt, row.seed
+            row.prompt = LANDSCAPE_PASS_PROMPT
+            row.seed = random.randint(1, 2_000_000_000)
+            checks["landscape_pass"] = "running"          # set first: a fast reply can finish inside _submit
+            row.image_bytes, row.checks = pic, dict(checks)
+            try:
+                _submit(row, pic)
+                if row.status != "succeeded":
+                    row.status = "running"
+                return True
+            except PhotoModeError:
+                row.prompt, row.seed = keep_prompt, keep_seed
+                checks["landscape_pass"] = "not started"
+                row.image_bytes, row.checks = pic, dict(checks)
+        else:
+            checks["landscape_pass"] = "no beds found" if regions is not None else "not available"
+    pic = _neutral_pass(row, pic, checks)
+    row.image_bytes, row.checks = pic, dict(checks)
+    return False
+
+
+def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
+    """The masked second pass finished: take only its planting beds and put them into the approved draft."""
+    checks = dict(row.checks) if isinstance(row.checks, dict) else {}
+    base = row.image_bytes
+    try:
+        out = res.get("output") or {}
+        url = out.get("result") if isinstance(out, dict) else None
+        if not url or not base:
+            raise PhotoModeError("no picture")
+        Image, _ = _pil()
+        second = jpeg(Image.open(io.BytesIO(_download(url))).convert("RGB"), 93)
+        cost = float(out.get("cost")) if isinstance(out.get("cost"), (int, float)) else PRICE_PER_IMAGE
+        row.cost_usd = round((row.cost_usd or 0) + cost, 4)
+        row.seconds = round((row.seconds or 0) + ((res.get("delayTime") or 0) + (res.get("executionTime") or 0)) / 1000.0, 1)
+        mask = pq.beds_mask((row.width, row.height), checks.get("regions") or {})
+        merged = pq.composite_beds(base, second, mask) if mask is not None else base
+        if structure_score(base, merged) < STRUCTURE_OK + 0.2:
+            merged, checks["landscape_pass"] = base, "rejected (beds changed the house)"
+        else:
+            checks["landscape_pass"] = "done"
+        row.image_bytes = merged
+    except Exception:
+        row.image_bytes = base
+        checks["landscape_pass"] = "failed"
+    row.checks = checks
+    row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
+
+
 def _finish(row: pm.PhotoEdit, res: dict) -> None:
+    if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
+        _finish_landscape(row, res)
+        return
     out = res.get("output") or {}
     url = out.get("result") if isinstance(out, dict) else None
     if not url:
@@ -647,7 +753,9 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
             row.prompt = build_prompt(row.mode, row.instructions, row.colors or [], room=row.room, keep=row.keep, strong_color=True)
         _submit(row, row.input_bytes)
         return
-    row.image_bytes, row.structure_score, row.checks = pic, checks.get("structure"), checks
+    row.structure_score = checks.get("structure")
+    if _post(row, pic, checks):
+        return
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
 
@@ -670,6 +778,10 @@ def refresh(row: pm.PhotoEdit) -> bool:
             row.status, row.error = "failed", str(e)[:500]
         return True
     if st in ("FAILED", "CANCELLED", "TIMED_OUT"):
+        if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
+            row.checks = dict(row.checks, landscape_pass="failed")      # keep the approved draft
+            row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
+            return True
         row.status, row.error = "failed", (str(res.get("error") or st))[:500]
         return True
     if (datetime.now(timezone.utc) - created).total_seconds() > TIMEOUT_S:

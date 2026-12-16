@@ -184,6 +184,110 @@ def openings_check(original: bytes, result: bytes, before: list[dict], after: li
     return {"ok": ok, "lost": lost, "changed": changed, "new": new, "before_count": len(before), "after_count": len(after)}
 
 
+# ----------------------------------------------------------------------------- round 3: direct window/door comparison
+COMPARE_PROMPT = (
+    "Image 1 is the original real-estate photo. Image 2 is an edited version of the same view. Compare the WINDOWS and DOORS "
+    "(including garage doors, glass/sliding doors, sidelights and dormer windows). Ignore furniture, plants and decor. Answer with JSON only:\n"
+    '{"missing": [{"type": "window" or "door", "where": "short location in image 1"}], '
+    '"changed": [{"where": "short location", "from": "window or door", "to": "what it became"}], '
+    '"added": [{"type": "window" or "door", "where": "short location in image 2"}], '
+    '"camera_changed": true/false}\n'
+    "missing = an opening visible in image 1 that is gone (covered by wall, or replaced by a different feature such as a fireplace) "
+    "in image 2. changed = an opening in the same place that became a different kind (e.g. a window replaced by a door, or a door "
+    "replaced by a window). added = an opening in image 2 where image 1 had solid wall. Only report clear changes; empty lists if none."
+)
+
+
+def _items(v: Any, keys: tuple) -> list:
+    out = []
+    for x in (v or [])[:10] if isinstance(v, list) else []:
+        if isinstance(x, dict):
+            out.append({k: str(x.get(k) or "").strip().lower()[:60] for k in keys})
+        elif isinstance(x, str) and x.strip():
+            out.append({keys[0]: x.strip().lower()[:60]})
+    return out
+
+
+def compare_openings(original: bytes, result: bytes) -> Optional[dict]:
+    """Round 3: Grok compares the windows and doors of the photo and the result directly. The round-2 check matched Grok's
+    boxes, which were often misplaced, and missed real changes (a bungalow window turned into a door, a window turned into a
+    fireplace). -> {ok, lost, changed, new, method: "compare", camera_changed} or None when Grok isn't available / fails."""
+    if not grok_available():
+        return None
+    try:
+        out = _grok(COMPARE_PROMPT, [original, result])
+    except Exception:
+        return None
+    if not isinstance(out, dict) or not any(k in out for k in ("missing", "changed", "added")):
+        return None
+    lost = [{"type": x.get("type") or "window", "where": x.get("where", "")} for x in _items(out.get("missing"), ("type", "where"))]
+    changed = []
+    for x in _items(out.get("changed"), ("where", "from", "to")):
+        fr, t = x.get("from", ""), x.get("to", "")
+        f = "door" if "door" in fr else ("window" if "window" in fr else (fr or "opening"))
+        t = "door" if ("door" in t and "window" not in t) else ("window" if ("window" in t and "door" not in t) else t)
+        changed.append({"where": x.get("where", ""), "from": f, "to": t or "something else"})
+    new = [{"type": x.get("type") or "window", "where": x.get("where", "")} for x in _items(out.get("added"), ("type", "where"))]
+    return {"ok": not lost and not changed and not new, "lost": lost, "changed": changed, "new": new,
+            "method": "compare", "camera_changed": bool(out.get("camera_changed"))}
+
+
+# ----------------------------------------------------------------------------- round 3: exterior regions (Grok polygons)
+REGIONS_PROMPT = (
+    "Find regions in this house photo. Answer with JSON only:\n"
+    '{"siding": [polygon, ...], "roof": [polygon, ...], "beds": [polygon, ...]}\n'
+    "Each polygon is a list of [x, y] points (at least 3), x and y fractions of the image width and height (0-1). "
+    "siding = the exterior wall surfaces of the house (siding, brick, stucco), not the roof, windows, doors, trim, porch floor "
+    "or foundation. roof = the roof surfaces. beds = the planting beds and landscaped borders around the house and yard "
+    "(mulch, shrubs, flowers, ornamental grasses), not the lawn, driveway, walkway or steps. Use up to 12 polygons per list; "
+    "empty list if none."
+)
+
+
+def _poly(p: Any) -> Optional[list]:
+    if not isinstance(p, list):
+        return None
+    pts = []
+    for q in p[:60]:
+        try:
+            x, y = float(q[0]), float(q[1])
+        except Exception:
+            continue
+        if max(abs(x), abs(y)) > 1.5:
+            d = 1000.0 if max(abs(x), abs(y)) > 100 else 100.0
+            x, y = x / d, y / d
+        pts.append([max(0.0, min(1.0, x)), max(0.0, min(1.0, y))])
+    return pts if len(pts) >= 3 else None
+
+
+def clean_regions(out: Any) -> dict:
+    res = {}
+    for k in ("siding", "roof", "beds"):
+        v = out.get(k) if isinstance(out, dict) else None
+        res[k] = [q for q in (_poly(p) for p in (v or [])[:12]) if q] if isinstance(v, list) else []
+    return res
+
+
+def find_regions(img: bytes) -> Optional[dict]:
+    """Grok (xAI API, already used by the app) outlines siding, roof and planting beds as polygons. None if unavailable."""
+    if not grok_available():
+        return None
+    try:
+        return clean_regions(_grok(REGIONS_PROMPT, [img]))
+    except Exception:
+        return None
+
+
+def poly_mask(size: tuple, polys: list) -> Any:
+    from PIL import Image, ImageDraw
+    m = Image.new("L", size, 0)
+    d = ImageDraw.Draw(m)
+    for p in polys or []:
+        if len(p) >= 3:
+            d.polygon([(x * size[0], y * size[1]) for x, y in p], fill=255)
+    return m
+
+
 # ----------------------------------------------------------------------------- color check
 def _lab(rgb) -> tuple[float, float, float]:
     def f(t):
@@ -301,6 +405,170 @@ def color_check(result: bytes, before: bytes, colors: list[dict]) -> list[dict]:
         out.append({"area": c.get("area"), "name": c.get("name"), "hex": c.get("hex"), "distance": d_after,
                     "distance_before": d_before, "presence": p_after, "presence_before": p_before, "ok": ok})
     return out
+
+
+# ----------------------------------------------------------------------------- round 3: near-neutral paint (LAB on the siding mask)
+def lab_to_rgb(L: float, a: float, b: float) -> tuple:
+    fy = (L + 16) / 116
+    fx, fz = fy + a / 500, fy - b / 200
+
+    def fi(t):
+        return t ** 3 if t ** 3 > 0.008856 else (t - 16 / 116) / 7.787
+    x, y, z = 0.95047 * fi(fx), fi(fy), 1.08883 * fi(fz)
+    r = 3.2406 * x - 1.5372 * y - 0.4986 * z
+    g = -0.9689 * x + 1.8758 * y + 0.0415 * z
+    bb = 0.0557 * x - 0.2040 * y + 1.0570 * z
+
+    def enc(c):
+        c = max(0.0, min(1.0, c))
+        return int(round(255 * (12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055)))
+    return (enc(r), enc(g), enc(bb))
+
+
+def _median(v: list) -> float:
+    v = sorted(v)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+NEUTRAL_CHROMA = 12.0     # picked colors with less chroma than this (greige, light gray, off-white, beige) get the LAB pass
+NEUTRAL_DE_OK = 6.0       # siding median within this Lab distance of the swatch = clearly that color
+
+
+def is_neutral(hexv: str) -> bool:
+    try:
+        return _chroma(_lab(_hex(hexv))) < NEUTRAL_CHROMA
+    except Exception:
+        return False
+
+
+def siding_mask(im: Any, regions: dict, ctol: float = 11.0, lwin: float = 24.0) -> tuple:
+    """Siding pixels: inside Grok's siding polygons (minus the roof), close in chroma to the dominant siding color and within
+    a lightness window (drops windows, trim, shutters, shadows). -> (mask L image, median Lab of the mask) or (None, None)."""
+    from PIL import Image, ImageFilter, ImageChops
+    W, H = im.size
+    pm = poly_mask((W, H), regions.get("siding") or [])
+    if regions.get("roof"):
+        pm = ImageChops.subtract(pm, poly_mask((W, H), regions["roof"]).filter(ImageFilter.MaxFilter(3)))
+    px, mp = im.load(), pm.load()
+    pts = [_lab(px[x, y]) for y in range(0, H, 2) for x in range(0, W, 2) if mp[x, y]]
+    if len(pts) < 50:
+        return None, None
+    sa, sb = _median([p[1] for p in pts]), _median([p[2] for p in pts])
+    close = [p for p in pts if math.hypot(p[1] - sa, p[2] - sb) < ctol]
+    sl = _median([p[0] for p in (close or pts)])
+    m = Image.new("L", (W, H), 0)
+    out = m.load()
+    for y in range(H):
+        for x in range(W):
+            if not mp[x, y]:
+                continue
+            L, a, b = _lab(px[x, y])
+            if math.hypot(a - sa, b - sb) < ctol and abs(L - sl) < lwin and L > 20:
+                out[x, y] = 255
+    m = m.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.ModeFilter(5))
+    sel = _mask_median_lab(im, m)
+    if sel is None:
+        return None, None
+    return m.filter(ImageFilter.GaussianBlur(0.8)), sel
+
+
+def _mask_median_lab(im: Any, m: Any) -> Optional[tuple]:
+    px, mp = im.load(), m.load()
+    W, H = im.size
+    sel = [_lab(px[x, y]) for y in range(0, H, 2) for x in range(0, W, 2) if mp[x, y] > 200]
+    if len(sel) < 30:
+        return None
+    return tuple(_median([l[i] for l in sel]) for i in range(3))
+
+
+def lab_transfer(im: Any, mask: Any, med: tuple, target_hex: str, light_cap: float = 30.0) -> tuple:
+    """Shift the masked pixels in Lab so their median lands on the picked swatch (lightness shift capped so sun/shade and
+    lap-siding texture stay)."""
+    t = _lab(_hex(target_hex))
+    dL = max(-light_cap, min(light_cap, t[0] - med[0]))
+    da, db = t[1] - med[1], t[2] - med[2]
+    out = im.copy()
+    px, mp, op = im.load(), mask.load(), out.load()
+    W, H = im.size
+    for y in range(H):
+        for x in range(W):
+            w = mp[x, y] / 255.0
+            if w <= 0.02:
+                continue
+            L, a, b = _lab(px[x, y])
+            op[x, y] = lab_to_rgb(L + dL * w, a + da * w, b + db * w)
+    return out, (round(dL, 1), round(da, 1), round(db, 1))
+
+
+def neutral_paint_pass(pic: bytes, colors: list, regions: Optional[dict]) -> tuple:
+    """Round 3: for a near-neutral siding color, measure the siding in Lab against the picked swatch and, when it is off by
+    more than NEUTRAL_DE_OK, move the siding mask to the swatch. -> (new jpeg or None, info dict)."""
+    import io
+    from PIL import Image
+    tgt = None
+    for c in colors or []:
+        area = (c.get("area") or "").strip().lower()
+        if area in ("siding / body", "siding", "body") and c.get("hex") and is_neutral(c["hex"]):
+            tgt = c
+            break
+    if not tgt:
+        return None, None
+    info: dict = {"area": tgt.get("area"), "name": tgt.get("name"), "hex": tgt["hex"], "applied": False}
+    if not regions or not regions.get("siding"):
+        info["note"] = "siding not found"
+        return None, info
+    im = Image.open(io.BytesIO(pic)).convert("RGB")
+    m, med = siding_mask(im, regions)
+    if m is None:
+        info["note"] = "siding mask too small"
+        return None, info
+    t = _lab(_hex(tgt["hex"]))
+    de = math.dist(med, t)
+    info.update({"siding_lab": [round(v, 1) for v in med], "swatch_lab": [round(v, 1) for v in t], "de_before": round(de, 1)})
+    if de <= NEUTRAL_DE_OK:
+        return None, info
+    out, shift = lab_transfer(im, m, med, tgt["hex"])
+    med2 = _mask_median_lab(out, m)
+    info.update({"applied": True, "shift": list(shift), "de_after": round(math.dist(med2, t), 1) if med2 else None})
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=93)
+    return buf.getvalue(), info
+
+
+# ----------------------------------------------------------------------------- round 3: masked landscaping pass
+def beds_mask(size: tuple, regions: dict, grow_up: float = 0.06) -> Optional[Any]:
+    """Planting-bed mask from Grok's bed polygons, grown a little and upward (plants stand above the bed line), minus the
+    siding, with a soft edge. None when no beds were found."""
+    from PIL import Image, ImageChops, ImageFilter
+    W, H = size
+    if not regions or not regions.get("beds"):
+        return None
+    m = poly_mask((W, H), regions["beds"])
+    grown = m.filter(ImageFilter.MaxFilter(15))
+    for sh in range(3, int(H * grow_up), 3):
+        t = Image.new("L", (W, H), 0)
+        t.paste(m.crop((0, sh, W, H)), (0, 0))
+        grown = ImageChops.lighter(grown, t)
+    if regions.get("siding"):
+        grown = ImageChops.subtract(grown, poly_mask((W, H), regions["siding"]))
+    if grown.getbbox() is None:
+        return None
+    return grown.filter(ImageFilter.GaussianBlur(5))
+
+
+def composite_beds(base: bytes, second: bytes, mask: Any) -> bytes:
+    """Keep the approved draft everywhere except the planting beds, which come from the second (landscaping) pass."""
+    import io
+    from PIL import Image
+    a = Image.open(io.BytesIO(base)).convert("RGB")
+    b = Image.open(io.BytesIO(second)).convert("RGB")
+    if b.size != a.size:
+        b = b.resize(a.size, Image.LANCZOS)
+    out = Image.composite(b, a, mask if mask.size == a.size else mask.resize(a.size))
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=93)
+    return buf.getvalue()
 
 
 # ----------------------------------------------------------------------------- upscaler
