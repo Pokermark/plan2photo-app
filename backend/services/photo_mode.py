@@ -665,6 +665,13 @@ LANDSCAPE_PASS_PROMPT = (
 )
 
 
+SHRUB_PASS_PROMPT = (
+    "Change only the round trimmed shrubs in this yard. Replace each round clipped ball or rounded mound of shrub with "
+    "natural loose plantings: ornamental grasses, pink muhly grass, dwarf palmetto and small mixed shrubs with irregular shapes, "
+    "with dark brown textured bark mulch around them. No round balls, no trimmed globes. Keep the house, siding color, windows, "
+    "doors, porch, roof, lawn, walkway, steps, trees, sky and camera angle exactly the same."
+)
+
 def _neutral_pass(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bytes:
     """Round 3: near-neutral siding colors (greige, light gray, off-white) - measure the siding in Lab against the swatch and
     move the siding mask onto it when it is off."""
@@ -683,6 +690,68 @@ def _neutral_pass(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bytes:
     except Exception:
         return pic
 
+
+def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
+    """Round 6: when the openings check still says a window became a door, or a window/door is (confirmed) missing, paste the
+    original opening back from the source photo (Grok-located box, feathered, edge matched to the new paint) and re-check."""
+    if not (row.stage == "draft" and not row.parent_id) or checks.get("openings_restored") or not row.image_bytes:
+        return
+    oc = checks.get("openings")
+    if not isinstance(oc, dict) or oc.get("method") != "compare":
+        return
+    items, kinds = [], []
+    for x in oc.get("changed") or []:
+        if x.get("from") == "window" and x.get("to") == "door":
+            items.append(f"window at {x.get('where') or 'unknown place'} that became a door")
+            kinds.append(("changed", x))
+    for x in oc.get("lost") or []:
+        items.append(f"{x.get('type') or 'opening'} at {x.get('where') or 'unknown place'} that is missing")
+        kinds.append(("lost", x))
+    if not items:
+        return
+    checks["openings_restored"] = "tried"
+    try:
+        boxes = pq.locate_changed(row.input_bytes, row.image_bytes, items)
+        use = [b for b in (boxes or []) if b]
+        if not use:
+            checks["openings_restored"] = "not located"
+            return
+        fixed = pq.restore_openings(row.input_bytes, row.image_bytes, use)
+        if structure_score(row.input_bytes, fixed) < STRUCTURE_OK:
+            checks["openings_restored"] = "rejected"
+            return
+        oc2 = pq.compare_openings(row.input_bytes, fixed)
+        if oc2 is not None and oc2.get("lost"):
+            confirmed = pq.zoom_confirm_missing(row.input_bytes, fixed, oc2["lost"])
+            if confirmed is None:
+                confirmed = pq.confirm_missing(row.input_bytes, fixed, oc2["lost"])
+            if confirmed is not None:
+                oc2 = dict(oc2, lost_unconfirmed=[x for x in oc2["lost"] if x not in confirmed], lost=confirmed)
+                oc2["ok"] = not oc2["lost"] and not oc2["changed"] and not oc2["new"]
+        before_n = len(items)
+        after_n = None
+        if oc2 is not None:
+            after_n = sum(1 for x in oc2.get("changed") or [] if x.get("from") == "window" and x.get("to") == "door") + len(oc2.get("lost") or [])
+        if oc2 is None or after_n >= before_n:
+            checks["openings_restored"] = "no improvement"
+            return
+        old_issues = list(checks.get("issues") or [])
+        keep = [i for i in old_issues if not (i.startswith("a window became a door") or " disappeared" in i
+                                             or i.startswith("a new ") or i == "the camera angle changed")]
+        new_issues = list(keep)
+        for x in oc2["lost"]:
+            new_issues.append(f"a {x['type']} disappeared" + (f" ({x['where']})" if x.get("where") else ""))
+        for x in oc2["changed"]:
+            new_issues.append(f"a {x['from']} became a {x['to']}" + (f" ({x['where']})" if x.get("where") else ""))
+        for x in oc2["new"]:
+            new_issues.append(f"a new {x['type']} appeared" + (f" ({x['where']})" if x.get("where") else ""))
+        checks["issues_before_restore"] = old_issues
+        checks["issues"] = new_issues
+        checks["openings"] = oc2
+        checks["openings_restored"] = f"{len(use)} restored"
+        row.image_bytes = fixed
+    except Exception:
+        checks["openings_restored"] = "failed"
 
 def _post(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bool:
     """Finishing steps once the best draft is chosen. -> True when a landscaping second pass was started (row stays running)."""
@@ -715,6 +784,63 @@ def _post(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bool:
     return False
 
 
+def _start_shrub_pass(row: pm.PhotoEdit, checks: dict) -> bool:
+    """Round 6: after the landscaping pass, one extra pass only on leftover round shrubs Grok finds (about $0.02)."""
+    if checks.get("shrub_pass") or checks.get("landscape_pass") not in ("done",) or not row.image_bytes:
+        return False
+    try:
+        boxes = pq.find_round_shrubs(row.image_bytes)
+    except Exception:
+        boxes = None
+    if not boxes:
+        checks["shrub_pass"] = "none found" if boxes is not None else "not available"
+        row.checks = dict(checks)
+        return False
+    checks["shrub_boxes"] = boxes
+    checks["shrub_pass"] = "running"
+    keep_prompt, keep_seed = row.prompt, row.seed
+    row.prompt = SHRUB_PASS_PROMPT
+    row.seed = random.randint(1, 2_000_000_000)
+    row.checks = dict(checks)
+    try:
+        _submit(row, row.image_bytes)
+        row.status = "running"
+        return True
+    except PhotoModeError:
+        row.prompt, row.seed = keep_prompt, keep_seed
+        checks["shrub_pass"] = "not started"
+        row.checks = dict(checks)
+        return False
+
+
+def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
+    checks = dict(row.checks) if isinstance(row.checks, dict) else {}
+    base = row.image_bytes
+    try:
+        out = res.get("output") or {}
+        url = out.get("result") if isinstance(out, dict) else None
+        if not url or not base:
+            raise PhotoModeError("no picture")
+        Image, _ = _pil()
+        second = jpeg(Image.open(io.BytesIO(_download(url))).convert("RGB"), 93)
+        cost = float(out.get("cost")) if isinstance(out.get("cost"), (int, float)) else PRICE_PER_IMAGE
+        row.cost_usd = round((row.cost_usd or 0) + cost, 4)
+        row.seconds = round((row.seconds or 0) + ((res.get("delayTime") or 0) + (res.get("executionTime") or 0)) / 1000.0, 1)
+        mask = pq.shrub_mask((row.width, row.height), checks.get("shrub_boxes") or [])
+        merged = pq.composite_beds(base, second, mask) if mask is not None else base
+        if structure_score(base, merged) < STRUCTURE_OK + 0.2:
+            merged, checks["shrub_pass"] = base, "rejected"
+        else:
+            checks["shrub_pass"] = "done"
+        row.image_bytes = merged
+    except Exception:
+        row.image_bytes = base
+        checks["shrub_pass"] = "failed"
+    row.checks = checks
+    _restore_openings(row, checks)
+    row.checks = checks
+    row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
+
 def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
     """The masked second pass finished: take only its planting beds and put them into the approved draft."""
     checks = dict(row.checks) if isinstance(row.checks, dict) else {}
@@ -740,10 +866,18 @@ def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
         row.image_bytes = base
         checks["landscape_pass"] = "failed"
     row.checks = checks
+    if _start_shrub_pass(row, checks):
+        return
+    row.checks = checks
+    _restore_openings(row, checks)
+    row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
 
 def _finish(row: pm.PhotoEdit, res: dict) -> None:
+    if isinstance(row.checks, dict) and row.checks.get("shrub_pass") == "running":
+        _finish_shrubs(row, res)
+        return
     if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
         _finish_landscape(row, res)
         return
@@ -778,6 +912,9 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
         _submit(row, row.input_bytes)
         return
     row.structure_score = checks.get("structure")
+    row.image_bytes, row.checks = pic, dict(checks)
+    _restore_openings(row, checks)
+    pic = row.image_bytes
     if _post(row, pic, checks):
         return
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
@@ -786,7 +923,9 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
 def _keep_earlier(row: pm.PhotoEdit, why: str) -> bool:
     """Round 4: a retry or the landscaping pass failed or timed out, but an earlier try already made a picture (live bungalow
     edit 8 lost its finished draft this way). Keep that picture instead of failing the edit."""
-    if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
+    if isinstance(row.checks, dict) and row.checks.get("shrub_pass") == "running":
+        row.checks = dict(row.checks, shrub_pass="failed")
+    elif isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
         row.checks = dict(row.checks, landscape_pass="failed")
     elif row.image_bytes and (row.attempts or 1) > 1:
         row.checks = dict(row.checks or {}, retry_stopped=why)

@@ -717,6 +717,137 @@ def composite_beds(base: bytes, second: bytes, mask: Any) -> bytes:
     return buf.getvalue()
 
 
+# ----------------------------------------------------------------------------- round 6: restore openings from the source photo
+LOCATE_CHANGED_PROMPT = """Image 1 is the original real-estate photo. Image 2 is an edited version of the same view. In image 2 these openings differ from image 1: {items}. For each one give: box_before = the ORIGINAL opening in image 1 including its frame, trim and sill, down to its bottom edge; box_after = the same spot in image 2 covering everything that replaced it, down to its bottom edge (a door down to the threshold, plus any new sidelights). Boxes are [x0, y0, x1, y1] fractions 0-1. Answer with JSON only: {{"results": [{{"where": "as listed", "box_before": [x0, y0, x1, y1], "box_after": [x0, y0, x1, y1]}}]}}"""
+
+
+def _median_lab(vals: list) -> list:
+    import statistics
+    return [statistics.median(v[k] for v in vals) for k in range(3)]
+
+
+def restore_openings(original: bytes, result: bytes, boxes: list) -> bytes:
+    """Paste the original photo back inside each box (union of the opening before and after), feathered, with the pasted
+    wall/trim pixels just inside the edge shifted toward the result so the seam matches the new paint. boxes: fractions."""
+    import io, statistics
+    from PIL import Image, ImageDraw, ImageFilter
+    A = Image.open(io.BytesIO(original)).convert("RGB")
+    B = Image.open(io.BytesIO(result)).convert("RGB")
+    if A.size != B.size:
+        A = A.resize(B.size, Image.LANCZOS)
+    W, H = B.size
+    out = B.copy()
+    for bx in boxes:
+        pad = 0.012
+        x0, y0 = max(0.0, bx[0] - pad), max(0.0, bx[1] - pad)
+        x1, y1 = min(1.0, bx[2] + pad), min(1.0, bx[3] + pad)
+        box = (int(x0 * W), int(y0 * H), int(x1 * W), int(y1 * H))
+        if box[2] - box[0] < 6 or box[3] - box[1] < 6:
+            continue
+        g = max(6, int(W * 0.01))
+        ring = Image.new("L", (W, H), 0)
+        d = ImageDraw.Draw(ring)
+        d.rectangle((box[0] - g, box[1] - g, box[2] + g, box[3] + g), fill=255)
+        d.rectangle(box, fill=0)
+        rp = ring.load()
+        xs = range(max(0, box[0] - g), min(W, box[2] + g))
+        ys = range(max(0, box[1] - g), min(H, box[3] + g))
+        sa = [pq_lab for pq_lab in (_lab(A.getpixel((x, y))) for y in ys for x in xs if rp[x, y])]
+        sb = [_lab(B.getpixel((x, y))) for y in ys for x in xs if rp[x, y]]
+        Ap = A.copy()
+        if len(sa) >= 20:
+            def light_med(vals):
+                cut = sorted(v[0] for v in vals)[len(vals) // 2]
+                return _median_lab([v for v in vals if v[0] >= cut] or vals)
+            wa, wb = light_med(sa), light_med(sb)
+            shift = [wb[k] - wa[k] for k in range(3)]
+            band = max(4, int(min(box[2] - box[0], box[3] - box[1]) * 0.12))   # only near the edge
+            pp = Ap.load()
+            for y in range(box[1], box[3]):
+                for x in range(box[0], box[2]):
+                    edge = min(x - box[0], box[2] - 1 - x, y - box[1], box[3] - 1 - y)
+                    if edge >= band:
+                        continue
+                    L, a, b = _lab(pp[x, y])
+                    dist = ((L - wa[0]) ** 2 + (a - wa[1]) ** 2 + (b - wa[2]) ** 2) ** 0.5
+                    w = max(0.0, min(1.0, (22 - dist) / 8)) * (1 - edge / band)
+                    if w > 0:
+                        pp[x, y] = lab_to_rgb(L + shift[0] * w, a + shift[1] * w, b + shift[2] * w)
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).rectangle(box, fill=255)
+        out.paste(Ap, (0, 0), m.filter(ImageFilter.GaussianBlur(3)))
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=93)
+    return buf.getvalue()
+
+
+def locate_changed(original: bytes, result: bytes, items: list) -> Optional[list]:
+    """Grok boxes for openings that changed or went missing. items: text descriptions. -> list of union boxes (fractions),
+    aligned with items, None entries when not located; None when Grok fails."""
+    if not items or not grok_available():
+        return None
+    desc = "; ".join(items)
+    try:
+        out = _grok(LOCATE_CHANGED_PROMPT.format(items=desc), [original, result])
+    except Exception:
+        return None
+    res = out.get("results") if isinstance(out, dict) else None
+    if not isinstance(res, list) or not res:
+        return None
+    boxes = []
+    for i in range(len(items)):
+        r = res[i] if i < len(res) and isinstance(res[i], dict) else None
+        bb = _box(r.get("box_before")) if r else None
+        ba = _box(r.get("box_after")) if r else None
+        if bb and ba and (min(bb[2], ba[2]) - max(bb[0], ba[0]) < 0 or min(bb[3], ba[3]) - max(bb[1], ba[1]) < 0):
+            bb = None if ba else bb          # boxes that do not overlap: trust the after box
+        parts = [b for b in (bb, ba) if b]
+        if not parts:
+            boxes.append(None)
+            continue
+        u = [min(b[0] for b in parts), min(b[1] for b in parts), max(b[2] for b in parts), max(b[3] for b in parts)]
+        if (u[2] - u[0]) * (u[3] - u[1]) > 0.35:      # implausibly large for one opening
+            boxes.append(None)
+            continue
+        boxes.append(u)
+    return boxes
+
+# ----------------------------------------------------------------------------- round 6: leftover round shrubs
+ROUND_SHRUB_PROMPT = """Look at this house photo. Find ROUND trimmed shrubs: bushes clipped into balls or rounded mounds (for example round boxwood, round burgundy loropetalum balls, trimmed round shrubs), in the planting beds, along the walkway or path, or at the foundation. Include large rounded mounds in the foreground. Do not include ornamental grasses, palm-like plants, trees or flowers. Answer with JSON only: {{"round_shrubs": [{{"box": [x0, y0, x1, y1], "where": "short location"}}]}} where boxes are fractions 0-1 of width and height."""
+
+
+def find_round_shrubs(pic: bytes) -> Optional[list]:
+    if not grok_available():
+        return None
+    try:
+        out = _grok(ROUND_SHRUB_PROMPT, [pic])
+    except Exception:
+        return None
+    v = out.get("round_shrubs") if isinstance(out, dict) else None
+    if not isinstance(v, list):
+        return None
+    boxes = []
+    for s in v[:10]:
+        b = _box(s.get("box")) if isinstance(s, dict) else None
+        if b and (b[2] - b[0]) * (b[3] - b[1]) < 0.12 and b[1] > 0.3:
+            boxes.append(b)
+    return boxes
+
+
+def shrub_mask(size: tuple, boxes: list) -> Optional[Any]:
+    """Soft mask over the round-shrub boxes, grown a little."""
+    from PIL import Image, ImageDraw, ImageFilter
+    if not boxes:
+        return None
+    W, H = size
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    for b in boxes:
+        px, py = (b[2] - b[0]) * 0.12, (b[3] - b[1]) * 0.12
+        x0, y0, x1, y1 = max(0.0, b[0] - px), max(0.0, b[1] - py), min(1.0, b[2] + px), min(1.0, b[3] + py)
+        d.ellipse((x0 * W, y0 * H, x1 * W, y1 * H), fill=255)
+    return m.filter(ImageFilter.GaussianBlur(max(3, W // 250)))
+
 # ----------------------------------------------------------------------------- upscaler
 _sess = None
 _lock = threading.Lock()

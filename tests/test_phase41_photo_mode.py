@@ -1,4 +1,4 @@
-"""v8.40.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
+"""v8.41.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
 from __future__ import annotations
 
 import io
@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.40")
+    assert h["status"] == "ok" and h["version"].startswith("8.41")
 
 
 def test_start_revise_label_save_full(client):
@@ -238,3 +238,14 @@ def test_round5_door_keeps_windows_and_light_cap():
     buf = io.BytesIO(); Image.new("RGB", (400, 300), (95, 100, 92)).save(buf, "JPEG", quality=95)
     new, info = pq.neutral_paint_pass(buf.getvalue(), [{"area": "Siding / body", "name": "off-white", "hex": "#EDEAE0"}], reg)
     assert info["applied"] and info["shift"][0] > 30 and info["de_after"] < 8
+
+
+def test_round6_restore_openings_and_shrub_mask():
+    from backend.services import photo_quality as pq
+    a = io.BytesIO(); Image.new("RGB", (400, 300), (200, 180, 120)).save(a, "JPEG", quality=95)
+    b = io.BytesIO(); Image.new("RGB", (400, 300), (40, 60, 120)).save(b, "JPEG", quality=95)
+    out = Image.open(io.BytesIO(pq.restore_openings(a.getvalue(), b.getvalue(), [[0.4, 0.4, 0.6, 0.7]]))).convert("RGB")
+    assert out.getpixel((200, 165))[0] > 150          # original pasted back inside the box
+    assert out.getpixel((20, 20))[2] > 90 and out.getpixel((20, 20))[0] < 80   # outside unchanged
+    m = pq.shrub_mask((400, 300), [[0.1, 0.7, 0.2, 0.8]])
+    assert m.getpixel((60, 225)) > 200 and m.getpixel((350, 30)) == 0
