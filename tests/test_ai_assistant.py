@@ -165,6 +165,15 @@ V828 = {  # v8.28.0: the assistant can do the whole program per role (every chan
 }
 for _r, _t in V828.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
+V854 = {  # v8.54.0: office-manager tools (schedule, compliance status, vendor setup)
+    'owner': {'list_schedule', 'add_schedule_task', 'update_schedule_task', 'compliance_status', 'create_vendor'},
+    'pm': {'list_schedule', 'add_schedule_task', 'update_schedule_task'},
+    'bookkeeper': {'list_schedule', 'compliance_status', 'create_vendor'},
+    'superintendent': {'list_schedule', 'add_schedule_task', 'update_schedule_task'},
+    'field': set(),
+}
+for _r, _t in V854.items():
+    EXPECTED[_r] = EXPECTED[_r] | _t
 
 
 @pytest.mark.parametrize("role", ["owner", "pm", "bookkeeper", "superintendent", "field"])
@@ -484,7 +493,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.53.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.54.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "navigator.onLine"):
         assert needle in js

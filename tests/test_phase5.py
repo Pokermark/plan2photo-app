@@ -635,7 +635,7 @@ def test_frontend_wired_for_phase5():
     for needle in ("punch_in", "punch_out", "/v1/timeclock/clock-in", "/v1/timeclock/clock-out", "co:queue-changed"):
         assert needle in off, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.53.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
+    assert "co-shell-v8.54.0" in sw and "co-shell-v5" not in sw and "timeclock" in sw
     css = (FRONTEND / "styles.css").read_text()
     assert ".clockbtn" in css and ".clocktimer" in css
     assert "Who is clocked in right now?" in (FRONTEND / "ai_drawer.js").read_text()

@@ -885,3 +885,6 @@ from . import ai_render  # noqa: E402,F401
 # v8.28.0: the assistant can do the work across the program (every change previewed + confirmed, voids confirmed twice,
 # no deletes, the same services / permissions as the screens, every action in the Assistant activity log)
 from . import ai_ops  # noqa: E402,F401
+
+# v8.54.0: office-manager tools (schedule, compliance status, vendor setup)
+from . import ai_office  # noqa: E402,F401

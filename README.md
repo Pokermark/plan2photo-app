@@ -6,6 +6,10 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.54.0 - Ask AI office tools: schedules, compliance, vendors (Dec 16, 2026)
+
+Ask AI can now read and change job schedules (list_schedule, add_schedule_task, update_schedule_task), report subcontractor compliance (subs on payment hold, expired or expiring COIs / W-9s / MS licenses, pending lien waivers - read only) and add vendors (create_vendor; the tax ID is never taken in chat - it goes on the Vendors & 1099s screen). Every change is a preview card that runs only after Confirm, with the same permissions, validations and audit trail as the screens. The assistant task list shows the new coverage. Tests: tests/test_v854_ai_office_tools.py.
+
 ## v8.29.1 - Render edits in plain words (Dec 15, 2026)
 
 Under a draft rendering (or in Ask AI), type changes in English or Spanish - several at once - and tap Preview changes: the card lists every change plus Mark's standing render rules (muhly about 2/3 buried, furniture on the deck, matte pool edges, no string lights, chaises face the pool, 1280x720 drafts). Confirm makes a new draft revision; "Go back to this draft" brings back any earlier one. What can change is read from the render service at run time (GET /v1/edit/manifest, arch-render-plugin v0.15.0) and the edit runs there (POST /v1/scenes/edit). Model / generator rebuilds are listed as not possible - Chief of Staff handles those. Details: docs/CHANGELOG-v8.29.1.md.
