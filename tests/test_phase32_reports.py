@@ -340,7 +340,7 @@ def test_reports_tab_assets_and_print_css():
     html = (FRONTEND / "index.html").read_text()
     assert 'data-tab="reports"' in html and 'id="tab-reports"' in html and '/reports.js"' in html and '/reports.css"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert '"/reports.js"' in sw and '"/reports.css"' in sw and 'co-shell-v8.46.0' in sw
+    assert '"/reports.js"' in sw and '"/reports.css"' in sw and 'co-shell-v8.47.0' in sw
     css = (FRONTEND / "reports.css").read_text()
     assert "@media print" in css and "max-width:759px" in css
     js = (FRONTEND / "reports.js").read_text()
@@ -366,5 +366,5 @@ def test_spanish_for_reports_strings(seeded):
 
 def test_version_8_16_0(client):
     from backend import __version__
-    assert __version__ == "8.46.0"
-    assert client.get("/health").json()["version"] == "8.46.0"
+    assert __version__ == "8.47.0"
+    assert client.get("/health").json()["version"] == "8.47.0"

@@ -805,6 +805,27 @@ def _neutral_pass(row: pm.PhotoEdit, pic: bytes, checks: dict) -> bytes:
         return pic
 
 
+def _verify_openings_final(row: pm.PhotoEdit, checks: dict) -> None:
+    """Round 9: last look at the finished picture. If an opening was flagged as turned into a door or missing, the spot Grok
+    located must match the original photo (edge match). Otherwise say so honestly instead of reporting success."""
+    boxes = checks.get("restore_boxes") or []
+    if not boxes or not row.image_bytes or not row.input_bytes:
+        return
+    try:
+        scores = [pq.opening_match(row.input_bytes, row.image_bytes, b) for b in boxes]
+    except Exception:
+        return
+    checks["opening_match_final"] = scores
+    if any(m is not None and m < pq.OPENING_MATCH_MIN for m in scores):
+        if "restored" in str(checks.get("openings_restored") or ""):
+            checks["openings_restored"] = "not confirmed (final picture does not match the photo)"
+        checks["opening_warning"] = True
+        issues = list(checks.get("issues") or [])
+        msg = "a window or door may have changed - try again or use the earlier draft"
+        if not any("may have changed" in i for i in issues):
+            issues.append(msg)
+        checks["issues"] = issues
+
 def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
     """Round 6: when the openings check still says a window became a door, or a window/door is (confirmed) missing, paste the
     original opening back from the source photo (Grok-located box, feathered, edge matched to the new paint) and re-check."""
@@ -827,6 +848,7 @@ def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
     try:
         boxes = pq.locate_changed(row.input_bytes, row.image_bytes, items)
         use = [b for b in (boxes or []) if b]
+        checks["restore_boxes"] = use
         if not use:
             checks["openings_restored"] = "not located"
             return
@@ -1019,6 +1041,7 @@ def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
         return
     row.checks = checks
     _restore_openings(row, checks)
+    _verify_openings_final(row, checks)
     row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
@@ -1051,6 +1074,7 @@ def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
         return
     row.checks = checks
     _restore_openings(row, checks)
+    _verify_openings_final(row, checks)
     row.checks = checks
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
@@ -1098,6 +1122,7 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
     row.structure_score = checks.get("structure")
     row.image_bytes, row.checks = pic, dict(checks)
     _restore_openings(row, checks)
+    _verify_openings_final(row, checks)
     pic = row.image_bytes
     if _post(row, pic, checks):
         return

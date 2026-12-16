@@ -450,7 +450,7 @@ def test_frontend_accounting_tab_wiring():
                  "/invoices", "/subcodes", "accounting.manage", "Material", "Labor", "Subcontract", "Equipment", "Other"):
         assert frag in js, frag
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.46.0"' in sw and '"/accounting.js"' in sw
+    assert 'const VERSION = "co-shell-v8.47.0"' in sw and '"/accounting.js"' in sw
 
 
 def test_accounting_styles_use_theme_variables():
@@ -469,5 +469,5 @@ def test_chatgpt_still_hidden_from_ask_ai():
 
 def test_version_800(client):
     from backend import __version__
-    assert __version__ == "8.46.0" and client.get("/health").json()["version"] == "8.46.0"
-    assert 'version = "8.46.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.47.0" and client.get("/health").json()["version"] == "8.47.0"
+    assert 'version = "8.47.0"' in (ROOT / "pyproject.toml").read_text()
