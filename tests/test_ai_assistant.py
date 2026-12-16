@@ -165,7 +165,7 @@ V828 = {  # v8.28.0: the assistant can do the whole program per role (every chan
 }
 for _r, _t in V828.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
-V854 = {  # v8.56.0: office-manager tools (schedule, compliance status, vendor setup)
+V854 = {  # v8.58.0: office-manager tools (schedule, compliance status, vendor setup)
     'owner': {'list_schedule', 'add_schedule_task', 'update_schedule_task', 'compliance_status', 'create_vendor'},
     'pm': {'list_schedule', 'add_schedule_task', 'update_schedule_task'},
     'bookkeeper': {'list_schedule', 'compliance_status', 'create_vendor'},
@@ -178,13 +178,17 @@ _PM_CO = {'create_punch_item', 'create_rfi', 'create_submittal', 'update_punch_i
           'list_bill_review_rows', 'post_reviewed_bills'}
 _BK = {'list_bill_review_rows', 'list_invoice_payments', 'log_compliance_doc', 'post_reviewed_bills', 'record_customer_payment',
        'request_lien_waiver'}
-V855 = {'owner': _PM_CO | _BK, 'pm': _PM_CO, 'bookkeeper': _BK, 'superintendent': _PM_CO, 'field': {'create_punch_item', 'update_punch_item'}}  # v8.56.0
+V855 = {'owner': _PM_CO | _BK, 'pm': _PM_CO, 'bookkeeper': _BK, 'superintendent': _PM_CO, 'field': {'create_punch_item', 'update_punch_item'}}  # v8.58.0
 for _r, _t in V855.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
 _BIDS = {'list_bids', 'create_bid', 'update_bid', 'add_bid_invite', 'update_bid_invite'}
-V856 = {'owner': _BIDS | {'convert_bid_to_job', 'change_pay_rate'}, 'pm': _BIDS | {'convert_bid_to_job'},  # v8.56.0
+V856 = {'owner': _BIDS | {'convert_bid_to_job', 'change_pay_rate'}, 'pm': _BIDS | {'convert_bid_to_job'},  # v8.58.0
         'bookkeeper': _BIDS | {'change_pay_rate'}, 'superintendent': set(_BIDS), 'field': set()}
 for _r, _t in V856.items():
+    EXPECTED[_r] = EXPECTED[_r] | _t
+V862 = {'owner': {'bid_leveling', 'update_bid_leveling'}, 'pm': {'bid_leveling', 'update_bid_leveling'},  # v8.62.0
+        'bookkeeper': {'bid_leveling', 'update_bid_leveling'}, 'superintendent': {'bid_leveling', 'update_bid_leveling'}, 'field': set()}
+for _r, _t in V862.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
 
 

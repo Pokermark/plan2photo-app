@@ -411,7 +411,7 @@ def test_version_tables_and_frontend_wiring(login):
     from sqlalchemy import inspect
     tables = set(inspect(get_engine()).get_table_names())
     assert {"chat_channels", "chat_messages", "chat_read_states"} <= tables
-    from backend.api.main import app                    # v8.56.0: /openapi.json needs a staff sign-in (field is not)
+    from backend.api.main import app                    # v8.58.0: /openapi.json needs a staff sign-in (field is not)
     paths = app.openapi()["paths"]
     for p in ("/v1/chat/channels", "/v1/chat/dm", "/v1/chat/channels/{channel_id}/messages", "/v1/chat/messages/{message_id}/attachment",
               "/v1/chat/messages/{message_id}/translate"):

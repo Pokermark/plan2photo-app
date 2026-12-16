@@ -60,7 +60,7 @@ def test_legal_routes_do_not_break_existing_routes(anon):
     assert anon.get("/sw.js").status_code == 200 and anon.get("/manifest.webmanifest").status_code == 200
     assert anon.get("/eula/").status_code in (200, 307, 404)                                 # no 500s on variants
     assert anon.post("/eula").status_code in (404, 405)
-    assert anon.get("/openapi.json").status_code == 401                                       # v8.56.0: docs need a staff sign-in
+    assert anon.get("/openapi.json").status_code == 401                                       # v8.58.0: docs need a staff sign-in
     from backend.api.main import app
     spec = app.openapi()["paths"]
     assert "/eula" not in spec and "/privacy" not in spec                                    # not in the API docs
