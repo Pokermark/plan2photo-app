@@ -189,6 +189,18 @@
       }).join("") + "</div></fieldset>").join("");
   }
 
+  // v8.36.0: Plan from photos -> "Render this plan" fills this form (scene + sizes + note) for the user to check and Make Draft
+  window.RenderForm = {
+    apply(sceneKey, values, note, jobId) {
+      if (jobId && [...jobSel.options].some(o => o.value === String(jobId)) && jobSel.value !== String(jobId)) { jobSel.value = String(jobId); jobSel.dispatchEvent(new Event("change")); }
+      if (![...sceneSel.options].some(o => o.value === sceneKey)) return false;
+      sceneSel.value = sceneKey; renderFields(values || {});
+      const n = $("#rnNoteIn"); if (n && note) n.value = String(note).slice(0, 300);
+      root.scrollIntoView({ behavior: "smooth", block: "start" });
+      return true;
+    }
+  };
+
   function collect() {
     const out = {};
     $$("[data-f]", fieldsBox).forEach(el => { if (el.value !== "") out[el.dataset.f] = el.value; });

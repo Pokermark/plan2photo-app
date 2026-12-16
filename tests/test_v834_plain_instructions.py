@@ -1,4 +1,4 @@
-"""v8.35.0: plain-language render fix requests. 72 realistic tester requests (grass density, brightness, colors, materials,
+"""v8.36.0: plain-language render fix requests. 72 realistic tester requests (grass density, brightness, colors, materials,
 remove / add, camera, vague notes, misspellings, phone dictation) planned against the REAL arch-render-plugin scene-edit engine.
 Skipped when the plugin checkout isn't on this machine."""
 import os

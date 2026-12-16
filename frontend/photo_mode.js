@@ -67,11 +67,17 @@
   function setMode(m) {
     const photo = m === "photo";
     sw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === m)));
-    [...root.children].forEach(el => { if (el !== sw && el !== card) el.hidden = photo; });
-    card.hidden = !photo;
+    // v8.36.0: three modes - 3D render, Photo mode, Plan from photos (#ppCard, plan_photos.js)
+    [...root.children].forEach(el => {
+      if (el === sw) return;
+      if (el === card) el.hidden = !photo;
+      else if (el.id === "ppCard") el.hidden = m !== "plan";
+      else el.hidden = m !== "3d";
+    });
     try { localStorage.setItem("co.rnmode", m); } catch (_) {}
     if (photo) { ensureOpts().then(refresh); }
     else stopTimer();
+    try { document.dispatchEvent(new CustomEvent("rnmode", { detail: m })); } catch (_) {}
   }
   sw.addEventListener("click", e => { const b = e.target.closest("button[data-m]"); if (b) setMode(b.dataset.m); });
 

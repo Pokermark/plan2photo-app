@@ -150,6 +150,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - payroll_tax_tables: jurisdiction, tax_year, data, source, confirmed, entered_by, updated_at | links: company_id -> companies
 - photo_edits: root_id, parent_id, stage, mode, instructions, room, keep, colors, prompt, seed, label, label_text, model, service_job_id, status, error, width, height... | links: company_id -> companies, job_id -> jobs
 - plan_sheets: sheet_number, title, discipline, revision_number, revision_label, stamp_status, prior_stamp_status, engineer_name, stamped_date, file_name, file_path, mime_type, file_size_bytes, file_bytes, is_current, notes, uploaded_by, created_at... | links: company_id -> companies, job_id -> jobs
+- plan_sketches: name, measurements, photo_count, has_sketch, plan, raw_reading, model, tokens_in, tokens_out, cost_usd, seconds, edits, created_by_user_id, created_by_role, created_by, discarded, created_at, updated_at | links: company_id -> companies, job_id -> jobs
 - punch_items: item_number, room_location, trade, csi_division, assigned_sub_name, description, priority, status, due_date, signed_off_by, signed_off_at, notes, created_by, created_at, updated_at | links: assigned_sub_id -> user_accounts, company_id -> companies, job_id -> jobs, photo_id -> job_photos, signoff_photo_id -> job_photos
 - qbo_connections: realm_id, company_name, environment, access_token_enc, refresh_token_enc, token_expires_at, auto_sync, skip_jobtread_bills, account_mappings_json, accounts_cache_json, last_synced_at, last_error, connected_by, created_at, updated_at | links: company_id -> companies
 - qbo_entity_links: local_type, local_id, qbo_entity_type, qbo_id, qbo_sync_token, direction, status, detail, last_synced_at | links: company_id -> companies
@@ -530,6 +531,17 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - GET /v1/job-photos - Job photo metadata (never bytes). Office roles: all company photos; field: only your own. Newest first. [needs: photos.view]
 - GET /v1/job-photos/{photo_id}/image - The photo itself (authenticated). Office: any company photo; field: only your own; subcontractors: 403. [needs: photos.view]
 - POST /v1/job-photos - Send in a jobsite photo: JSON (job_id + photo_base64) or multipart (job_id + photo file). Max 10 MB. [needs: photos.upload]
+
+## Architecture: API routes - plan from photos
+- DELETE /v1/plan-photos/{plan_id} - Remove a plan from the list [needs: signed in]
+- GET /v1/plan-photos - Plans for a job (yours only for a tester), newest first [needs: signed in]
+- GET /v1/plan-photos/options - Plan from photos: is Grok connected, limits, disclaimer [needs: signed in]
+- GET /v1/plan-photos/{plan_id} - One plan with its full plan JSON [needs: signed in]
+- GET /v1/plan-photos/{plan_id}/export.json - The plan JSON plus Arch Render Plugin render requests (scene_type + spec) for each room it can render and the exterior [needs: signed in]
+- GET /v1/plan-photos/{plan_id}/plan.{fmt} - The drawing: plan.svg or plan.png (?download=1) [needs: signed in]
+- GET /v1/plan-photos/{plan_id}/render-spec - Render this plan: the 3D render scene + fields for one room (?room=r1) or the house exterior (no room) [needs: signed in]
+- PATCH /v1/plan-photos/{plan_id} - Correct rooms {rooms: [{id, name?, width?, depth?, ceiling_ft?, delete?}], name?} and redraw [needs: signed in]
+- POST /v1/plan-photos - Upload 1-12 photos (multipart 'photos'), optional 'sketch' and 'measurements' (e.g. 'living room 14x18, ceiling 9 ft'); Grok reads them into a plan JSON. Counts as one render toward a tester's monthly cap. [needs: signed in]
 
 ## Architecture: API routes - plans
 - DELETE /v1/plans/{sheet_id} - Delete a sheet revision (deleting the current one promotes the latest remaining revision back to current) [needs: plans.manage]
