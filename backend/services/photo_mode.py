@@ -99,6 +99,12 @@ LANDSCAPE_WORDS = ("landscap", "mulch", "shrub", "plant", "bed", "yard", "lawn",
 LANDSCAPE_RULES = (" Landscaping: dense healthy green turf, beds of dark textured bark, natural mixed plantings of shrubs, "
                    "grasses and perennials in varied sizes; no round trimmed boxwood balls, no fence, no string lights.")
 PAINT_RULE = " Make each picked color clearly visible and true to its name on that surface."
+# Round 5: protect windows when a door color is picked
+DOOR_KEEP_WINDOWS = (" Only recolor a door that is already a door in the photo. Every window stays a window with the same glass, "
+                     "muntins and frame: do not turn any window into a door, and do not add sidelights or a door where the photo "
+                     "has a window. If no front door is visible, leave the openings as they are.")
+DOOR_KEEP_WINDOWS_RETRY = (" The last try replaced a window with a door. Keep that window exactly as in the photo (same glass panes "
+                           "and muntins, no door slab) and paint only the existing door.")
 ROOMS = {"stage": ["living room", "bedroom", "dining room", "family room", "office", "kitchen", "bathroom", "room"],
          "remodel": ["kitchen", "bathroom", "living room", "bedroom", "dining room", "laundry room", "room"],
          "exterior": []}
@@ -285,7 +291,8 @@ def _keep_and(keep: str) -> str:
 
 
 def build_prompt(mode: str, instructions: str, colors: list[dict], revision: Optional[str] = None, room: str = "",
-                 keep: str = "", strong_color: bool = False) -> str:
+                 keep: str = "", strong_color: bool = False,
+                 door_retry: bool = False) -> str:
     if revision is not None:
         t = revision.strip().rstrip(".")
         return REVISION.format(what=t[:1].upper() + t[1:])
@@ -306,6 +313,11 @@ def build_prompt(mode: str, instructions: str, colors: list[dict], revision: Opt
             out += PAINT_RULE
             if strong_color:
                 out += " Repaint fully, covering the old color completely."
+        if any("door" in (c.get("area") or "").lower() for c in colors):
+            # round 5: a door color made the model turn the bungalow's porch window into a (navy) door on every try
+            out += DOOR_KEEP_WINDOWS
+            if door_retry:
+                out += DOOR_KEEP_WINDOWS_RETRY
     return out
 
 
@@ -760,7 +772,9 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
         row.attempts = (row.attempts or 1) + 1
         row.seed = random.randint(1, 2_000_000_000)
         if any("color" in i for i in checks["issues"]):
-            row.prompt = build_prompt(row.mode, row.instructions, row.colors or [], room=row.room, keep=row.keep, strong_color=True)
+            row.prompt = build_prompt(row.mode, row.instructions, row.colors or [], room=row.room, keep=row.keep,
+                                      strong_color=any("color" in i for i in checks["issues"]),
+                                      door_retry=any("became a door" in i for i in checks["issues"]))
         _submit(row, row.input_bytes)
         return
     row.structure_score = checks.get("structure")

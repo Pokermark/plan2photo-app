@@ -1,4 +1,4 @@
-"""v8.38.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
+"""v8.39.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
 from __future__ import annotations
 
 import io
@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.38")
+    assert h["status"] == "ok" and h["version"].startswith("8.39")
 
 
 def test_start_revise_label_save_full(client):
@@ -224,3 +224,17 @@ def test_round4_zoom_confirm_missing(monkeypatch):
     assert pq.zoom_confirm_missing(_png(), _png(), lost) == lost        # both checks agree -> warn
     monkeypatch.setattr(pq, "_grok", lambda prompt, images: {"results": []})
     assert pq.zoom_confirm_missing(_png(), _png(), lost) is None        # can't re-check -> fall back
+
+
+def test_round5_door_keeps_windows_and_light_cap():
+    from backend.services import photo_mode as pm, photo_quality as pq
+    cols = [{"area": "Siding / body", "name": "greige", "hex": "#BDB5A8"}, {"area": "Front door", "name": "navy", "hex": "#1F2F4F"}]
+    p = pm.build_prompt("exterior", "Repaint the siding", cols)
+    assert "do not turn any window into a door" in p and "last try replaced" not in p
+    assert "last try replaced a window with a door" in pm.build_prompt("exterior", "Repaint the siding", cols, door_retry=True)
+    assert "do not turn any window into a door" not in pm.build_prompt(
+        "exterior", "Repaint the siding", [{"area": "Siding / body", "name": "off-white", "hex": "#EDEAE0"}])
+    reg = pq.clean_regions({"siding": [[[0, 0.3], [1, 0.3], [1, 0.7], [0, 0.7]]]})
+    buf = io.BytesIO(); Image.new("RGB", (400, 300), (95, 100, 92)).save(buf, "JPEG", quality=95)
+    new, info = pq.neutral_paint_pass(buf.getvalue(), [{"area": "Siding / body", "name": "off-white", "hex": "#EDEAE0"}], reg)
+    assert info["applied"] and info["shift"][0] > 30 and info["de_after"] < 8

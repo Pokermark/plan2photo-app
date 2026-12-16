@@ -67,7 +67,7 @@
   function setMode(m) {
     const photo = m === "photo";
     sw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === m)));
-    // v8.38.0: three modes - 3D render, Photo mode, Plan from photos (#ppCard, plan_photos.js)
+    // v8.39.0: three modes - 3D render, Photo mode, Plan from photos (#ppCard, plan_photos.js)
     [...root.children].forEach(el => {
       if (el === sw) return;
       if (el === card) el.hidden = !photo;

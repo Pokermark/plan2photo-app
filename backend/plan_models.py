@@ -1,4 +1,4 @@
-"""v8.38.0 Plan from photos: one row per floor plan drawn from customer photos (and an optional hand sketch).
+"""v8.39.0 Plan from photos: one row per floor plan drawn from customer photos (and an optional hand sketch).
 Its own file so it doesn't collide with other work in models.py; database.py imports it before create_all(), so the
 table is created on the live database (a new table - additive and safe). The uploaded photos are NOT stored - only the plan."""
 from __future__ import annotations

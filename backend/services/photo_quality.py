@@ -640,14 +640,32 @@ def neutral_paint_pass(pic: bytes, colors: list, regions: Optional[dict]) -> tup
     im = Image.open(io.BytesIO(pic)).convert("RGB")
     m, med = siding_mask(im, regions)
     if m is None:
-        info["note"] = "siding mask too small"
-        return None, info
+        # round 5: fall back to Grok siding polygons minus roof and dark glass, instead of skipping the paint pass
+        # - live Craftsman edit 12 was skipped with "siding mask too small"
+        from PIL import ImageChops, ImageFilter
+        pm = poly_mask(im.size, regions.get("siding") or [])
+        if regions.get("roof"):
+            pm = ImageChops.subtract(pm, poly_mask(im.size, regions["roof"]).filter(ImageFilter.MaxFilter(3)))
+        pxd, pmd = im.load(), pm.load()
+        for y in range(im.size[1]):
+            for x in range(im.size[0]):
+                if pmd[x, y] and _lab(pxd[x, y])[0] < 22:
+                    pmd[x, y] = 0
+        med = _mask_median_lab(im, pm)
+        if med is None:
+            info["note"] = "siding mask too small"
+            return None, info
+        m = pm.filter(ImageFilter.GaussianBlur(0.8))
+        info["mask"] = "siding polygons - fallback"
     t = _lab(_hex(tgt["hex"]))
     de = math.dist(med, t)
     info.update({"siding_lab": [round(v, 1) for v in med], "swatch_lab": [round(v, 1) for v in t], "de_before": round(de, 1)})
     if de <= NEUTRAL_DE_OK:
         return None, info
-    out, shift = lab_transfer(im, m, med, tgt["hex"])
+    # round 5: a dark or shaded siding going to off-white needs more than a 30 L lift (live Craftsman edit 13 stopped at
+    # de 21.4). Allow up to 50 when the swatch is light; texture is kept because every pixel moves by the same amount.
+    cap = 50.0 if t[0] >= 85 else 30.0
+    out, shift = lab_transfer(im, m, med, tgt["hex"], light_cap=cap)
     med2 = _mask_median_lab(out, m)
     info.update({"applied": True, "shift": list(shift), "de_after": round(math.dist(med2, t), 1) if med2 else None})
     buf = io.BytesIO()
