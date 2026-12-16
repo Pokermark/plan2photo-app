@@ -121,7 +121,9 @@ INVENTORY_PROMPT = (
     "Then give ONE combined room list for the whole house: each separate room once. Two bedrooms are two rooms even if they "
     "look alike - tell them apart by windows, furniture, built-ins, brickwork, flooring and what is seen through their doors. "
     "Include bathrooms, halls, entries, studies, utility rooms, closets only if large, porches, decks and carports. Do not "
-    "invent rooms, but do include rooms that are only partly visible or seen through a doorway (mark them 'partial').\n"
+    "invent rooms, but do include rooms that are only partly visible or seen through a doorway (mark them 'partial'). "
+    "A room you listed under rooms_implied (a bathroom, a second bedroom, a utility room) belongs in the combined room list "
+    "unless it is the same room as one already listed - say why if you leave it out.\n"
     "For each room: approximate INSIDE size in feet with the cue you used (door, bed, counter, window bays, brick courses), "
     "doors (to which room or outside), windows (which side), fixtures, and which rooms it is next to / opens into.\n"
     "Also describe the overall footprint shape (rectangle, L, U, T, wings) and which side is the front / entry.\n"
@@ -167,6 +169,7 @@ VERIFY_PROMPT = (
     "one); rooms drawn that are not in the house; a wrong footprint shape (for example an L-shaped or notched house drawn as "
     "a rectangle, or wings in the wrong place); rooms on the wrong side; sizes clearly off compared with doors, beds, "
     "windows or the user's measurements.\n"
+    "Go through the inventory's room list name by name and check each one is in the drawn plan as its own room. "
     'If the plan is right, answer {{"ok": true, "problems": []}}. Otherwise answer {{"ok": false, "problems": ["..."], '
     '"plan": <the corrected FULL plan>}} with the corrected plan in this shape:\n' + PLAN_JSON_SHAPE + '\n'
     "Keep what is right; change only what the photos show is wrong. Answer with ONE JSON object only.\n"
@@ -254,8 +257,9 @@ def read_plan(imgs: list[bytes], n_photos: int, measurements: str, sketch: bool)
     inv_txt = json.dumps(inv, separators=(",", ":"))[:12000]
 
     t0 = time.time()
+    small = [_small_jpeg(b, 768) for b in imgs]
     raw, u = _ask_grok(BUILD_PROMPT.format(sketch=(f" and a hand sketch (the LAST picture, #{len(imgs)})" if sketch else ""),
-                                           inv=inv_txt, meas=meas, types=types), imgs)
+                                           inv=inv_txt, meas=meas, types=types), small)
     add("build", u, t0)
 
     if (os.environ.get("PLAN_VERIFY") or "1").strip() != "0":
@@ -264,7 +268,7 @@ def read_plan(imgs: list[bytes], n_photos: int, measurements: str, sketch: bool)
             png = _small_jpeg(to_png(for_display(draft), "Draft plan to check"), 1400)
             t0 = time.time()
             v, u = _ask_grok(VERIFY_PROMPT.format(n=n_photos, sketch=(", and a hand sketch last" if sketch else ""),
-                                                  plan=_plan_brief(draft), inv=inv_txt, meas=meas, types=types), [png] + imgs)
+                                                  plan=_plan_brief(draft), inv=inv_txt, meas=meas, types=types), [png] + small)
             add("verify", u, t0)
             trace["verify_problems"] = [str(x)[:200] for x in (v.get("problems") or [])[:10]]
             fixed = v.get("plan") if isinstance(v.get("plan"), dict) else None
@@ -332,31 +336,36 @@ def parse_overall(text: str) -> dict:
         if re.search(r"deep|depth", chunk):
             out["depth"] = out["depth"] or v
         else:
-            out["width"] = out["width"] or v
+            out.setdefault("single", None)
+            out["single"] = out["single"] or v
     return out
 
 
-def _extent(rooms: list[dict], open_: bool) -> tuple:
-    rs = [r for r in rooms if is_open(r) == open_] or rooms
+def _extent(rooms: list[dict]) -> tuple:
+    rs = rooms
     return (max(r["x"] + r["width"] for r in rs) - min(r["x"] for r in rs),
             max(r["y"] + r["depth"] for r in rs) - min(r["y"] for r in rs))
 
 
 def scale_to_overall(plan: dict, measurements: str) -> list[str]:
     """Round 3: when the user gives one overall size, scale the whole plan so it matches. The overall size is matched to
-    the larger of the footprint including porches / carports and the enclosed footprint, whichever is closer in proportion."""
+    the whole drawn footprint, porches / carports included."""
     ov = parse_overall(measurements)
     rooms = plan.get("rooms") or []
-    if not rooms or not (ov["width"] or ov["depth"]):
+    if not rooms or not (ov["width"] or ov["depth"] or ov.get("single")):
         return []
     notes, factors = [], []
+    if ov.get("single"):
+        # one overall size with no direction (or "width"): it is the longer side of the drawn house
+        longer = 0 if _extent(rooms)[0] >= _extent(rooms)[1] else 1
+        ov["width" if longer == 0 else "depth"] = ov["single"]
     for key, axis in (("width", 0), ("depth", 1)):
         want = ov[key]
         if not want:
             continue
-        cands = [_extent(rooms, True)[axis], _extent(rooms, False)[axis]]
-        have = min((c for c in cands if c > 0), key=lambda c: abs(math.log(want / c)))
-        factors.append(want / have)
+        have = _extent(rooms)[axis]          # the whole drawn footprint, porches / carports included
+        if have > 0:
+            factors.append(want / have)
     f = sum(factors) / len(factors)
     if not 0.2 <= f <= 5:
         return [f"Overall measurement not applied (scale {f:.2f} is out of range)"]
@@ -433,6 +442,28 @@ def resolve_overlaps(rooms: list[dict]) -> None:
                 moved = True
         if not moved:
             break
+    # Round 3: pushing can shuttle a room back and forth between two neighbours (e.g. a carport drawn over the kitchen and
+    # the entry) and stop while rooms still overlap. Then move the later room the shortest way that clears EVERY room.
+    def hits(b, x, y):
+        t = dict(b, x=x, y=y)
+        return any(o is not b and _overlap(t, o) for o in rooms)
+    for _ in range(40):
+        stuck = [(a, b) for i, a in enumerate(rooms) for b in rooms[i + 1:] if _overlap(a, b)]
+        if not stuck:
+            break
+        _, b = stuck[0]
+        cands = []
+        for a, bb in stuck:
+            if bb is not b:
+                continue
+            cands += [(a["x"] - b["width"], b["y"]), (a["x"] + a["width"], b["y"]),
+                      (b["x"], a["y"] - b["depth"]), (b["x"], a["y"] + a["depth"])]
+        cands += [(b["x"] - 1.0, b["y"]), (b["x"] + 1.0, b["y"]), (b["x"], b["y"] - 1.0), (b["x"], b["y"] + 1.0)]
+        free = [c for c in cands if not hits(b, *c)]
+        if free:
+            b["x"], b["y"] = min(free, key=lambda c: abs(c[0] - b["x"]) + abs(c[1] - b["y"]))
+        else:
+            b["x"] += 1.0
     mx = min(r["x"] for r in rooms)
     my = min(r["y"] for r in rooms)
     for r in rooms:
@@ -444,11 +475,11 @@ def _wall_len(room: dict, wall: str) -> float:
 
 
 
-OPEN_TYPES = ("porch", "deck", "patio", "stoop")
+OPEN_TYPES = ("porch", "deck", "patio", "stoop", "carport")
 
 
 def is_open(r: dict) -> bool:
-    return r.get("type") in OPEN_TYPES or bool(re.search(r"\b(porch|deck|patio|stoop|veranda)\b", (r.get("name") or "").lower()))
+    return r.get("type") in OPEN_TYPES or bool(re.search(r"\b(porch|deck|patio|stoop|veranda|carport)\b", (r.get("name") or "").lower()))
 
 
 def _side_seg(r: dict, wall: str) -> tuple:
