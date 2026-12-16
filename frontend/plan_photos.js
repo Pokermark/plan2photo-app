@@ -35,6 +35,8 @@
     '<label class="btnlink">Choose sketch<input type="file" id="ppSketch" accept="image/*" hidden></label></span><div class="ppthumbs" id="ppSketchThumb"></div></div>' +
     '<label class="pmfield"><span>Measurements you know (optional) - e.g. living room 14x18, kitchen 12x13, ceiling 9 ft</span>' +
     '<textarea id="ppMeas" rows="2" maxlength="1000"></textarea></label>' +
+    '<p class="fine pphint" id="ppHint"><b>Help accuracy:</b> if you know one measurement, type it above - the overall width of the house ' +
+    '(e.g. overall width 40 ft) or one room (e.g. living room 14x18). All the other sizes are scaled from it. Optional, never required.</p>' +
     '<label class="pmfield"><span>Plan name (optional)</span><input id="ppName" maxlength="120" autocomplete="off"></label>' +
     '<div class="pmacts"><button type="button" id="ppGo" class="primary">Draw the plan</button><span class="fine" id="ppBusy" role="status"></span></div>' +
     '<div id="ppResult"></div><h3>Earlier plans for this job</h3><div id="ppList" class="pmlist"></div><p class="fine" id="ppInfo"></p>';
@@ -79,7 +81,7 @@
     S.photos.forEach(f => fd.append("photos", f, f.name || "photo.jpg"));
     if (S.sketch) fd.append("sketch", S.sketch, S.sketch.name || "sketch.jpg");
     fd.append("measurements", $c("#ppMeas").value.trim()); fd.append("name", $c("#ppName").value.trim());
-    S.busy = true; $c("#ppGo").disabled = true; $c("#ppBusy").textContent = "Reading the photos and drawing the plan - this takes about a minute...";
+    S.busy = true; $c("#ppGo").disabled = true; $c("#ppBusy").textContent = "Reading the photos and drawing the plan - this takes about a minute or two...";
     try {
       const r = await api("/v1/plan-photos", { method: "POST", body: fd });
       S.current = r; toast("Plan drawn"); show(); refreshList();
