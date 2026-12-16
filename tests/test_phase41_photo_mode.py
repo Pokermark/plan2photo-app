@@ -51,11 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-<<<<<<< HEAD
-    assert h["status"] == "ok" and h["version"].startswith("8.59")
-=======
-    assert h["status"] == "ok" and h["version"].startswith("8.58")
->>>>>>> d768656 (v8.58.0: photo mode health test accepts version 8.58)
+    assert h["status"] == "ok" and h["version"].startswith("8.60")
 
 
 def test_start_revise_label_save_full(client):
