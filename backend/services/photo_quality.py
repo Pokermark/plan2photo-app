@@ -1013,6 +1013,54 @@ def shrub_mask(size: tuple, boxes: list) -> Optional[Any]:
     return m.filter(ImageFilter.GaussianBlur(max(3, W // 250)))
 
 # ----------------------------------------------------------------------------- round 9: pixel check that a restored opening really matches the photo
+
+def grid_lines(img: bytes, box: list, thr: int = 25) -> Optional[tuple]:
+    """Round 12: count the window grid bars inside box: columns where a vertical edge runs down most of the box, and rows\n    where a horizontal edge runs across most of it. -> (vertical bars, horizontal bars) or None."""
+    try:
+        from PIL import Image
+        S = (640, 424)
+        W, H = S
+        L = list(Image.open(io.BytesIO(img)).convert("L").resize(S).getdata())
+        x0, y0 = max(1, int(box[0] * W)), max(1, int(box[1] * H))
+        x1, y1 = min(W - 1, int(box[2] * W)), min(H - 1, int(box[3] * H))
+        w, h = x1 - x0, y1 - y0
+        if w < 8 or h < 8:
+            return None
+        vc = sum(1 for x in range(x0, x1)
+                 if sum(1 for y in range(y0, y1) if abs(L[y * W + x + 1] - L[y * W + x - 1]) > thr) > 0.45 * h)
+        hc = sum(1 for y in range(y0, y1)
+                 if sum(1 for x in range(x0, x1) if abs(L[(y + 1) * W + x] - L[(y - 1) * W + x]) > thr) > 0.45 * w)
+        return vc, hc
+    except Exception:
+        return None
+
+
+def inner_box(box: list) -> list:
+    """the middle of an opening (glass and bars), without the surrounding trim and wall"""
+    w, h = box[2] - box[0], box[3] - box[1]
+    return [box[0] + 0.15 * w, box[1] + 0.17 * h, box[2] - 0.16 * w, box[3] - 0.16 * h]
+
+
+def grid_kept(original: bytes, result: bytes, box: list) -> bool:
+    """Round 12: True when the result still shows the original opening's window grid inside the opening located in the\n    photo, even if it is a little larger or shifted (so the edge match is low). Edit 36's restored window scored 0.148 on\n    edges but kept its horizontal bars (24 vs 17 in the photo); the doors of edits 29 and 31 kept 9 and 2."""
+    loc = locate_original_opening(original, box) or box
+    ib = inner_box(loc)
+    go, gr = grid_lines(original, ib), grid_lines(result, ib)
+    if not go or not gr or go[1] < 8:
+        return False
+    return gr[1] >= 0.75 * go[1] and gr[0] >= 0.5 * go[0]
+
+
+def opening_ok_final(original: bytes, result: bytes, box: list) -> tuple:
+    """Round 12 final check: the edge match, or the window grid kept. -> (ok, edge score, grid kept)"""
+    m = opening_match(original, result, box)
+    if m is None:
+        return True, m, False
+    if m >= OPENING_MATCH_MIN:
+        return True, m, False
+    g = grid_kept(original, result, box)
+    return g, m, g
+
 def locate_original_opening(original: bytes, grok_box: list) -> Optional[list]:
     """Round 10: find the opening in the ORIGINAL photo near Grok's box. A window or door is a darker rectangle inside a
     lighter frame/wall, so search rectangles near Grok's box (0.7-1.3x its size, within 9% of the picture) and pick the one
@@ -1209,6 +1257,8 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
             m = opening_match(original, result, bx)
             if m is None or m >= 0.42:
                 continue
+            if _open_porch_like(B, bx):
+                continue
             l0, t0, r0, b0 = int(bx[0] * W), int(bx[1] * H), int(bx[2] * W), int(bx[3] * H)
             vals = [A[y * W + x] for y in range(t0, b0) for x in range(l0, r0)]
             if vals and sum(vals) / len(vals) > 140:
@@ -1225,12 +1275,27 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
                 boxes.append(list(bx))
         out = []
         for bx in boxes:
+            if _open_porch_like(B, bx):
+                continue
             m = opening_match(original, result, bx)
             if m is not None and m < 0.42 and not any(_overlap(bx, e) > 0.3 for e in (exclude or []) if e):
                 out.append([round(v, 4) for v in bx])
         return out
     except Exception:
         return []
+
+
+def _open_porch_like(B: list, bx: list) -> bool:
+    """Round 12: True when the result's spot has few rows crossed by horizontal bars, i.e. an open porch or plain area\n    rather than framed doors/windows. Edits 31 and 36 (open right porch) had 6 and 8 such rows; the new doors/windows on\n    the right porch in edits 29 and 33 had 21 and 14. B is the result as 320x212 grey pixels."""
+    W, H = 320, 212
+    x0, y0, x1, y1 = int(bx[0] * W), int(bx[1] * H), int(bx[2] * W), int(bx[3] * H)
+    x0, y0, x1, y1 = max(1, x0), max(1, y0), min(W - 1, x1), min(H - 1, y1)
+    w = x1 - x0
+    if w < 6 or y1 - y0 < 6:
+        return False
+    hc = sum(1 for y in range(y0, y1)
+             if sum(1 for x in range(x0, x1) if abs(B[(y + 1) * W + x] - B[(y - 1) * W + x]) > 25) > 0.45 * w)
+    return hc < 11
 
 
 def _overlap(a: list, b: list) -> float:

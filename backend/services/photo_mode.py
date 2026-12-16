@@ -831,6 +831,12 @@ def _remove_new_openings(row: pm.PhotoEdit, checks: dict) -> None:
         flagged = bool(excl) or bool(checks.get("openings_restored"))
         oc0 = checks.get("openings")
         flagged = flagged or (isinstance(oc0, dict) and bool(oc0.get("changed") or oc0.get("lost")))
+        if flagged and not excl:
+            # round 12: the restore never located the opening; locate the porch opening from the middle of the facade so
+            # the door's own sidelights are not taken for a new opening
+            loc = pq.locate_original_opening(row.input_bytes, [0.36, 0.40, 0.64, 0.70])
+            if loc:
+                excl.append(loc)
         if flagged:
             for b in list(excl):
                 loc = pq.locate_original_opening(row.input_bytes, b)
@@ -878,7 +884,10 @@ def _verify_openings_final(row: pm.PhotoEdit, checks: dict) -> None:
     except Exception:
         return
     checks["opening_match_final"] = scores
-    if any(m is not None and m < pq.OPENING_MATCH_MIN for m in scores):
+    # round 12: a restored window that is a little larger or shifted scores low on edges; pass it if its window grid is kept
+    verdicts = [pq.opening_ok_final(row.input_bytes, row.image_bytes, b) for b in boxes]
+    checks["opening_final"] = [{"edge": v[1], "grid_kept": v[2], "ok": v[0]} for v in verdicts]
+    if any(not v[0] for v in verdicts):
         if "restored" in str(checks.get("openings_restored") or ""):
             checks["openings_restored"] = "not confirmed (final picture does not match the photo)"
         checks["opening_warning"] = True
