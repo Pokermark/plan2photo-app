@@ -370,7 +370,7 @@ def test_field_page_manifest_icons_and_worker(anon):
     sw = anon.get("/field-sw.js")
     assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
     assert sw.headers["service-worker-allowed"] == "/field" and sw.headers["cache-control"] == "no-cache"
-    assert 'const VERSION = "co-field-v8.59.0"' in sw.text
+    assert 'const VERSION = "co-field-v8.60.0"' in sw.text
     # a field-only login with no session can't read anything: the page itself holds no data
     assert anon.get("/v1/field/jobs").status_code == 401
 
@@ -385,7 +385,7 @@ def test_field_worker_caches_exist_and_update_like_the_main_app(anon):
     js = (FRONTEND / "field.js").read_text()
     assert 'register("/field-sw.js", { scope: "/field", updateViaCache: "none" })' in js and "controllerchange" in js
     main = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.59.0"' in main
+    assert 'const VERSION = "co-shell-v8.60.0"' in main
     assert 'startsWith("co-field-")' in main                                            # the main worker never wipes the field caches
     assert '"/field"' in main and '"/tabbar.js"' in main
 

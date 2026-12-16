@@ -1,4 +1,4 @@
-"""v8.56.0: the page and files a tester (or other outside login) receives contain no Calhoun name, logo file
+"""v8.58.0: the page and files a tester (or other outside login) receives contain no Calhoun name, logo file
 reference or hidden company-screen text. Staff still get the full page with the Calhoun & Co logo."""
 import re
 from pathlib import Path
@@ -46,7 +46,7 @@ def _as(email, pw, monkeypatch):
 
 
 def test_tester_locked_out_of_contractor_ops_pages(login, monkeypatch):
-    """v8.56.0 (Mark): testers get no Contractor Ops pages for now, Field, legal and docs pages included."""
+    """v8.58.0 (Mark): testers get no Contractor Ops pages for now, Field, legal and docs pages included."""
     owner = login("owner")
     email, pw = _mk_tester(owner)
     c = _as(email, pw, monkeypatch)

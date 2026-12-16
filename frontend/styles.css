@@ -78,6 +78,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   main{padding:18px 18px 40px}.cards{grid-template-columns:repeat(4,1fr)}.grid2{grid-template-columns:1fr 1fr}
   #toast{bottom:30px}
   #tab-receipts.active,#tab-timesheets.active{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  /* v8.58.0: 1fr = minmax(auto,1fr); the crew pin table (min-width 520px) made the Timesheets columns wider than the screen on tablets */
+  #tab-timesheets.active{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#tab-timesheets.active>.panel{min-width:0;max-width:100%}
   #tab-receipts .panel:last-child{grid-column:1/-1}
 }
 @media (max-width:480px){.brand small{display:none}.brand strong{font-size:15px}#companySelect{max-width:48vw;font-size:14px}}
@@ -272,9 +274,9 @@ button.chtr:hover,button.chtr:focus{opacity:1;border-color:var(--line);color:var
 .geobox button.geoHere{align-self:end;min-height:46px}
 .mapctl{display:flex;gap:8px;align-items:center}.mapctl select{width:auto;min-height:40px;padding:6px 10px}
 .maplegend{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
-.crewmap{height:380px;max-width:100%;border-radius:12px;border:1px solid var(--line);overflow:hidden;contain:paint;isolation:isolate;background:var(--sunk);z-index:0}
+.crewmap{height:380px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;position:relative;border-radius:12px;border:1px solid var(--line);overflow:hidden;contain:paint;isolation:isolate;background:var(--sunk);z-index:0}
 .crewmap[hidden]{display:none}
-table.crewtable{min-width:520px}.crewtable td,.crewtable th{text-align:left!important;white-space:normal;vertical-align:top}
+table.crewtable{min-width:520px}#crewMapPanel .tablewrap{max-width:100%}.crewtable td,.crewtable th{text-align:left!important;white-space:normal;vertical-align:top}
 .leaflet-container{font:14px/1.35 system-ui,sans-serif}
 @media (max-width:640px){.crewmap{height:300px}}
 

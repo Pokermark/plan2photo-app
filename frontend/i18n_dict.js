@@ -141,6 +141,9 @@ window.I18N_DICT = {
 "toast.pickJob": "Elija primero una obra"
 },
 "phrases": {
+"Showing your own punches.": "Mostrando solo sus propias marcaciones.",
+"outside a geofence": "fuera de la zona de la obra",
+"Time on the clock": "Tiempo en el reloj",
 "Tap or click any": "Toque o haga clic en cualquier",
 "underlined number": "número subrayado",
 "to see the records behind it. Tap a record to see its receipt, invoice or document.": "para ver los registros detrás. Toque un registro para ver su recibo, factura o documento.",
@@ -3392,7 +3395,7 @@ window.I18N_DICT = {
 [
 "^(.+) · (\\d+) active jobs? without a jobsite location.*$",
 "",
-"{1} · {2} obra(s) activa(s) sin ubicación de la obra (asígnela en Configuración › Editar obra)"
+"{t1} · {2} obra(s) activa(s) sin ubicación de la obra (asígnela en Configuración › Editar obra)"
 ],
 [
 "^(\\d+) on the clock · (\\d+) active jobs without a jobsite location \\(set it under Setup › Edit Job\\)$",

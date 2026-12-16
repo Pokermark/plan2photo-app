@@ -1,4 +1,4 @@
-"""v8.56.0: Bids (list, due-soon flags, invited subs and quotes, outcomes, won -> job) and the assistant's pay-rate change
+"""v8.58.0: Bids (list, due-soon flags, invited subs and quotes, outcomes, won -> job) and the assistant's pay-rate change
 (old / new / effective date card, Confirm, audit trail, payroll.setup only)."""
 from datetime import datetime, timedelta
 from pathlib import Path

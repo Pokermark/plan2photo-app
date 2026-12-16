@@ -6,6 +6,12 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.60.0 - Timesheets layout on tablets, Spanish on the time clock and Field app, steadier logo tests (Dec 16, 2026)
+
+- Timesheets: on tablets (about 760-1100 px wide) the Time Clock card and the right-hand panels ran off the right edge, because the crew pin table (min-width 520 px) kept the left column wide. The two columns can now shrink, and the pin table scrolls inside its own box. The Crew Map is kept within its panel on phone and desktop.
+- Spanish: example text inside text boxes (textarea placeholders) is now translated, including the Field app daily log, note, clock-location excuse and Ask boxes. The Crew Map note ("0 on the clock ...") is now fully in Spanish, plus "Showing your own punches." and "outside a geofence".
+- Tests: the Calhoun logo browser tests wait for the page instead of fixed delays, use their own Chrome profile, and retry once if Chrome fails to start.
+
 ## v8.56.0 - Bids, and pay-rate changes from Ask AI (Dec 16, 2026)
 
 - New Bids tab (estimating rights): each bid has the project, owner / GC, due date and time (Central), linked estimate and amount, the subs invited (invited, bidding, declined, quote received with amount) and the outcome (pending, won, lost, no-bid). Bids due within 72 hours are highlighted, past-due ones flagged. A won bid offers 'Turn into a job' - through its estimate when one is linked (budget lines and MS tax by contract type), otherwise a new job with the chosen job number and commercial / residential type.

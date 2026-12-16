@@ -1,4 +1,4 @@
-"""v8.56.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
+"""v8.58.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
 testers never get it (they keep only Plan2Photo). Runs headless Chrome against a local server when Chrome is installed."""
 import json
 import os
@@ -19,11 +19,11 @@ DRIVER = r"""
 const [,, who, cookie, base, port] = process.argv;
 const { spawn } = require("node:child_process");
 (async () => {
-  const prof = "/workspace/photo-mode-round13/shots/pytest-chrome-" + port;
+  const prof = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "co-logo-chrome-"));
   const chrome = spawn(process.env.CHROME_BIN, ["--headless=new", "--no-sandbox", "--disable-gpu", "--user-data-dir=" + prof, "--remote-debugging-port=" + port, "about:blank"]);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   let targets;
-  for (let i = 0; i < 40; i++) { try { targets = await (await fetch("http://127.0.0.1:" + port + "/json")).json(); break; } catch { await sleep(500); } }
+  for (let i = 0; i < 240; i++) { try { targets = await (await fetch("http://127.0.0.1:" + port + "/json")).json(); break; } catch { await sleep(500); } }
   const page = targets.find(t => t.type === "page");
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(r => ws.onopen = r);
@@ -33,18 +33,24 @@ const { spawn } = require("node:child_process");
   const ev = async expr => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
   await send("Network.enable"); await send("Page.enable");
   await send("Network.setCookie", { name: "co_session", value: cookie, domain: "127.0.0.1", path: "/" });
+  // v8.58.0: wait for conditions (up to a limit) instead of fixed sleeps, so a busy machine doesn't flake
+  const until = async (expr, ms) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { try { v = await ev(expr); if (v) return v; } catch (e) {} await sleep(250); } return v; };
   await send("Page.navigate", { url: base + "/" });
-  await sleep(6000);
-  await ev("(() => { const b = document.querySelector('[data-tab=rendering]'); if (b) b.click(); return !!b; })()");
-  await sleep(2500);
+  await until("document.readyState === 'complete' && !!document.body.dataset.role", 60000);
+  await sleep(1000);
+  await until("(() => { const b = document.querySelector('[data-tab=rendering]'); if (b) b.click(); return !!b; })()", 30000);
+  await sleep(1500);
   const vis = sel => "[...document.querySelectorAll('" + sel + " img.calhoun-screen-logo')].some(i => i.offsetWidth > 0)";
   const out = {};
+  if (who !== "tester") await until(vis("#tab-rendering"), 30000);
   out.rendering = await ev(vis("#tab-rendering"));
   await ev("(() => { const b=[...document.querySelectorAll('button, label')].find(x => /photo mode/i.test(x.textContent)); if (b) b.click(); return !!b; })()");
-  await sleep(2000);
+  await sleep(1000);
+  if (who !== "tester") await until(vis("#pmCard"), 30000);
   out.photo = await ev(vis("#pmCard"));
   await ev("(() => { const b=[...document.querySelectorAll('button, label')].find(x => /plan from photos/i.test(x.textContent)); if (b) b.click(); return !!b; })()");
-  await sleep(2000);
+  await sleep(1000);
+  if (who !== "tester") await until(vis("#ppCard"), 30000);
   out.plan = await ev(vis("#ppCard"));
   out.anyLogoImg = await ev("[...document.images].some(i => /calhoun/i.test(i.getAttribute('src') || '') && i.offsetWidth > 0)");
   out.calhounText = await ev("/calhoun/i.test(document.body.innerText) || [...document.images].some(i => /calhoun/i.test(i.alt || '') && i.offsetWidth > 0)");
@@ -52,6 +58,7 @@ const { spawn } = require("node:child_process");
   out.locked = await ev("/does not have access to this app/.test(document.body.innerText)");
   console.log(JSON.stringify(out));
   ws.close(); chrome.kill();
+  try { require("node:fs").rmSync(prof, { recursive: true, force: true }); } catch (e) {}
 })().catch(e => { console.error(e); process.exit(1); });
 """
 
@@ -97,9 +104,20 @@ def _views(tmp_path, who, username, password):
         drv = tmp_path / "driver.cjs"
         drv.write_text(DRIVER)
         cport = str(_free_port())
-        r = subprocess.run(["node", str(drv), who, cookie, base, cport], env=env, capture_output=True, text=True, timeout=120)
-        assert r.returncode == 0, r.stderr
-        return json.loads(r.stdout.strip().splitlines()[-1])
+        # v8.58.0: one retry if Chrome itself failed to start or timed out (never hides a wrong logo result)
+        last = None
+        for attempt in range(2):
+            try:
+                r = subprocess.run(["node", str(drv), who, cookie, base, cport], env=env, capture_output=True, text=True, timeout=300)
+            except subprocess.TimeoutExpired as e:
+                last = f"driver timed out: {e}"
+                cport = str(_free_port())
+                continue
+            if r.returncode == 0:
+                return json.loads(r.stdout.strip().splitlines()[-1])
+            last = r.stderr
+            cport = str(_free_port())
+        raise AssertionError(last)
     finally:
         srv.terminate()
         srv.wait(timeout=10)
@@ -122,5 +140,5 @@ def test_staff_sees_calhoun_logo_on_rendering_and_photo_mode(tmp_path):
 @pytest.mark.skipif(not CHROME or not shutil.which("node"), reason="needs Chrome and node")
 def test_tester_sees_no_calhoun_logo_or_name(tmp_path):
     v = _views(tmp_path, "tester", "tester-logo-test@example.com", "Tester-Pass-1")
-    # v8.56.0 (Mark): testers are locked out of Contractor Ops pages entirely; they see a neutral Plan2Photo notice
+    # v8.58.0 (Mark): testers are locked out of Contractor Ops pages entirely; they see a neutral Plan2Photo notice
     assert v.get("locked") and not v["anyLogoImg"] and not v["calhounText"], v

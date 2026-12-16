@@ -1,4 +1,4 @@
-"""v8.56.0: edit 38 - the opening restore runs after the landscaping and shrub passes, and is re-run at the end when the
+"""v8.58.0: edit 38 - the opening restore runs after the landscaping and shrub passes, and is re-run at the end when the
 final check fails. Uses the saved live edit 38 pictures (porch window turned into doors, restore said 'restored')."""
 from pathlib import Path
 from types import SimpleNamespace

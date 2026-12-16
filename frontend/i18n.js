@@ -79,8 +79,13 @@
     if (out === null) out = trEs(v);
     if (out !== v) { TX.set(n, { en: v, es: out }); n.nodeValue = out; } else if (rec) TX.delete(n);
   }
+  function skipAttrs(el) {                                  /* v8.58.0: a textarea's typed text stays as written, but its placeholder / aria-label / title are translated */
+    if (el.nodeName !== "TEXTAREA") return skipEl(el);
+    if (el.hasAttribute("data-no-i18n") || el.getAttribute("translate") === "no") return true;
+    return skipEl(el.parentNode);
+  }
   function doAttrs(el, only) {
-    if (skipEl(el)) return;
+    if (skipAttrs(el)) return;
     var list = only ? [only] : ATTRS, rec = AT.get(el) || {};
     list.forEach(function (a) {
       if (!el.hasAttribute(a)) return;
@@ -99,9 +104,9 @@
     if (!root) return;
     if (root.nodeType === 3) return doText(root);
     if (root.nodeType !== 1 && root.nodeType !== 11) return;
-    if (root.nodeType === 1) { if (skipEl(root)) return; doAttrs(root); }
+    if (root.nodeType === 1) { if (skipAttrs(root)) return; doAttrs(root); }
     var tw = document.createTreeWalker(root, 1 | 4, null), n;
-    while ((n = tw.nextNode())) { if (n.nodeType === 3) doText(n); else if (!skipEl(n)) doAttrs(n); }
+    while ((n = tw.nextNode())) { if (n.nodeType === 3) doText(n); else if (!skipAttrs(n)) doAttrs(n); }
   }
   function restore(root) {
     var tw = document.createTreeWalker(root, 1 | 4, null), n;

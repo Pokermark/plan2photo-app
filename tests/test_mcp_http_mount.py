@@ -107,7 +107,7 @@ def test_other_routes_still_work_with_mcp_mounted(fresh_client, monkeypatch):
     with fresh_client as c:
         assert c.get("/health").status_code == 200
         assert c.get("/").status_code == 200
-        spec = c.get("/openapi.json", headers={"X-API-Key": KEY})   # v8.56.0: docs need staff sign-in or the API key
+        spec = c.get("/openapi.json", headers={"X-API-Key": KEY})   # v8.58.0: docs need staff sign-in or the API key
         assert spec.status_code == 200
         s = spec.json()
         schemes = s["components"]["securitySchemes"]
