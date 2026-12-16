@@ -1,0 +1,126 @@
+"""v8.51.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
+testers never get it (they keep only Plan2Photo). Runs headless Chrome against a local server when Chrome is installed."""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+
+DRIVER = r"""
+const [,, who, cookie, base, port] = process.argv;
+const { spawn } = require("node:child_process");
+(async () => {
+  const prof = "/workspace/photo-mode-round13/shots/pytest-chrome-" + port;
+  const chrome = spawn(process.env.CHROME_BIN, ["--headless=new", "--no-sandbox", "--disable-gpu", "--user-data-dir=" + prof, "--remote-debugging-port=" + port, "about:blank"]);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let targets;
+  for (let i = 0; i < 40; i++) { try { targets = await (await fetch("http://127.0.0.1:" + port + "/json")).json(); break; } catch { await sleep(500); } }
+  const page = targets.find(t => t.type === "page");
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise(r => ws.onopen = r);
+  let id = 0; const pending = {};
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending[m.id]) { pending[m.id](m); delete pending[m.id]; } };
+  const send = (method, params = {}) => new Promise(r => { const i = ++id; pending[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
+  const ev = async expr => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
+  await send("Network.enable"); await send("Page.enable");
+  await send("Network.setCookie", { name: "co_session", value: cookie, domain: "127.0.0.1", path: "/" });
+  await send("Page.navigate", { url: base + "/" });
+  await sleep(6000);
+  await ev("(() => { const b = document.querySelector('[data-tab=rendering]'); if (b) b.click(); return !!b; })()");
+  await sleep(2500);
+  const vis = sel => "[...document.querySelectorAll('" + sel + " img.calhoun-screen-logo')].some(i => i.offsetWidth > 0)";
+  const out = {};
+  out.rendering = await ev(vis("#tab-rendering"));
+  await ev("(() => { const b=[...document.querySelectorAll('button, label')].find(x => /photo mode/i.test(x.textContent)); if (b) b.click(); return !!b; })()");
+  await sleep(2000);
+  out.photo = await ev(vis("#pmCard"));
+  await ev("(() => { const b=[...document.querySelectorAll('button, label')].find(x => /plan from photos/i.test(x.textContent)); if (b) b.click(); return !!b; })()");
+  await sleep(2000);
+  out.plan = await ev(vis("#ppCard"));
+  out.anyLogoImg = await ev("[...document.images].some(i => /calhoun/i.test(i.getAttribute('src') || '') && i.offsetWidth > 0)");
+  out.calhounText = await ev("/calhoun/i.test(document.body.innerText) || [...document.images].some(i => /calhoun/i.test(i.alt || '') && i.offsetWidth > 0)");
+  out.role = await ev("document.body.dataset.role || ''");
+  console.log(JSON.stringify(out));
+  ws.close(); chrome.kill();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def _free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def _views(tmp_path, who, username, password):
+    port = _free_port()
+    env = dict(os.environ, CONTRACTOR_OPS_DATA_DIR=str(tmp_path), CONTRACTOR_OPS_DATABASE_URL=f"sqlite:///{tmp_path / 'logo.db'}",
+               CONTRACTOR_OPS_AUTH_REQUIRED="true", CONTRACTOR_OPS_TEMP_LOGIN_ROLLOUT="false", CHROME_BIN=CHROME)
+    env.pop("CONTRACTOR_OPS_API_KEY", None)
+    subprocess.run([sys.executable, "-m", "backend.seed"], cwd=ROOT, env=env, check=True, capture_output=True)
+    srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.api.main:app", "--port", str(port)], cwd=ROOT, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(60):
+            try:
+                urllib.request.urlopen(base + "/health", timeout=2)
+                break
+            except Exception:
+                time.sleep(0.5)
+        import http.cookiejar
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+        def post(path, body):
+            req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            return json.loads(op.open(req, timeout=20).read())
+
+        post("/v1/auth/login", {"username": "owner@demo.local", "password": "Demo-Owner-2026"})
+        if who == "tester":
+            post("/v1/render-feedback/testers", {"email": username, "name": "Logo tester", "password": password})
+            jar.clear()
+            post("/v1/auth/login", {"username": username, "password": password})
+        cookie = next(c.value for c in jar if c.name == "co_session")
+        drv = tmp_path / "driver.cjs"
+        drv.write_text(DRIVER)
+        cport = str(_free_port())
+        r = subprocess.run(["node", str(drv), who, cookie, base, cport], env=env, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    finally:
+        srv.terminate()
+        srv.wait(timeout=10)
+
+
+def test_logo_script_is_loaded_and_excludes_testers():
+    html = (ROOT / "frontend" / "index.html").read_text()
+    assert "/calhoun_screen_logo.js" in html
+    js = (ROOT / "frontend" / "calhoun_screen_logo.js").read_text()
+    assert 'role === "tester"' in js and "calhoun-logo.svg" in js
+
+
+@pytest.mark.skipif(not CHROME or not shutil.which("node"), reason="needs Chrome and node")
+def test_staff_sees_calhoun_logo_on_rendering_and_photo_mode(tmp_path):
+    v = _views(tmp_path, "owner", "owner@demo.local", "Demo-Owner-2026")
+    assert v["role"] == "owner"
+    assert v["rendering"] and v["photo"] and v["plan"], v
+
+
+@pytest.mark.skipif(not CHROME or not shutil.which("node"), reason="needs Chrome and node")
+def test_tester_sees_no_calhoun_logo_or_name(tmp_path):
+    v = _views(tmp_path, "tester", "tester-logo-test@example.com", "Tester-Pass-1")
+    assert v["role"] == "tester"
+    assert not v["rendering"] and not v["photo"] and not v["plan"], v
+    assert not v["anyLogoImg"] and not v["calhounText"], v

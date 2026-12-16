@@ -269,13 +269,13 @@ def test_frontend_spanish_version_and_hook():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="tab-rendering"' in html and 'data-perm="renders.view"' in html and "/rendering.js" in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.50.0" in sw and '"/rendering.js"' in sw
+    assert "co-shell-v8.51.0" in sw and '"/rendering.js"' in sw
     d = (FRONTEND / "i18n_dict.js").read_text()
     for en, es in (("Make Draft", "Hacer borrador"), ("Current draft", "Borrador actual"), ("Render log", "Registro de renderizados"),
                    ("✓ Approve & make Final", "✓ Aprobar y hacer versión final")):
         assert f'"{en}": "{es}"' in d
     from backend import __version__
-    assert __version__ == "8.50.0"
+    assert __version__ == "8.51.0"
     src = (ROOT / "backend" / "services" / "ai_assistant.py").read_text()
     assert "from . import ai_render" in src and "Nothing is registered for it yet" not in src
     from backend.services.security import ITEM_RIGHT
