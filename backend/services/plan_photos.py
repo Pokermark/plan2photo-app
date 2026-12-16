@@ -69,6 +69,11 @@ PROMPT = (
     "(south); the street / front of the house is the BOTTOM (south) unless the photos show otherwise. Rooms that share a wall "
     "must touch exactly (no gaps, no overlaps). Only include rooms you can see or reasonably infer (a hall linking rooms is OK). "
     "If only one room is shown, plan just that room.\n"
+    "Porches, decks and stoops: include them as rooms with type porch or deck, and put each one on the side of the house "
+    "where the photos show it - the front porch on the BOTTOM (south), a back porch on the top. Say in notes which side each "
+    "porch is on and what you saw there.\n"
+    "Front door: list it as a door to 'exterior'. Front doors swing INTO the house.\n"
+    "For every room size, prefer a scale you can name (a door, window, counter or the user's measurement); say which in notes.\n"
     "Answer with ONE JSON object only, no prose:\n"
     '{{"rooms": [{{"name": "Living Room", "type": one of {types}, "x": 0, "y": 0, "width": 14.0, "depth": 18.0, '
     '"ceiling_ft": 9, "basis": "measured" (given by the user or written on the sketch) | "scaled" (from a door, counter or '
@@ -235,28 +240,147 @@ def _wall_len(room: dict, wall: str) -> float:
     return room["width"] if wall in ("N", "S") else room["depth"]
 
 
-def compute_walls(rooms: list[dict]) -> list[dict]:
-    segs = []
-    for r in rooms:
-        x0, y0, x1, y1 = r["x"], r["y"], r["x"] + r["width"], r["y"] + r["depth"]
-        segs += [(x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)]
-    out, seen = [], set()
-    for s in segs:
-        key = tuple(round(v, 1) for v in s)
-        if key in seen:
+
+OPEN_TYPES = ("porch", "deck", "patio", "stoop")
+
+
+def is_open(r: dict) -> bool:
+    return r.get("type") in OPEN_TYPES or bool(re.search(r"\b(porch|deck|patio|stoop|veranda)\b", (r.get("name") or "").lower()))
+
+
+def _side_seg(r: dict, wall: str) -> tuple:
+    x0, y0, x1, y1 = r["x"], r["y"], r["x"] + r["width"], r["y"] + r["depth"]
+    return {"N": (x0, y0, x1, y0), "S": (x0, y1, x1, y1), "W": (x0, y0, x0, y1), "E": (x1, y0, x1, y1)}[wall]
+
+
+def _on_line(a: tuple, b: tuple) -> bool:
+    """Two axis-aligned segments lie on the same line."""
+    if abs(a[1] - a[3]) < 0.01 and abs(b[1] - b[3]) < 0.01:
+        return abs(a[1] - b[1]) < 0.08
+    if abs(a[0] - a[2]) < 0.01 and abs(b[0] - b[2]) < 0.01:
+        return abs(a[0] - b[0]) < 0.08
+    return False
+
+
+def _shared_len(a: tuple, b: tuple) -> float:
+    if abs(a[1] - a[3]) < 0.01:
+        return max(0.0, min(max(a[0], a[2]), max(b[0], b[2])) - max(min(a[0], a[2]), min(b[0], b[2])))
+    return max(0.0, min(max(a[1], a[3]), max(b[1], b[3])) - max(min(a[1], a[3]), min(b[1], b[3])))
+
+
+def _door_seg(rooms: dict, d: dict) -> Optional[tuple]:
+    r = rooms.get(d["room"])
+    if not r:
+        return None
+    a, b, _ = _opening_line(r, d["wall"], d["offset"], d["width"])
+    return (a[0], a[1], b[0], b[1])
+
+
+def _neighbor_across(rooms: list[dict], r: dict, wall: str) -> Optional[dict]:
+    seg = _side_seg(r, wall)
+    best, bl = None, 0.3
+    for o in rooms:
+        if o is r or o["id"] == r["id"]:
             continue
-        seen.add(key)
-        x1, y1, x2, y2 = s
-        shared = 0
-        for t in segs:
-            if t is s:
-                continue
-            if abs(y1 - y2) < 0.01 and abs(t[1] - t[3]) < 0.01 and abs(t[1] - y1) < 0.05:
-                shared += max(0.0, min(x2, t[2]) - max(x1, t[0])) > 0.5
-            elif abs(x1 - x2) < 0.01 and abs(t[0] - t[2]) < 0.01 and abs(t[0] - x1) < 0.05:
-                shared += max(0.0, min(y2, t[3]) - max(y1, t[1])) > 0.5
-        out.append({"x1": round(x1, 2), "y1": round(y1, 2), "x2": round(x2, 2), "y2": round(y2, 2),
-                    "kind": "interior" if shared else "exterior"})
+        opp = {"N": "S", "S": "N", "E": "W", "W": "E"}[wall]
+        os_ = _side_seg(o, opp)
+        if _on_line(seg, os_):
+            L = _shared_len(seg, os_)
+            if L > bl:
+                best, bl = o, L
+    return best
+
+
+def normalize_doors(plan: dict) -> None:
+    """Round 2: one symbol per doorway (drop the same door listed from both rooms / twice on one wall), and exterior doors
+    swing INTO the house. Doors into a porch / deck keep their own side."""
+    rooms = {r["id"]: r for r in plan["rooms"]}
+    kept: list[dict] = []
+    for d in plan["doors"]:
+        seg = _door_seg(rooms, d)
+        if seg is None:
+            continue
+        dup = None
+        for k in kept:
+            ks = _door_seg(rooms, k)
+            if ks and _on_line(seg, ks) and _shared_len(seg, ks) > 0.5 * min(d["width"], k["width"]):
+                dup = k
+                break
+        if dup is None:
+            kept.append(d)
+    for i, d in enumerate(kept):
+        d["id"] = f"d{i + 1}"
+        r = rooms[d["room"]]
+        nb = _neighbor_across(plan["rooms"], r, d["wall"])
+        d["exterior"] = nb is None
+        if nb is None:
+            d["swing"] = "in"                      # front / exterior doors swing in, so the swing never leaves the plan
+        elif is_open(nb) and not is_open(r):
+            d["to"] = nb["name"]
+    plan["doors"] = kept
+
+
+def place_porches(plan: dict, front_side: str = "S") -> None:
+    """Round 2: a porch / deck drawn on the side opposite the front is moved to the front side (mirror across the house's
+    middle) unless other rooms already sit there. Open sides get a flag for dashed drawing."""
+    rooms = plan["rooms"]
+    porches = [r for r in rooms if is_open(r)]
+    for pr in porches:
+        others = [r for r in rooms if r is not pr]
+        if not others:
+            continue
+        top = min(r["y"] for r in others)
+        bot = max(r["y"] + r["depth"] for r in others)
+        on_north = pr["y"] + pr["depth"] <= top + 0.1
+        on_south = pr["y"] >= bot - 0.1
+        if front_side == "S" and on_north and not on_south:
+            pr["y"] = round(bot, 2)
+            pr["moved_to_front"] = True
+            for d in plan["doors"]:
+                if d["room"] == pr["id"]:
+                    d["wall"] = {"N": "S", "S": "N"}.get(d["wall"], d["wall"])
+    if any(p.get("moved_to_front") for p in porches):
+        resolve_overlaps(rooms)
+
+
+def compute_walls(rooms: list[dict]) -> list[dict]:
+    """Wall pieces. Each straight line is cut at every corner, so a wall that is shared along part of its length keeps the
+    rest. kind: exterior, interior, or open (a porch / deck edge that no enclosed room shares - drawn dashed)."""
+    out = []
+    for horiz in (True, False):
+        lines: dict = {}
+        for r in rooms:
+            x0, y0, x1, y1 = r["x"], r["y"], r["x"] + r["width"], r["y"] + r["depth"]
+            o = is_open(r)
+            if horiz:
+                for y in (y0, y1):
+                    lines.setdefault(round(y, 1), []).append((x0, x1, o))
+            else:
+                for x in (x0, x1):
+                    lines.setdefault(round(x, 1), []).append((y0, y1, o))
+        for c, ivs in lines.items():
+            cuts = sorted({round(v, 2) for a, b, _ in ivs for v in (a, b)})
+            pieces = []
+            for lo, hi in zip(cuts, cuts[1:]):
+                if hi - lo < 0.05:
+                    continue
+                mid = (lo + hi) / 2
+                owners = [o for a, b, o in ivs if a - 0.01 <= mid <= b + 0.01]
+                if not owners:
+                    continue
+                if any(not o for o in owners):
+                    kind = "interior" if len(owners) > 1 else "exterior"
+                else:
+                    kind = "interior" if len(owners) > 1 else "open"
+                if pieces and pieces[-1][2] == kind and abs(pieces[-1][1] - lo) < 0.01:
+                    pieces[-1][1] = hi
+                else:
+                    pieces.append([lo, hi, kind])
+            for lo, hi, kind in pieces:
+                if horiz:
+                    out.append({"x1": round(lo, 2), "y1": c, "x2": round(hi, 2), "y2": c, "kind": kind})
+                else:
+                    out.append({"x1": c, "y1": round(lo, 2), "x2": c, "y2": round(hi, 2), "kind": kind})
     return out
 
 
@@ -296,6 +420,7 @@ def clean_plan(raw: dict, measurements: str = "") -> dict:
         for r in rooms:
             r["ceiling_ft"] = meas["ceiling_ft"]
     resolve_overlaps(rooms)
+    front = str(raw.get("front_side") or "S").strip().upper()[:1]
 
     def room_ref(v) -> Optional[dict]:
         s = str(v or "").strip().lower()
@@ -330,23 +455,26 @@ def clean_plan(raw: dict, measurements: str = "") -> dict:
                          "stories": int(_f(ex.get("stories"), 1, 4, 1) or 1), "roof": str(ex.get("roof") or "")[:20]},
             "notes": [str(x)[:200] for x in (raw.get("notes") or [])[:20]] + applied,
             "unclear": [str(x)[:200] for x in (raw.get("unclear") or [])[:20]],
+            "front_side": front if front in "NSEW" else "S",
             "disclaimer": DISCLAIMER}
+    place_porches(plan, plan["front_side"])
     return finish_plan(plan)
 
 
 def finish_plan(plan: dict) -> dict:
     rooms = plan["rooms"]
-    plan["walls"] = compute_walls(rooms)
-    x1 = max(r["x"] + r["width"] for r in rooms)
-    y1 = max(r["y"] + r["depth"] for r in rooms)
-    plan["footprint"] = {"width_ft": round(x1, 2), "depth_ft": round(y1, 2),
-                         "area_sqft": round(sum(r["width"] * r["depth"] for r in rooms), 1)}
     for d in plan["doors"] + plan["windows"]:            # keep openings on their wall after an edit
         r = next((x for x in rooms if x["id"] == d["room"]), None)
         if r:
             L = _wall_len(r, d["wall"])
             d["width"] = round(min(d["width"], L), 2)
             d["offset"] = round(max(0.0, min(d["offset"], L - d["width"])), 2)
+    normalize_doors(plan)
+    plan["walls"] = compute_walls(rooms)
+    x1 = max(r["x"] + r["width"] for r in rooms)
+    y1 = max(r["y"] + r["depth"] for r in rooms)
+    plan["footprint"] = {"width_ft": round(x1, 2), "depth_ft": round(y1, 2),
+                         "area_sqft": round(sum(r["width"] * r["depth"] for r in rooms), 1)}
     return plan
 
 
@@ -379,6 +507,7 @@ def apply_edits(plan: dict, edits: list) -> dict:
     if not plan["rooms"]:
         raise ops.ValidationError("A plan needs at least one room")
     resolve_overlaps(plan["rooms"])
+    place_porches(plan, plan.get("front_side") or "S")
     return finish_plan(plan)
 
 
@@ -417,6 +546,9 @@ def primitives(plan: dict, title: str = "") -> dict:
     for r in rooms:
         prims.append(("rect", P(r["x"], r["y"]), P(r["x"] + r["width"], r["y"] + r["depth"]), "#fbfaf6"))
     for w in plan["walls"]:
+        if w["kind"] == "open":
+            prims.append(("dash", P(w["x1"], w["y1"]), P(w["x2"], w["y2"]), "#1d1d1d", 2.5))
+            continue
         prims.append(("line", P(w["x1"], w["y1"]), P(w["x2"], w["y2"]), "#1d1d1d", 7 if w["kind"] == "exterior" else 4))
     byid = {r["id"]: r for r in rooms}
     for o in plan["windows"]:
@@ -485,6 +617,9 @@ def to_svg(plan: dict, title: str = "") -> str:
         elif k == "line":
             (ax, ay), (bx, by), col, wd = p[1], p[2], p[3], p[4]
             out.append(f'<line x1="{ax:.1f}" y1="{ay:.1f}" x2="{bx:.1f}" y2="{by:.1f}" stroke="{col}" stroke-width="{wd}" stroke-linecap="square"/>')
+        elif k == "dash":
+            (ax, ay), (bx, by), col, wd = p[1], p[2], p[3], p[4]
+            out.append(f'<line x1="{ax:.1f}" y1="{ay:.1f}" x2="{bx:.1f}" y2="{by:.1f}" stroke="{col}" stroke-width="{wd}" stroke-dasharray="10 6"/>')
         elif k == "arc":
             (hx, hy), rad, (sx, sy), (ex, ey), col = p[1], p[2], p[3], p[4], p[5]
             a1 = math.atan2(sy - hy, sx - hx)
@@ -536,6 +671,14 @@ def to_png(plan: dict, title: str = "") -> bytes:
             d.rectangle([S(p[1]), S(p[2])], fill=p[3])
         elif k == "line":
             d.line([S(p[1]), S(p[2])], fill=p[3], width=max(1, int(round(p[4] * ss))))
+        elif k == "dash":
+            (ax, ay), (bx, by), col, wd = p[1], p[2], p[3], p[4]
+            L = math.hypot(bx - ax, by - ay)
+            n = max(1, int(L / 16))
+            for i in range(n):
+                t0, t1 = i / n, min(1.0, (i + 0.62) / n)
+                d.line([(ax + (bx - ax) * t0) * ss, (ay + (by - ay) * t0) * ss, (ax + (bx - ax) * t1) * ss, (ay + (by - ay) * t1) * ss],
+                       fill=col, width=max(1, int(round(wd * ss))))
         elif k == "arc":
             (hx, hy), rad, (sx, sy), (ex, ey), col = p[1], p[2], p[3], p[4], p[5]
             a1 = math.degrees(math.atan2(sy - hy, sx - hx))
