@@ -519,6 +519,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - GET /v1/photo-mode/edits/{edit_id}/image - The picture (JPEG). ?before=1 the uploaded photo; ?label=0/1 override the label; ?download=1 to save it [needs: signed in]
 - GET /v1/photo-mode/options - Photo mode: is it connected, the model + license, price per image, modes, color areas and colors [needs: signed in]
 - PATCH /v1/photo-mode/edits/{edit_id} - Turn the 'Virtually staged' label on or off {label: true|false} [needs: signed in]
+- POST /v1/photo-mode/analyze - Round 2: read a photo (multipart 'photo') with Grok and suggest the room type and the fixed features that must stay [needs: signed in]
 - POST /v1/photo-mode/edits - Upload a room / house photo (multipart 'photo') + mode (stage | remodel | exterior), instructions, colors (JSON list of {area, name, hex}), room (living room, kitchen...), keep (things that must stay), label (Virtually staged on/off). Returns the queued edit; poll GET /edits/{id} [needs: signed in]
 - POST /v1/photo-mode/edits/{edit_id}/full - Make the full-resolution copy of a finished draft (up to 1536 px on the long side, the photo's own shape) [needs: signed in]
 - POST /v1/photo-mode/edits/{edit_id}/revise - Edit by typing: {changes} -> a NEW draft made from this finished picture with only that change [needs: signed in]
