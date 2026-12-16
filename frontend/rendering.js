@@ -153,6 +153,10 @@
   });
 
   function renderFields(values) {
+    R.paint = {};                                                                 // v8.67.0
+    if (values && values._paint && typeof values._paint === "object") Object.keys(values._paint).forEach(k => {
+      if (typeof values[k] === "string" && /^#[0-9A-Fa-f]{6}$/.test(values[k])) R.paint[k] = { hex: values[k], label: String(values._paint[k]) };
+    });
     const sc = scene();
     $("#rnSceneDesc").textContent = sc ? sc.description : "";
     if (!sc) { fieldsBox.innerHTML = ""; return; }
@@ -169,9 +173,10 @@
             const same = opts.find(o => o.hex && String(o.hex).toUpperCase() === String(cur).toUpperCase());
             if (same) cur = same.value;
           }
+          const paintLab = values && values._paint && typeof values._paint === "object" ? values._paint[f.name] : null;   // v8.67.0
           if (cur && !opts.some(o => String(o.value) === String(cur))) {
             const card = R.scheme && schemesFor(sc).find(y => y.key === R.scheme);          // v8.26.1: a palette's own color name
-            const nm = card && card.labels && card.labels[f.name];
+            const nm = paintLab || (card && card.labels && card.labels[f.name]);
             opts.unshift({ value: cur, label: nm ? nm + " (" + String(cur) + ")" : String(cur), hex: HEXRE.test(String(cur)) ? String(cur) : null });
           }
           input = swatchField(f, opts, cur); wrap = "div";
@@ -180,10 +185,13 @@
             (f.max != null ? ' max="' + f.max + '"' : "") + ' step="' + (f.step || 1) + '" inputmode="decimal">';
         } else {
           const opts = (f.options || []).slice();
-          if (f.kind === "color" && cur && !opts.some(o => o.value === cur)) opts.unshift({ value: cur, label: String(cur) });
+          const paintLab2 = values && values._paint && typeof values._paint === "object" ? values._paint[f.name] : null;   // v8.67.0
+          if (f.kind === "color" && cur && !opts.some(o => o.value === cur)) opts.unshift({ value: cur, label: paintLab2 ? paintLab2 + " (" + String(cur) + ")" : String(cur) });
           input = '<select data-f="' + f.name + '">' + opts.map(o => '<option value="' + esc(o.value == null ? "" : String(o.value)) + '"' +
             (String(o.value) === String(cur) || (o.value == null && cur == null) ? " selected" : "") + ">" + esc(o.label) + "</option>").join("") + "</select>";
+          if (f.kind === "color") input += paintSearch(f.name);
         }
+        if (withSw && f.kind === "color") input += paintSearch(f.name);
         return "<" + wrap + ' class="rnfield" title="' + esc(f.help || "") + '"><span' + (withSw ? ' id="sw-' + f.name + '-l"' : "") + ">" + esc(f.label) + "</span>" + input +
           (f.kind === "number" && f.min != null && f.name !== "seed" ? '<small class="fine">' + f.min + " - " + f.max + "</small>" : "") + "</" + wrap + ">";
       }).join("") + "</div></fieldset>").join("");
@@ -204,8 +212,94 @@
   function collect() {
     const out = {};
     $$("[data-f]", fieldsBox).forEach(el => { if (el.value !== "") out[el.dataset.f] = el.value; });
+    const paint = {};                                                            // v8.67.0: brand labels of picked paint colors
+    Object.keys(R.paint || {}).forEach(k => { const pl = R.paint[k]; if (pl && out[k] && String(out[k]).toUpperCase() === pl.hex.toUpperCase()) paint[k] = pl.label; });
+    if (Object.keys(paint).length) out._paint = paint;
     return out;
   }
+
+  /* v8.67.0: paint brand color search (Sherwin-Williams, Benjamin Moore, Behr) under every color field. Type a brand and a
+     number or name ("SW 7029", "Sherwin-Williams Agreeable Gray", "BM HC-172"); pick a result to use that color. The list is
+     the app's own static copy (/v1/paint-colors); nothing calls a paint company's site. */
+  const PAINT_NOTE = "Screen colors are close but not exact. Always check a real paint chip.";
+  function paintSearch(name) {
+    return '<div class="pntbox" data-pnt="' + esc(name) + '"><input type="search" class="pntin" autocomplete="off" placeholder="Paint color: SW 7029, BM HC-172, Behr..." aria-label="Search paint brand colors for ' + esc(name.replace(/_/g, " ")) + '">' +
+      '<div class="pntres" role="listbox" hidden></div><div class="pntpicked" hidden></div><small class="fine pntnote">' + PAINT_NOTE + "</small></div>";
+  }
+  function paintRow(c, i) {
+    return '<button type="button" role="option" class="pntopt" data-i="' + i + '"><i class="swchip" style="background:' + esc(c.hex) + '"></i>' +
+      '<span class="pntname">' + esc(c.name) + '</span><span class="pntcode">' + esc(c.short + " " + c.code) + '</span></button>';
+  }
+  function paintShow(box, list, msg) {
+    const res = $(".pntres", box);
+    box._list = list || [];
+    res.innerHTML = (list && list.length ? list.map(paintRow).join("") : '<div class="pntmsg">' + esc(msg || "No matching paint color.") + "</div>");
+    res.hidden = false;
+  }
+  function paintPick(box, c) {
+    const name = box.dataset.pnt, fld = fieldsBox.querySelector('[data-f="' + name + '"]');
+    if (!fld || !c) return;
+    R.paint = R.paint || {}; R.paint[name] = { hex: c.hex, label: c.label };
+    const text = c.label + " (" + c.hex + ")";
+    if (fld.tagName === "SELECT") {
+      let o = [...fld.options].find(x => String(x.value).toUpperCase() === c.hex.toUpperCase());
+      if (!o) { o = new Option(text, c.hex); fld.insertBefore(o, fld.firstChild); }
+      else o.textContent = text;
+      fld.value = o.value;
+      const sw = fld.closest(".swpick");
+      if (sw) {
+        let b = [...sw.querySelectorAll(".swopt")].find(x => String(x.dataset.v).toUpperCase() === c.hex.toUpperCase());
+        if (!b) {
+          b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "option"); b.className = "swopt"; b.tabIndex = -1;
+          b.dataset.v = c.hex; $(".swlist", sw).insertBefore(b, $(".swlist", sw).firstChild);
+        }
+        b.innerHTML = '<i class="swchip" style="background:' + esc(c.hex) + '" aria-hidden="true"></i><span class="swlabel">' + esc(text) + "</span>";
+        sw.querySelectorAll(".swopt").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+        $(".swbtn", sw).innerHTML = b.querySelector(".swchip").outerHTML + '<span class="swlabel">' + esc(text) + '</span><span class="swcaret" aria-hidden="true">&#9662;</span>';
+      }
+    }
+    fld.dispatchEvent(new Event("change", { bubbles: true }));
+    const pk = $(".pntpicked", box);
+    pk.innerHTML = '<i class="swchip" style="background:' + esc(c.hex) + '"></i><span>' + esc(c.label) + " (" + esc(c.hex) + ")</span>";
+    pk.hidden = false;
+    $(".pntin", box).value = c.label;
+    $(".pntres", box).hidden = true;
+  }
+  let pntTimer = null;
+  fieldsBox.addEventListener("input", ev => {
+    const inp = ev.target.closest(".pntin"); if (!inp) return;
+    const box = inp.closest(".pntbox"), q = inp.value.trim();
+    clearTimeout(pntTimer);
+    if (!q) { $(".pntres", box).hidden = true; return; }
+    pntTimer = setTimeout(async () => {
+      try {
+        const r = await api("/v1/paint-colors?q=" + encodeURIComponent(q) + "&limit=12");
+        if (inp.value.trim() !== q) return;
+        const mt = r.match;
+        paintShow(box, r.results, mt && mt.status === "not_found" ? mt.message : "No matching paint color. Try a brand and number, like SW 7029.");
+      } catch (e) { paintShow(box, [], "Paint color search isn't available right now."); }
+    }, 180);
+  });
+  fieldsBox.addEventListener("keydown", ev => {
+    const inp = ev.target.closest(".pntin"); if (!inp) return;
+    const box = inp.closest(".pntbox");
+    if (ev.key === "Enter") { ev.preventDefault(); const b = $(".pntopt", box); if (b) paintPick(box, box._list[+b.dataset.i]); }
+    else if (ev.key === "Escape") $(".pntres", box).hidden = true;
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); const b = $(".pntopt", box); if (b) b.focus(); }
+  });
+  fieldsBox.addEventListener("click", ev => {
+    const o = ev.target.closest(".pntopt");
+    if (o) { const box = o.closest(".pntbox"); paintPick(box, box._list[+o.dataset.i]); return; }
+    const sw = ev.target.closest(".swopt, .swbtn");
+    if (ev.target.closest(".swopt")) {                                            // a normal swatch replaces a paint pick
+      const pick = ev.target.closest(".swpick"), f = pick && pick.dataset.sw;
+      if (f && R.paint) delete R.paint[f];
+    }
+  });
+  fieldsBox.addEventListener("change", ev => {
+    const f = ev.target.dataset && ev.target.dataset.f;
+    if (f && R.paint && R.paint[f] && String(ev.target.value).toUpperCase() !== R.paint[f].hex.toUpperCase()) delete R.paint[f];
+  });
 
   async function loadOptions() {
     try { R.opts = await api("/v1/renders/options"); } catch (e) { R.opts = { ok: false, message: e.message, scenes: [], not_supported: [] }; }

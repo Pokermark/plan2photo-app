@@ -61,6 +61,12 @@ def _hex_rgb(h: str) -> tuple[int, int, int]:
 def resolve_color(value: Any, service_named: dict) -> tuple[str, Optional[str], str]:
     """-> (value for the service, note or None, words for the summary). Raises ValidationError when it can't be a color."""
     raw = str(value or "").strip()
+    from . import paint_colors as pc                                              # v8.67.0: "SW 7029", "BM HC-172", "Behr ..."
+    hit = pc.lookup(raw)
+    if hit and hit["status"] == "found":
+        return hit["hex"], None, f"{hit['label']} ({hit['hex']})"
+    if hit and hit["status"] == "not_found":
+        raise ops.ValidationError(hit["message"])
     k = _key(raw).replace(" color", "").replace(" colour", "").strip()
     m = _HEX.match(raw.replace(" ", ""))
     if m:
@@ -242,7 +248,7 @@ def field_catalog(raw: dict, scene_type: str) -> dict:
         elif k == "choice":
             f["choices"] = [v for v in _enum(d) if v is not None]
         elif k == "color":
-            f["accepts"] = "any color name (e.g. sage green, dark bronze) or #RRGGBB"
+            f["accepts"] = "any color name (e.g. sage green, dark bronze), a paint brand color (e.g. SW 7029, Sherwin-Williams Agreeable Gray, BM HC-172, Behr N520-1) or #RRGGBB"
         at = _applies_to(desc, types) if tf and name != tf else None
         if at:
             f["only_for"] = {tf: at}
@@ -401,6 +407,8 @@ def normalize(raw: dict, scene_type: str, options: Optional[dict]) -> dict:
             out[name] = val
             shown[name] = words
             notes += [n] if n else []
+            if words.startswith(("SW ", "BM ", "Behr ")) and " (" in words:     # v8.67.0: keep the brand label with the draft
+                out.setdefault("_paint", {})[name] = words.rsplit(" (", 1)[0]
     return {"options": out, "notes": notes, "dropped": dropped, "shown": shown}
 
 

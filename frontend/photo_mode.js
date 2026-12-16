@@ -57,6 +57,8 @@
     '<label class="pmfield"><span>Things in the photo that must stay (filled in automatically from the photo - edit if needed)</span><input id="pmKeep" maxlength="300" autocomplete="off"></label>' +
     '<div class="pmgrid"><label class="pmfield"><span>Color for</span><select id="pmArea"></select></label>' +
     '<label class="pmfield"><span>Color</span><select id="pmColor"></select></label></div>' +
+    '<div class="pmbrand"><input type="search" id="pmPaint" autocomplete="off" placeholder="Or a paint color: SW 7029, BM HC-172, Behr..." aria-label="Search paint brand colors">' +
+    '<div class="pntres" id="pmPaintRes" role="listbox" hidden></div><small class="fine pntnote">Screen colors are close but not exact. Always check a real paint chip.</small></div>' +
     '<div class="pmacts"><button type="button" id="pmAddColor">+ Add color</button><span class="fine">Optional, up to 10.</span></div>' +
     '<div class="pmcolors" id="pmColors"></div>' +
     '<div class="pmacts"><button type="button" id="pmGo" class="primary big">Make picture</button><span class="fine" id="pmBusy" role="status"></span></div>' +
@@ -115,6 +117,32 @@
     const sel = $c("#pmColor"), area = $c("#pmArea").value;
     P.colors = P.colors.filter(c => c.area !== area).concat([{ area, name: sel.options[sel.selectedIndex].text, hex: sel.value }]);
     drawColors();
+  });
+  // v8.67.0: paint brand colors (Sherwin-Williams, Benjamin Moore, Behr) for Photo mode
+  let pmPaintList = [], pmPaintTimer = null;
+  $c("#pmPaint").addEventListener("input", () => {
+    const q = $c("#pmPaint").value.trim(), res = $c("#pmPaintRes");
+    clearTimeout(pmPaintTimer);
+    if (!q) { res.hidden = true; return; }
+    pmPaintTimer = setTimeout(async () => {
+      try {
+        const r = await api("/v1/paint-colors?q=" + encodeURIComponent(q) + "&limit=12");
+        pmPaintList = r.results || [];
+        res.innerHTML = pmPaintList.length ? pmPaintList.map((c, i) => '<button type="button" role="option" class="pntopt" data-pi="' + i + '"><i class="swchip" style="background:' +
+          esc(c.hex) + '"></i><span class="pntname">' + esc(c.name) + '</span><span class="pntcode">' + esc(c.short + " " + c.code) + "</span></button>").join("") :
+          '<div class="pntmsg">' + esc(r.match && r.match.status === "not_found" ? r.match.message : "No matching paint color. Try a brand and number, like SW 7029.") + "</div>";
+        res.hidden = false;
+      } catch (e) { res.innerHTML = '<div class="pntmsg">Paint color search isn\'t available right now.</div>'; res.hidden = false; }
+    }, 180);
+  });
+  $c("#pmPaintRes").addEventListener("click", e => {
+    const b = e.target.closest(".pntopt"); if (!b) return;
+    const c = pmPaintList[+b.dataset.pi]; if (!c) return;
+    if (P.colors.length >= 10) return toast("Up to 10 colors", true);
+    const area = $c("#pmArea").value;
+    P.colors = P.colors.filter(x => x.area !== area).concat([{ area, name: c.label, hex: c.hex }]);
+    drawColors();
+    $c("#pmPaintRes").hidden = true; $c("#pmPaint").value = c.label;
   });
   $c("#pmColors").addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (b) { P.colors.splice(+b.dataset.rm, 1); drawColors(); } });
 

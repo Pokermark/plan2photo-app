@@ -6,6 +6,14 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.67.0 - Paint brand colors (Dec 16, 2026)
+
+- Color fields and plain-language render requests accept paint brand colors: "Sherwin-Williams 7029", "SW 7029", "sherwin williams #5705", "SW Agreeable Gray", "Benjamin Moore HC-172", "BM Revere Pewter", "Behr N520-1". The render uses that color's hex.
+- The Rendering tab's color fields and Photo mode's color picker have a search box for paint colors. Results show a swatch, the color name and the brand code. A small note says: "Screen colors are close but not exact. Always check a real paint chip."
+- The brand label (for example "SW 7029 Agreeable Gray") is kept with the draft's options, so it shows again when the draft is reused.
+- An unknown brand color gets a friendly "I couldn't find that color" message instead of a guess.
+- The color lists are a static file (backend/assets/paint_colors.json): Sherwin-Williams 1,526, Benjamin Moore 3,907, Behr 4,658. Sources and licenses are in backend/assets/PAINT_COLORS_README.md.
+
 ## v8.66.0 - Bid proposal from a leveled bid, bid leveling polish on phones (Dec 16, 2026)
 
 - Bid leveling on phones (up to 759 px wide): the Pick and Sub / supplier columns stay fixed while the quote columns scroll sideways, and a "Scroll sideways for more columns" hint shows above each table.

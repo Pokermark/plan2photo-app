@@ -247,6 +247,40 @@ SURFACES = [
 ]
 
 
+PAINT_SURFACES = SURFACES[:0] + [
+    (r"\bwalls?\b|\bpared(?:es)?\b", ["siding_color", "facade_color", "wall_color"], "Walls"),
+    (r"\bfacade\b|\bfachada\b", ["facade_color", "siding_color"], "Facade"),
+    (r"\broof\b|\btecho\b", ["roof_color"], "Roof"),
+    (r"\baccent\b|\bawnings?\b", ["accent_color", "awning_color"], "Accent"),
+    (r"\bwainscot(?:ing)?\b", ["wainscot_color"], "Wainscot"),
+] + SURFACES
+
+
+def _paint_color(c: str, ctx, R) -> Optional[dict]:
+    """v8.67.0: "make the siding Sherwin-Williams 7029", "trim in SW Agreeable Gray", "walls BM HC-172", "Behr ..."."""
+    from . import paint_colors as pc
+    hit = pc.find_in_text(c)
+    if not hit:
+        return None
+    if hit["status"] != "found":
+        return {"note": hit["message"]}
+    rest = c[:hit["span"][0]] + " " + c[hit["span"][1]:]
+    target = None
+    for srx, fields, label in PAINT_SURFACES:
+        if rx(srx, rest):
+            target = (fields, label)
+            break
+    if target is None:                                   # no surface named: the main wall / siding color
+        target = (["siding_color", "facade_color", "wall_color", "cabinet_color"], "Walls")
+    fields, label = target
+    for f in fields:
+        if _has(ctx, f):
+            if str(_cur(ctx, f) or "").upper() == hit["hex"].upper():
+                return {"note": f"The {label.lower()} is already {hit['label']}."}
+            return _set(f, hit["hex"], f"{label}: {hit['label']} ({hit['hex']})", f"{label}: {hit['label']} ({hit['hex']})")
+    return {"note": f"This scene has no {label.lower()} color to change."}
+
+
 def _surface_color(c: str, ctx, R) -> Optional[dict]:
     for srx, fields, label in SURFACES:
         if not rx(srx, c):
@@ -463,6 +497,9 @@ def plain_clause(c0: str, ctx, R) -> Optional[dict]:
         if r:
             return r
     r = _fence(c, ctx, R)
+    if r:
+        return r
+    r = _paint_color(c, ctx, R)
     if r:
         return r
     r = _surface_color(c, ctx, R)

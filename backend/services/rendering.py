@@ -307,8 +307,10 @@ def clean_options(raw: dict, scene_type: str, opts: Optional[dict]) -> dict:
     props = (sc.get("json_schema") or {}).get("properties") or {}
     colors = set((raw.get("named_colors") or {}).keys())
     out: dict[str, Any] = {}
+    paint: dict[str, str] = {}
+    prev_paint = (opts or {}).get(PAINT_KEY) if isinstance((opts or {}).get(PAINT_KEY), dict) else {}
     for k, v in (opts or {}).items():
-        if k in CONTROLLED or v in ("", None):
+        if k in CONTROLLED or v in ("", None) or k == PAINT_KEY:
             continue
         d = props.get(k)
         if d is None:
@@ -333,16 +335,34 @@ def clean_options(raw: dict, scene_type: str, opts: Optional[dict]) -> dict:
         elif (d.get("type") == "string" or any(a.get("type") == "string" for a in d.get("anyOf") or [])) and k.endswith("_color"):
             s = str(v).strip()
             if s not in colors and not re.fullmatch(r"#[0-9A-Fa-f]{6}", s):
-                raise ops.ValidationError(f"{_words(k)}: pick a listed color or enter #RRGGBB")
+                from . import paint_colors as pc                                  # v8.67.0: paint brand colors
+                hit = pc.lookup(s) if not s.startswith("#") else None
+                if hit and hit["status"] == "found":
+                    out[k] = hit["hex"]
+                    paint[k] = hit["label"]
+                    continue
+                if hit and hit["status"] == "not_found":
+                    raise ops.ValidationError(f"{_words(k)}: {hit['message']}")
+                raise ops.ValidationError(f"{_words(k)}: pick a listed color, a paint brand color (like SW 7029) or enter #RRGGBB")
             out[k] = s
+            if s.startswith("#") and isinstance(prev_paint.get(k), str):        # a saved brand label stays while the hex is unchanged
+                from . import paint_colors as pc
+                lab = pc.lookup(prev_paint[k])
+                if lab and lab["status"] == "found" and lab["hex"].upper() == s.upper():
+                    paint[k] = lab["label"]
         else:
             raise ops.ValidationError(f"'{_words(k)}' can't be set from the Rendering tab")
+    if paint:
+        out[PAINT_KEY] = paint                                                   # kept with the draft; never sent to the service
     return out
+
+
+PAINT_KEY = "_paint"          # v8.67.0: {color field: "SW 7029 Agreeable Gray"} stored in the draft's options
 
 
 def stage_spec(raw: dict, scene_type: str, opts: dict, stage: str) -> dict:
     props = (_scene(raw, scene_type).get("json_schema") or {}).get("properties") or {}
-    return {**opts, **{k: v for k, v in STAGES[stage].items() if k in props}}
+    return {**{k: v for k, v in opts.items() if k != PAINT_KEY}, **{k: v for k, v in STAGES[stage].items() if k in props}}
 
 
 # ----------------------------------------------------------------------------- render jobs

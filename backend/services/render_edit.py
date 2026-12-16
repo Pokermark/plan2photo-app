@@ -220,6 +220,10 @@ def find_color(c: str, man: dict) -> Optional[str]:
     m = re.search(r"#[0-9a-fA-F]{6}\b", c)
     if m:
         return m.group(0).upper()
+    from . import paint_colors as pc                     # v8.67.0: paint brand colors ("SW 7029", "BM HC-172")
+    hit = pc.find_in_text(c)
+    if hit and hit["status"] == "found":
+        return hit["hex"]
     for name in sorted(COLORS, key=len, reverse=True):
         if re.search(r"\b" + re.escape(name) + r"\b", c):
             return COLORS[name]

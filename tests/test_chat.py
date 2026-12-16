@@ -406,7 +406,7 @@ def test_translate_rate_limit(login, fake_ai, monkeypatch):
 # ============================================================================= app wiring
 def test_version_tables_and_frontend_wiring(login):
     c = login("field")
-    assert c.get("/health").json()["version"] == "8.66.0"
+    assert c.get("/health").json()["version"] == "8.67.0"
     from backend.database import get_engine
     from sqlalchemy import inspect
     tables = set(inspect(get_engine()).get_table_names())
@@ -424,4 +424,4 @@ def test_version_tables_and_frontend_wiring(login):
                    "attachment_url", "New DM", "Direct Messages"):
         assert needle in js, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.66.0" in sw and "/chat.js" in sw
+    assert "co-shell-v8.67.0" in sw and "/chat.js" in sw

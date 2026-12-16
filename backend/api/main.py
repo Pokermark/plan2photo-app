@@ -1681,6 +1681,16 @@ def renders_options():
     return rendering.options()
 
 
+@v1.get("/paint-colors", tags=["renderings"], dependencies=[_RVIEW],
+        summary="v8.67.0: paint brand color lookup (Sherwin-Williams, Benjamin Moore, Behr) from the app's static color list")
+def paint_colors_search(q: str = "", brand: Optional[str] = None, limit: int = 20):
+    from ..services import paint_colors as pc
+    q = (q or "")[:80]
+    hit = pc.lookup(q) if q.strip() else None
+    return {"ok": True, "query": q, "results": pc.search(q, brand, max(1, min(int(limit or 20), 50))) if q.strip() else [],
+            "match": hit, "counts": pc.counts(), "brands": pc.BRANDS, "note": pc.NOTE}
+
+
 @v1.get("/renders", tags=["renderings"], dependencies=[_RVIEW], summary="A job's renderings (drafts and finals), newest first")
 def renders_list(p: P, db: DB, job_id: Optional[int] = None):
     return rendering.list_renders(db, p, job_id)
