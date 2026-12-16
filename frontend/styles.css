@@ -989,3 +989,12 @@ html,body{overflow-x:clip}
 #tfLogTable{table-layout:auto;width:100%}
 #tfLogTable td,#tfLogTable th{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 #tfLogTable td:nth-child(5){max-width:340px}
+
+/* v8.45.0: tester-only Plan2Photo wordmark; phones hide the brand text for company logins, testers keep the wordmark */
+.brand strong.p2pmark{letter-spacing:.2px;white-space:nowrap}
+@media (max-width:520px){body.tester-brand .topbar .brand>div{display:block}body.tester-brand .topbar .brand strong{font-size:15px}
+  body.tester-brand .topctl .userchip{max-width:84px}body.tester-brand .topctl .userchip b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+/* v8.45.0: long header user / project name on phones - one line, ellipsis */
+@media (max-width:760px){.topctl .userchip{min-width:0}.topctl .userchip b{display:block;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+/* v8.45.0: Photo mode result label checkbox - full-width tappable row on phones */
+@media (max-width:520px){.pmacts label.pmlabrow{flex:1 1 100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border:1px solid var(--line,#d8d8d8);border-radius:8px;box-sizing:border-box;cursor:pointer}.pmacts label.pmlabrow input{width:20px;height:20px;margin:0}}

@@ -42,6 +42,12 @@ const ROLE_LABEL = { owner: "Owner", pm: "Project Manager", bookkeeper: "Bookkee
 function showLogin(msg) {
   $("#loginView").hidden = false; document.body.classList.add("locked");
   $("#loginMsg").textContent = msg || ""; loadDemo();
+  /* v8.45.0: back to the neutral "Contractor Ops" sign-in screen after a tester signs out */
+  if (document.body.classList.contains("tester-brand")) {
+    document.body.classList.remove("tester-brand");
+    const bt = $(".topbar .brand strong"); if (bt) { bt.textContent = "Contractor Ops"; bt.classList.remove("p2pmark"); }
+    document.title = "Contractor Ops";
+  }
   window.dispatchEvent(new Event("co:signed-out"));
   setTimeout(() => $("#loginForm").elements.username.focus(), 50);
 }
@@ -104,6 +110,10 @@ function applyRole() {
     const logo = $(".brand img.plaque"); if (logo) logo.hidden = true;
     $("#companyName").textContent = "Rendering";
     $("#settingsBtn").hidden = true; $("#companySelect").hidden = true;
+    /* v8.45.0: tester-only branding - "Plan2Photo™" wordmark instead of "Contractor Ops" (owner/company logins unchanged) */
+    const bt = $(".topbar .brand strong"); if (bt) { bt.textContent = "Plan2Photo™"; bt.classList.add("p2pmark"); }
+    document.body.classList.add("tester-brand");
+    document.title = "Plan2Photo™";
   }
   window.dispatchEvent(new Event("co:signed-in"));
   if (me.kind === "user") {

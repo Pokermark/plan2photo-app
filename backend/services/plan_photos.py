@@ -390,32 +390,22 @@ def scale_to_overall(plan: dict, measurements: str) -> list[str]:
         r["x"] = round(mins[0] + (r["x"] - mins[0]) * f, 2)
         r["y"] = round(mins[1] + (r["y"] - mins[1]) * f, 2)
     apply_size_priors(rooms)
+    drawn = {r["id"]: (r["width"], r["depth"]) for r in rooms}
     for o in plan.get("doors", []) + plan.get("windows", []):
         o["offset"] = round(o["offset"] * f, 2)
     _fill_gaps_within_priors(rooms, before)
-    # keep the footprint at the user's overall size: stretch rooms that have no typical-size limit (living, porches...)
+    _limit_living(rooms, drawn)
+    # keep the footprint at the user's overall size. v8.45.0: leftover length is spread across gaps, halls and porches /
+    # carports first; living / family / great rooms have a soft limit (~26 ft per side) and only take what is left, and
+    # are stretched past it only when nothing else can absorb the rest (so the overall size is still met).
     for key, axis in (("width", 0), ("depth", 1)):
         want = ov[key]
         if not want:
             continue
-        lo = min(r["x"] if axis == 0 else r["y"] for r in rooms)
-        hi_rooms = [r for r in rooms if abs((r["x"] + r["width"] if axis == 0 else r["y"] + r["depth"]) - (lo + _extent(rooms)[axis])) < 0.05]
-        have = _extent(rooms)[axis]
-        short = want - have
+        short = want - _extent(rooms)[axis]
         if short <= 0.05:
             continue
-        size = "width" if axis == 0 else "depth"
-        free = [r for r in hi_rooms if _prior_max(r)[axis] == float("inf")] or []
-        if not free:
-            free = [r for r in rooms if _prior_max(r)[axis] == float("inf")]
-        if free:
-            g = max(free, key=lambda r: r[size])
-            edge = g[("x" if axis == 0 else "y")] + g[size]
-            g[size] = round(g[size] + short, 2)
-            for r in rooms:   # rooms beyond the stretched edge move along
-                kk = "x" if axis == 0 else "y"
-                if r is not g and r[kk] >= edge - 0.05:
-                    r[kk] = round(r[kk] + short, 2)
+        _spread_leftover(rooms, axis, short)
     notes.append(f"Positions and footprint scaled x{f:.3f} to your {said}; rooms kept to typical sizes")
     return notes
 
@@ -431,6 +421,111 @@ def _prior_max(r: dict) -> tuple:
         return (HALL_WIDE[1], float("inf")) if r["width"] <= r["depth"] else (float("inf"), HALL_WIDE[1])
     rng = SIZE_PRIORS.get(t) or (SIZE_PRIORS["bathroom"] if "bath" in name else None)
     return (rng[1], rng[1]) if rng else (float("inf"), float("inf"))
+
+
+LIVING_SOFT_MAX = 26.0   # v8.45.0: soft limit per side for living / family / great rooms when an overall size stretches the plan
+
+
+def _is_living(r: dict) -> bool:
+    t = (r.get("type") or "").lower()
+    name = (r.get("name") or "").lower()
+    return t in ("living", "family") or bool(re.search(r"\b(living|family|great)\s*room\b", name))
+
+
+def _is_hall(r: dict) -> bool:
+    t = r.get("type") or ""
+    name = (r.get("name") or "").lower()
+    return t != "entry" and (t == "hall" or bool(re.search(r"\b(hallway|corridor|gallery)\b", name)
+                                             or (re.search(r"\bhall\b", name) and "entry" not in name)))
+
+
+def _limit_living(rooms: list[dict], drawn: Optional[dict] = None) -> None:
+    """v8.45.0: closing the gaps left by scaling must not stretch a living / family / great room past the soft limit
+    (~26 ft per side). A side that grew past the limit (and past its drawn size) is cut back to max(drawn, 26); the space
+    it gives up becomes a gap, which the leftover step then shares out across gaps, halls and porches."""
+    for r in rooms:
+        if not _is_living(r) or r.get("basis") == "measured":
+            continue
+        for i, size in enumerate(("width", "depth")):
+            cap = LIVING_SOFT_MAX          # soft limit, even when the photo reading drew the living room larger
+            if r[size] > cap + 0.01:
+                r[size] = round(cap, 2)
+
+
+def _insert_along(rooms: list[dict], axis: int, cut: float, amount: float, grow: Optional[dict] = None) -> None:
+    """Add `amount` ft along the axis starting at `cut`: grow the absorber room `grow` (whose far edge is at `cut`), or
+    widen the gap that ends at `cut`; everything that starts at/after `cut` moves along by `amount`."""
+    if amount <= 0.005:
+        return
+    k, size = ("x", "width") if axis == 0 else ("y", "depth")
+    if grow is not None:
+        grow[size] = round(grow[size] + amount, 2)
+    for r in rooms:
+        if r is not grow and r[k] >= cut - 0.05:
+            r[k] = round(r[k] + amount, 2)
+
+
+def _spread_leftover(rooms: list[dict], axis: int, short: float) -> None:
+    """v8.45.0: distribute `short` ft of leftover length along one axis (0 = width, 1 = depth).
+    1) gaps between rooms, halls (along their length) and porches / carports / decks, in proportion to their length;
+    2) other rooms with no typical-size limit that are not living rooms (dining over its prior is not used);
+    3) living / family / great rooms, up to the soft limit of 26 ft per side;
+    4) whatever is still left: gaps / halls / porches again, else the living rooms (soft limit exceeded), else the
+       largest room on the far edge - so the footprint still reaches the user's overall size."""
+    k, size = ("x", "width") if axis == 0 else ("y", "depth")
+    # absorbers: (cut, weight, room or None for a gap)
+    def absorbers():
+        out = []
+        iv = sorted((r[k], r[k] + r[size]) for r in rooms)
+        merged = []
+        for a, b in iv:
+            if merged and a <= merged[-1][1] + 0.05:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        for i in range(len(merged) - 1):
+            g = merged[i + 1][0] - merged[i][1]
+            if g > 0.05:
+                out.append((merged[i + 1][0], max(g, 2.0), None))
+        for r in rooms:
+            if r.get("basis") == "measured":
+                continue
+            if is_open(r) or (_is_hall(r) and r[size] >= (r["depth"] if axis == 0 else r["width"])):
+                out.append((r[k] + r[size], max(r[size], 2.0), r))
+        return out
+
+    def spread(items, amount):
+        total = sum(w for _, w, _ in items)
+        if not items or total <= 0 or amount <= 0.005:
+            return amount
+        for cut, w, r in sorted(items, key=lambda t: t[0], reverse=True):   # far side first keeps earlier cuts valid
+            _insert_along(rooms, axis, cut, amount * w / total, r)
+        return 0.0
+
+    left = spread(absorbers(), short)
+    if left > 0.05:
+        free = [r for r in rooms if r.get("basis") != "measured" and not is_open(r) and not _is_living(r)
+                and not _is_hall(r) and _prior_max(r)[axis] == float("inf")]
+        if free:
+            g = max(free, key=lambda r: r[size])
+            _insert_along(rooms, axis, g[k] + g[size], left, g)
+            left = 0.0
+    if left > 0.05:
+        liv = [r for r in rooms if _is_living(r) and r.get("basis") != "measured" and r[size] < LIVING_SOFT_MAX]
+        liv.sort(key=lambda r: r[size], reverse=True)
+        for g in liv:
+            take = min(left, LIVING_SOFT_MAX - g[size])
+            _insert_along(rooms, axis, g[k] + g[size], take, g)
+            left -= take
+            if left <= 0.05:
+                break
+    if left > 0.05:
+        left = spread(absorbers(), left)
+    if left > 0.05:
+        liv = [r for r in rooms if _is_living(r) and r.get("basis") != "measured"]
+        pool = liv or rooms
+        g = max(pool, key=lambda r: r[size])
+        _insert_along(rooms, axis, g[k] + g[size], left, g)
 
 
 def _fill_gaps_within_priors(rooms: list[dict], before: list[dict]) -> None:

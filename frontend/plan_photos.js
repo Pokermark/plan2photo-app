@@ -99,7 +99,7 @@
     let h = '<h3>' + esc(r.name) + " (plan #" + r.id + ')</h3><p class="ppwarn"><b>' + esc(r.disclaimer) + "</b> - sizes are read from photos; check them before anyone builds from this.</p>" +
       '<img class="ppplan" alt="Floor plan" src="' + r.png_url + bust + '">' +
       '<div class="pmacts"><a class="btnlink" href="' + r.png_url + '?download=1">Download PNG</a><a class="btnlink" href="' + r.svg_url + '?download=1">Download SVG</a>' +
-      '<a class="btnlink" href="' + r.json_url + '" target="_blank" rel="noopener">Plan JSON</a></div>' +
+      '<a class="btnlink" href="' + r.json_url + '" target="_blank" rel="noopener">' + ((S.me && S.me.role === "tester") ? "Advanced: plan data" : "Plan JSON") + '</a></div>' +
       '<table class="pptable"><thead><tr><th>Room</th><th>Width ft</th><th>Depth ft</th><th>Basis</th><th></th></tr></thead><tbody>' +
       p.rooms.map(x => '<tr data-id="' + esc(x.id) + '"><td><input data-k="name" value="' + esc(x.name) + '" aria-label="Room name"></td>' +
         '<td><input type="number" step="0.25" min="2" max="80" data-k="width" value="' + x.width + '" aria-label="Width"></td>' +
