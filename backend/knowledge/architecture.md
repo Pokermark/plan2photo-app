@@ -148,6 +148,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - payroll_runs: period_start, period_end, check_date, frequency, cash_account, status, notes, created_by, finalized_by, finalized_at, created_at | links: company_id -> companies
 - payroll_settings: data, updated_at | links: company_id -> companies
 - payroll_tax_tables: jurisdiction, tax_year, data, source, confirmed, entered_by, updated_at | links: company_id -> companies
+- photo_edits: root_id, parent_id, stage, mode, instructions, room, keep, colors, prompt, seed, label, label_text, model, service_job_id, status, error, width, height... | links: company_id -> companies, job_id -> jobs
 - plan_sheets: sheet_number, title, discipline, revision_number, revision_label, stamp_status, prior_stamp_status, engineer_name, stamped_date, file_name, file_path, mime_type, file_size_bytes, file_bytes, is_current, notes, uploaded_by, created_at... | links: company_id -> companies, job_id -> jobs
 - punch_items: item_number, room_location, trade, csi_division, assigned_sub_name, description, priority, status, due_date, signed_off_by, signed_off_at, notes, created_by, created_at, updated_at | links: assigned_sub_id -> user_accounts, company_id -> companies, job_id -> jobs, photo_id -> job_photos, signoff_photo_id -> job_photos
 - qbo_connections: realm_id, company_name, environment, access_token_enc, refresh_token_enc, token_expires_at, auto_sync, skip_jobtread_bills, account_mappings_json, accounts_cache_json, last_synced_at, last_error, connected_by, created_at, updated_at | links: company_id -> companies
@@ -510,6 +511,18 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - POST /v1/payroll/runs/{run_id}/print - Print paychecks (numbers from the payroll cash account) and direct-deposit advices (PDF) [needs: payroll.enter,checks.print]
 - POST /v1/payroll/runs/{run_id}/recalc - Post Payroll Recalc [needs: payroll.enter]
 - PUT /v1/payroll/tax-tables/{jurisdiction}/{year} - Enter / replace a withholding table (fed or ms) for a year, with its source [needs: payroll.setup]
+
+## Architecture: API routes - photo mode
+- DELETE /v1/photo-mode/edits/{edit_id} - Remove a photo edit from the list [needs: signed in]
+- GET /v1/photo-mode/edits - Photo edits for a job (yours only for a tester), newest first [needs: signed in]
+- GET /v1/photo-mode/edits/{edit_id} - One photo edit (checks RunPod while it runs) [needs: signed in]
+- GET /v1/photo-mode/edits/{edit_id}/image - The picture (JPEG). ?before=1 the uploaded photo; ?label=0/1 override the label; ?download=1 to save it [needs: signed in]
+- GET /v1/photo-mode/options - Photo mode: is it connected, the model + license, price per image, modes, color areas and colors [needs: signed in]
+- PATCH /v1/photo-mode/edits/{edit_id} - Turn the 'Virtually staged' label on or off {label: true|false} [needs: signed in]
+- POST /v1/photo-mode/edits - Upload a room / house photo (multipart 'photo') + mode (stage | remodel | exterior), instructions, colors (JSON list of {area, name, hex}), room (living room, kitchen...), keep (things that must stay), label (Virtually staged on/off). Returns the queued edit; poll GET /edits/{id} [needs: signed in]
+- POST /v1/photo-mode/edits/{edit_id}/full - Make the full-resolution copy of a finished draft (up to 1536 px on the long side, the photo's own shape) [needs: signed in]
+- POST /v1/photo-mode/edits/{edit_id}/revise - Edit by typing: {changes} -> a NEW draft made from this finished picture with only that change [needs: signed in]
+- POST /v1/photo-mode/edits/{edit_id}/save - Save the finished picture (with its label setting) to the job's photos (category before_after) [needs: signed in]
 
 ## Architecture: API routes - photos
 - DELETE /v1/job-photos/{photo_id} - Delete a photo: owner, PM, or the person who sent it. [needs: photos.view]

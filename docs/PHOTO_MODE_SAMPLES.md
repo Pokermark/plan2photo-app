@@ -1,0 +1,8 @@
+# Photo mode sample inputs (Dec 15-16, 2026)
+
+All four are CC0 / public domain, found through Openverse (license filter cc0,pdm).
+
+- 01-empty-living-room.jpg: "Free empty living room image" — license CC0 (https://creativecommons.org/publicdomain/zero/1.0/); source https://www.rawpixel.com/image/5903577/photo-image-public-domain-house-living-room; creator not listed; file https://images.rawpixel.com/editor_1024/czNmcy1wcml2YXRlL3Jhd3BpeGVsX2ltYWdlcy93ZWJzaXRlX2NvbnRlbnQvbHIvcHg5OTYxMTctaW1hZ2Uta3d2dXBxMGIuanBn.jpg
+- 02-dated-kitchen.jpg: "Classic kitcne interior home" — license CC0 (https://creativecommons.org/publicdomain/zero/1.0/); source https://www.rawpixel.com/image/6035828/photo-image-public-domain-wooden-house; creator not listed; file https://images.rawpixel.com/editor_1024/czNmcy1wcml2YXRlL3Jhd3BpeGVsX2ltYWdlcy93ZWJzaXRlX2NvbnRlbnQvbHIvZnJraXRjaGVuX3Jvb21fdGFibGVfYXBhcnRtZW50LWltYWdlLWt5YmRkdmJ0LmpwZw.jpg
+- 03-house-exterior-bungalow.jpg: "Suburban housing, real estate" — license CC0 (https://creativecommons.org/publicdomain/zero/1.0/); source https://www.rawpixel.com/image/6023013/photo-image-public-domain-house-free; creator not listed; file https://images.rawpixel.com/editor_1024/czNmcy1wcml2YXRlL3Jhd3BpeGVsX2ltYWdlcy93ZWJzaXRlX2NvbnRlbnQvZnJoeWRlX3BhcmtfaG91c2VfMC1pbWFnZS1reWJiYXpxYy5qcGc.jpg
+- 04-house-exterior-colonial.jpg: "File:N Wayne PA HD 123 Poplar.JPG" — license CC0 (https://creativecommons.org/publicdomain/zero/1.0/deed.en); source https://commons.wikimedia.org/w/index.php?curid=23089511; creator Smallbones; file https://upload.wikimedia.org/wikipedia/commons/4/46/N_Wayne_PA_HD_123_Poplar.JPG

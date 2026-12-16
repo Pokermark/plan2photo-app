@@ -2,9 +2,9 @@
    Receipt / timesheet POSTs made while offline are queued in IndexedDB by the page (offline.js) and
    replayed when the connection comes back; this worker never replays writes itself. */
 "use strict";
-const VERSION = "co-shell-v8.30.0";
+const VERSION = "co-shell-v8.31.0";
 const API_CACHE = "co-api-v1";
-const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/drilldown.css", "/gl.css", "/payables.css", "/reports.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/gl.js", "/payables.js", "/payroll.js", "/security.js", "/drilldown.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js", "/reports.js", "/rendering.js", "/testers.js", "/takeoff.js", "/v828.js", "/first_login.js", "/password_eye.js", "/tabbar.js",
+const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", "/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/drilldown.css", "/gl.css", "/payables.css", "/reports.css", "/calhoun-logo.svg", "/app.js", "/setup.js", "/cos_subs.js", "/offline.js", "/ai_drawer.js", "/chat.js", "/crewmap.js", "/subportal.js", "/jobtread.js", "/photos.js", "/quickbooks.js", "/accounting.js", "/gl.js", "/payables.js", "/payroll.js", "/security.js", "/drilldown.js", "/estimating.js", "/compliance.js", "/aging_aia.js", "/field_ops.js", "/closeout.js", "/plans.js", "/reports.js", "/rendering.js", "/photo_mode.js", "/testers.js", "/takeoff.js", "/v828.js", "/first_login.js", "/password_eye.js", "/tabbar.js",
   "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Read-only lists the field needs offline (network-first, cached copy when offline)
 const CACHEABLE_API = [/^\/v1\/jobs$/, /^\/v1\/cost-codes$/, /^\/v1\/crew$/, /^\/v1\/employees$/, /^\/v1\/auth\/me$/,

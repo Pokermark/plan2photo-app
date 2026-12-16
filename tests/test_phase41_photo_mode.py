@@ -1,0 +1,152 @@
+"""v8.31.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from backend.api.main import app
+from backend.services import photo_mode as svc
+
+
+def _png(w=640, h=360, color=(200, 180, 160)):
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture()
+def client(seeded, monkeypatch):
+    monkeypatch.setenv("RUNPOD_API_KEY", "test-key-not-real")
+    calls = {"n": 0, "sizes": {}}
+
+    def fake_call(method, path, payload=None):
+        calls["n"] += 1
+        size = (payload or {}).get("input", {}).get("size", "1280*720")
+        w, h = map(int, size.split("*"))
+        url = f"https://image.runpod.ai/fake/{calls['n']}.jpg"
+        calls["sizes"][url] = (w, h)
+        return {"id": f"sync-{calls['n']}", "status": "COMPLETED", "delayTime": 10, "executionTime": 1000,
+                "output": {"result": url, "cost": 0.02}}
+
+    monkeypatch.setattr(svc, "_call", fake_call)
+    monkeypatch.setattr(svc, "_download", lambda url: _png(*calls["sizes"].get(url, (1280, 720)), color=(195, 175, 155)))
+    monkeypatch.setattr(svc, "structure_score", lambda a, b: 0.9)
+    return TestClient(app), calls
+
+
+def _job(c):
+    return c.get("/v1/jobs").json()[0]["id"]
+
+
+def test_options_and_health(client):
+    c, _ = client
+    o = c.get("/v1/photo-mode/options").json()
+    assert o["configured"] is True and o["model"] == "Qwen-Image-Edit-2511" and o["license"] == "Apache-2.0"
+    assert o["price_per_image_usd"] == 0.02
+    assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
+    assert o["draft_long_side"] == 1280 and o["full_long_side"] == 1536
+    h = c.get("/health").json()
+    assert h["status"] == "ok" and h["version"].startswith("8.31")
+
+
+def test_start_revise_label_save_full(client):
+    c, calls = client
+    jid = _job(c)
+    r = c.post("/v1/photo-mode/edits", data={"job_id": str(jid), "mode": "stage", "instructions": "gray sofa, oak table",
+               "colors": json.dumps([{"area": "Sofa / upholstery", "name": "Charcoal", "hex": "#3D3F41"}]), "label": "1", "seed": "7"},
+               files={"photo": ("r.png", _png(1600, 900), "image/png")})
+    assert r.status_code == 201, r.text
+    e = r.json()
+    assert e["status"] == "succeeded" and (e["width"], e["height"]) == (1280, 720)
+    assert e["cost_usd"] == 0.02 and e["label"] is True and e["structure_ok"] is True
+    assert c.get(f"/v1/photo-mode/edits/{e['id']}/image?before=1").status_code == 200
+    plain = c.get(f"/v1/photo-mode/edits/{e['id']}/image?label=0").content
+    labeled = c.get(f"/v1/photo-mode/edits/{e['id']}/image?label=1").content
+    assert plain != labeled
+    r2 = c.post(f"/v1/photo-mode/edits/{e['id']}/revise", json={"changes": "make the sofa navy"})
+    assert r2.status_code == 201 and r2.json()["parent_id"] == e["id"] and r2.json()["status"] == "succeeded"
+    assert c.patch(f"/v1/photo-mode/edits/{e['id']}", json={"label": False}).json()["label"] is False
+    s = c.post(f"/v1/photo-mode/edits/{e['id']}/save")
+    assert s.status_code == 201 and s.json()["photo"]["id"]
+    f = c.post(f"/v1/photo-mode/edits/{e['id']}/full")
+    assert f.status_code == 201, f.text
+    assert f.json()["stage"] == "full" and (f.json()["width"], f.json()["height"]) == (1536, 864)
+    lst = c.get(f"/v1/photo-mode/edits?job_id={jid}").json()
+    assert len(lst["edits"]) == 3 and lst["pending"] == 0
+    assert c.delete(f"/v1/photo-mode/edits/{r2.json()['id']}").status_code == 200
+    assert len(c.get(f"/v1/photo-mode/edits?job_id={jid}").json()["edits"]) == 2
+
+
+def test_structure_retry_keeps_best(client, monkeypatch):
+    c, _ = client
+    scores = iter([0.3, 0.4, 0.8])
+    monkeypatch.setattr(svc, "structure_score", lambda a, b: next(scores, 0.8))
+    r = c.post("/v1/photo-mode/edits", data={"job_id": str(_job(c)), "mode": "stage", "instructions": "sofa", "label": "0"},
+               files={"photo": ("r.png", _png(800, 600), "image/png")})
+    e = r.json()
+    assert e["status"] == "succeeded" and e["attempts"] == 3 and e["structure_score"] == 0.8
+    assert e["cost_usd"] == pytest.approx(0.06)
+
+
+def test_rejects_bad_photo_and_mode(client):
+    c, _ = client
+    jid = _job(c)
+    assert c.post("/v1/photo-mode/edits", data={"job_id": str(jid), "mode": "stage"},
+                  files={"photo": ("x.bin", b"not-a-picture", "application/octet-stream")}).status_code == 422
+    assert c.post("/v1/photo-mode/edits", data={"job_id": str(jid), "mode": "fly"},
+                  files={"photo": ("r.png", _png(), "image/png")}).status_code == 422
+
+
+def test_no_key_is_503(seeded, monkeypatch):
+    monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
+    c = TestClient(app)
+    assert c.get("/v1/photo-mode/options").json()["configured"] is False
+    r = c.post("/v1/photo-mode/edits", data={"job_id": str(_job(c)), "mode": "stage"}, files={"photo": ("r.png", _png(), "image/png")})
+    assert r.status_code == 503
+
+
+def test_prompt_short_and_commercial_license():
+    p = svc.build_prompt("stage", "gray sofa", [{"area": "Sofa / upholstery", "name": "Charcoal", "hex": "#3D3F41"}])
+    assert "Virtually stage this empty room" in p and "charcoal" in p and "Keep the walls" in p and len(p) < 400
+    assert "ceiling" not in p                              # naming things not in the photo made the model zoom out
+    p2 = svc.build_prompt("stage", "gray sofa", [], room="living room", keep="radiator, fireplace")
+    assert "empty living room" in p2 and "the radiator, the fireplace" in p2
+    r = svc.build_prompt("stage", "", [], revision="make the sofa navy.")
+    assert r.startswith("Make the sofa navy") and "exactly the same" in r
+    lic = (Path(__file__).resolve().parent.parent / "docs" / "MODEL_SOURCES.md").read_text()
+    assert "Apache" in lic and "Qwen-Image-Edit-2511" in lic and "FLUX.1-dev" in lic
+    assert svc.MODEL_LICENSE == "Apache-2.0"
+
+
+def test_target_size_and_frontend_wired():
+    assert svc.target_size(1920, 1080) == (1280, 720)
+    assert svc.target_size(1024, 770) == (1280, 960)
+    assert svc.target_size(3000, 4000) == (960, 1280)
+    assert max(svc.target_size(3000, 2000, 1536)) == 1536
+    root = Path(__file__).resolve().parent.parent / "frontend"
+    assert '<script src="/photo_mode.js"></script>' in (root / "index.html").read_text()
+    js = (root / "photo_mode.js").read_text()
+    assert "Photo mode" in js and "/v1/photo-mode/edits" in js
+
+
+def test_testers_may_use_photo_mode_only_their_own():
+    from backend.api.main import TESTER_ALLOWED
+    assert TESTER_ALLOWED.match("/v1/photo-mode/edits") and TESTER_ALLOWED.match("/v1/photo-mode/edits/3/image")
+    assert not TESTER_ALLOWED.match("/v1/jobs")
+
+    class Tp:
+        role, company_id, user_id, kind = "tester", 1, 99, "user"
+
+    class Cp:
+        role, company_id, user_id, kind = "owner", 1, 1, "user"
+    from sqlalchemy import select
+    from backend import photo_models as pm
+    q_t = str(svc._scope(select(pm.PhotoEdit), Tp()).compile(compile_kwargs={"literal_binds": True}))
+    q_c = str(svc._scope(select(pm.PhotoEdit), Cp()).compile(compile_kwargs={"literal_binds": True}))
+    assert "created_by_user_id = 99" in q_t
+    assert "created_by_role != 'tester'" in q_c

@@ -1,0 +1,621 @@
+"""v8.31.0 Photo mode: upload a photo of a room or a house, type what you want (stage it, remodel it), pick colors, and get the SAME
+space back - walls, windows, doors, floors, ceiling and camera angle where the photo has them. Edit by typing on the result,
+optional 'Virtually staged' label (many MLS rules require disclosure), full-resolution copy on request.
+
+Model: Qwen-Image-Edit-2511 (Alibaba Qwen team, Apache-2.0 - commercial use allowed; weights: huggingface.co/Qwen/Qwen-Image-Edit-2511),
+run as a RunPod Model API (serverless public endpoint 'qwen-image-edit-2511') on the company's existing RunPod account -
+$0.02 per image at setup (Dec 2026; RunPod returns the exact cost with each job and it is saved on the row). No Blender, no
+new service sign-up. The photo goes to RunPod inline as a data: URL; RunPod keeps the result at a URL for 7 days and the app
+copies it into the database straight away.
+
+Config (Railway variables on contractor-ops-app): RUNPOD_API_KEY (required - a reference to the arch-render-plugin service's
+key, same account), PHOTO_MODE_ENDPOINT (optional, default qwen-image-edit-2511), RUNPOD_API_BASE (optional).
+_call() and _download() are the only network calls in this module; tests replace them.
+
+Privacy: rows are scoped to the company and the job; a 'tester' login only ever sees the photo edits it made itself, and
+company logins never see a tester's (same rule as the v8.30.0 tester work). Nothing here touches passwords or PINs.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import random
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, defer
+
+from .. import photo_models as pm
+from . import operations as ops
+
+MODEL_NAME = "Qwen-Image-Edit-2511"
+MODEL_LICENSE = "Apache-2.0"
+MODEL_LICENSE_URL = "https://huggingface.co/Qwen/Qwen-Image-Edit-2511"
+PROVIDER = "RunPod Model API (existing Calhoun & Co RunPod account)"
+PRICE_PER_IMAGE = 0.02
+DRAFT_LONG = 1280            # Mark's rule: 1280x720 (or the photo's own shape at that size) first; full resolution on request
+FULL_LONG = 1536           # RunPod qwen-image-edit-2511 accepts 256-1536 px per side (Dec 2026)
+MIN_SHORT = 384
+MAX_UPLOAD = 20 * 1024 * 1024
+MAX_INSTR = 1500
+TIMEOUT_S = 15 * 60
+TERMINAL = ("succeeded", "failed")
+HTTP_TIMEOUT = 60
+
+MODES = {
+    "stage": {"label": "Virtual staging (empty room)", "label_text": "Virtually staged",
+              "placeholder": "e.g. modern furniture, gray sofa, light oak coffee table, wool rug, warm light"},
+    "remodel": {"label": "Remodel a room (kitchen, bath, living)", "label_text": "Virtually remodeled",
+                "placeholder": "e.g. white shaker cabinets, quartz counters, subway tile backsplash, LVP floor"},
+    "exterior": {"label": "House exterior (paint, roof, landscaping)", "label_text": "Virtually remodeled",
+                 "placeholder": "e.g. sage green siding, white trim, black front door, fresh mulch beds"},
+}
+AREAS = {
+    "stage": ["Sofa / upholstery", "Accent pillows & throws", "Rug", "Wood furniture", "Wall paint", "Curtains"],
+    "remodel": ["Cabinets", "Island", "Countertops", "Backsplash", "Floor", "Wall paint", "Hardware & fixtures", "Ceiling"],
+    "exterior": ["Siding / body", "Trim", "Front door", "Shutters", "Roof", "Accent", "Porch floor"],
+}
+COLORS = [  # name, hex - common, widely available colors (names are descriptive; hex is approximate)
+    ("Pure white", "#F4F2EC"), ("Alabaster", "#EDEAE0"), ("Agreeable gray", "#D1CBC1"), ("Repose gray", "#C2BFB8"),
+    ("Greige", "#B8AE9C"), ("Warm beige", "#D8C7A8"), ("Light gray", "#C9CBCB"), ("Charcoal", "#3D3F41"),
+    ("Iron black", "#222222"), ("Navy", "#26344A"), ("Slate blue", "#5C708A"), ("Coastal blue", "#8FB3C9"),
+    ("Sea glass", "#A9C8BC"), ("Sage green", "#9CAF88"), ("Olive", "#6B6B3D"), ("Hunter green", "#2F4B3A"),
+    ("Terracotta", "#B5654A"), ("Brick red", "#8E3B2F"), ("Mustard", "#C9A13B"), ("Blush", "#D9B3A8"),
+    ("Natural oak", "#B88A57"), ("Walnut", "#5E3F2A"), ("Weathered wood", "#8C7B6B"), ("Brushed brass", "#B59A5B"),
+    ("Matte black metal", "#1E1E1E"), ("Brushed nickel", "#A7A9A6"), ("White marble", "#ECEAE6"), ("Gray quartz", "#B9B8B4"),
+]
+
+# Prompts stay SHORT on purpose: in Dec 15-16 tests a long "keep everything / do not crop or zoom" preamble made
+# Qwen-Image-Edit re-imagine the whole room (zoomed out, taller windows) while a one-line keep clause preserved it.
+# Dec 16 tests on the empty curved living room: naming things that are NOT in the photo ("ceiling", "doors") made the model
+# zoom out to show them, and furniture got put over the radiator unless the radiator was named. So the keep clause lists only
+# the basics plus what the user says must stay, and the room type is named.
+TEMPLATES = {
+    "stage": "Virtually stage this empty {room} with {what}. {colors}Keep the walls, windows, trim, floor{keep} and the camera angle exactly as they are.",
+    "remodel": "Remodel this {room}: {what}. {colors}Keep the room layout, walls, windows{keep} and the camera angle exactly as they are.",
+    "exterior": ("Update this house exterior: {what}. {colors}Keep the house shape, roofline, windows, doors, porch, trees, yard{keep} "
+                 "and the camera angle exactly as they are."),
+}
+ROOMS = {"stage": ["living room", "bedroom", "dining room", "family room", "office", "kitchen", "bathroom", "room"],
+         "remodel": ["kitchen", "bathroom", "living room", "bedroom", "dining room", "laundry room", "room"],
+         "exterior": []}
+DEFAULT_WHAT = {"stage": "modern, neutral furniture and decor that fit the room", "remodel": "update the finishes in a current, neutral style",
+                "exterior": "fresh paint and tidy landscaping"}
+REVISION = "{what}. Keep everything else in the photo exactly the same, including the camera angle."
+STRUCTURE_OK = 0.55          # structure check (see structure_score); below this a first draft is retried with a new seed
+MAX_ATTEMPTS = 3             # first try + up to 2 retries (worst case 3 x $0.02); the best-scoring picture is kept
+NO_KEY = ("Photo mode is not connected. In Railway open contractor-ops-app > Variables and add RUNPOD_API_KEY (a reference "
+          "to the arch-render-plugin service's RUNPOD_API_KEY). Nothing was sent.")
+
+
+class PhotoModeError(ops.ServiceError):
+    status_code = 502
+
+
+class NotConfigured(ops.ServiceError):
+    status_code = 503
+
+
+class Forbidden(ops.ServiceError):
+    status_code = 403
+
+
+# --------------------------------------------------------------------------- config / network
+def endpoint() -> str:
+    return (os.environ.get("PHOTO_MODE_ENDPOINT") or "qwen-image-edit-2511").strip()
+
+
+def api_base() -> str:
+    return (os.environ.get("RUNPOD_API_BASE") or "https://api.runpod.ai/v2").rstrip("/")
+
+
+def configured() -> bool:
+    return bool(os.environ.get("RUNPOD_API_KEY"))
+
+
+def _call(method: str, path: str, payload: Optional[dict] = None) -> dict:
+    """One HTTP call to the RunPod Model API. The key comes only from the environment and is never logged or returned."""
+    headers = {"Authorization": "Bearer " + os.environ.get("RUNPOD_API_KEY", ""), "User-Agent": "contractor-ops-photo-mode"}
+    data = None
+    if payload is not None:
+        data, headers["Content-Type"] = json.dumps(payload).encode("utf-8"), "application/json"
+    req = urllib.request.Request(f"{api_base()}/{endpoint()}/{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise PhotoModeError("RunPod did not accept the key (RUNPOD_API_KEY) - check it in Railway") from None
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            detail = exc.reason
+        raise PhotoModeError(f"RunPod answered {exc.code}: {detail}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise PhotoModeError(f"Could not reach RunPod: {getattr(exc, 'reason', exc)}") from None
+    except ValueError:
+        raise PhotoModeError("RunPod sent an unreadable reply") from None
+
+
+def _download(url: str) -> bytes:
+    if not url.startswith("https://"):
+        raise PhotoModeError("RunPod returned an unexpected picture address")
+    req = urllib.request.Request(url, headers={"User-Agent": "contractor-ops-photo-mode"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            return resp.read()
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise PhotoModeError(f"Could not fetch the finished picture: {getattr(exc, 'reason', exc)}") from None
+
+
+# --------------------------------------------------------------------------- pictures
+def _pil():
+    from PIL import Image, ImageOps
+    return Image, ImageOps
+
+
+def read_photo(data: bytes) -> "Any":
+    """Open an uploaded photo: checks it is a real picture, turns it upright (phone EXIF), RGB, at most FULL_LONG px."""
+    Image, ImageOps = _pil()
+    if not data:
+        raise ops.ValidationError("Choose a photo of the room or the house")
+    if len(data) > MAX_UPLOAD:
+        raise ops.ValidationError("That photo is too big (max 20 MB)")
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception:
+        raise ops.ValidationError("That file isn't a picture the app can read - use a JPG, PNG or WEBP photo "
+                                  "(on an iPhone, set Camera > Formats > Most Compatible)") from None
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    if min(im.size) < 256:
+        raise ops.ValidationError("That photo is too small - use one at least 256 pixels on each side")
+    if max(im.size) > FULL_LONG:
+        s = FULL_LONG / max(im.size)
+        im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+    return im
+
+
+def target_size(w: int, h: int, long_side: int = DRAFT_LONG) -> tuple[int, int]:
+    """The photo's own shape with the long side at long_side, both sides multiples of 16 (16:9 -> exactly 1280x720)."""
+    long_side = min(long_side, max(w, h)) if long_side > DRAFT_LONG else long_side
+    if w >= h:
+        tw, th = long_side, long_side * h / w
+    else:
+        tw, th = long_side * w / h, long_side
+    r16 = lambda v: max(MIN_SHORT, int(round(v / 16.0)) * 16)
+    return r16(tw), r16(th)
+
+
+def jpeg(im, quality: int = 92) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
+
+
+def data_url(data: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+def add_label(data: bytes, text: str = "Virtually staged") -> bytes:
+    """Draw the disclosure label bottom-left (white text on a dark translucent band)."""
+    Image, _ = _pil()
+    from PIL import ImageDraw, ImageFont
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    size = max(14, round(im.height * 0.034))
+    try:
+        font = ImageFont.load_default(size=size)
+    except TypeError:                      # Pillow < 10.1
+        font = ImageFont.load_default()
+    over = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    x0, y0, x1, y1 = d.textbbox((0, 0), text, font=font)
+    pad = max(6, size // 2)
+    bx, by = pad, im.height - (y1 - y0) - 3 * pad
+    d.rounded_rectangle([bx, by, bx + (x1 - x0) + 2 * pad, by + (y1 - y0) + 2 * pad], radius=pad // 2, fill=(0, 0, 0, 150))
+    d.text((bx + pad - x0, by + pad - y0), text, font=font, fill=(255, 255, 255, 235))
+    return jpeg(Image.alpha_composite(im.convert("RGBA"), over).convert("RGB"), 92)
+
+
+# --------------------------------------------------------------------------- prompt
+def clean_colors(colors: Any, mode: str) -> list[dict]:
+    if colors in (None, "", []):
+        return []
+    if isinstance(colors, str):
+        try:
+            colors = json.loads(colors)
+        except ValueError:
+            raise ops.ValidationError("colors must be a list of {area, name, hex}") from None
+    if not isinstance(colors, list) or len(colors) > 10:
+        raise ops.ValidationError("Pick at most 10 colors")
+    out = []
+    for c in colors:
+        if not isinstance(c, dict):
+            continue
+        area = str(c.get("area") or "").strip()[:40]
+        name = str(c.get("name") or "").strip()[:40]
+        hx = str(c.get("hex") or "").strip()
+        if hx and not (len(hx) == 7 and hx[0] == "#" and all(ch in "0123456789abcdefABCDEF" for ch in hx[1:])):
+            raise ops.ValidationError(f"{hx[:12]} isn't a color code like #9CAF88")
+        if area and (name or hx):
+            out.append({"area": area, "name": name, "hex": hx.upper()})
+    return out
+
+
+def _colors_text(colors: list[dict]) -> str:
+    if not colors:
+        return ""
+    return "Colors: " + "; ".join(f"{c['area'].lower()} {c['name'].lower() if c['name'] else 'color ' + c['hex']}" for c in colors) + ". "
+
+
+def _keep_text(keep: str) -> str:
+    items = [k.strip() for k in (keep or "").replace(";", ",").split(",") if k.strip()][:8]
+    return "".join(", the " + k if not k.lower().startswith(("the ", "a ", "an ")) else ", " + k for k in items)
+
+
+def build_prompt(mode: str, instructions: str, colors: list[dict], revision: Optional[str] = None, room: str = "",
+                 keep: str = "") -> str:
+    if revision is not None:
+        t = revision.strip().rstrip(".")
+        return REVISION.format(what=t[:1].upper() + t[1:])
+    what = instructions.strip().rstrip(".") or DEFAULT_WHAT[mode]
+    rm = (room or "").strip().lower() or ("room" if mode != "exterior" else "")
+    return TEMPLATES[mode].format(what=what, colors=_colors_text(colors), room=rm, keep=_keep_text(keep))
+
+
+def structure_score(before: bytes, after: bytes) -> float:
+    """Did the camera view and the room's shell stay put? Normalized correlation of the blurred brightness of the top half of
+    both pictures (walls, windows, ceiling / roofline - where staging and most remodels add little), at 128 px wide.
+    Dec 2026 samples: kept structure scored 0.73-0.97, re-framed results (zoomed out, rebuilt room) 0.27-0.47."""
+    Image, _ = _pil()
+    from PIL import ImageFilter
+    a = Image.open(io.BytesIO(before)).convert("L")
+    w, h = 128, max(16, round(a.height * 128 / a.width))
+    def band(im):
+        im = im.resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2))
+        px = list(im.tobytes())
+        y0, y1, x0, x1 = int(h * 0.05), int(h * 0.5), int(w * 0.1), int(w * 0.9)
+        return [px[y * w + x] for y in range(y0, y1) for x in range(x0, x1)]
+    A, B = band(a), band(Image.open(io.BytesIO(after)).convert("L"))
+    n = len(A)
+    ma, mb = sum(A) / n, sum(B) / n
+    num = sum((x - ma) * (y - mb) for x, y in zip(A, B))
+    da = sum((x - ma) ** 2 for x in A)
+    db = sum((y - mb) ** 2 for y in B)
+    return round(num / (da * db) ** 0.5, 3) if da and db else 0.0
+
+
+# --------------------------------------------------------------------------- access
+def _is_tester(p) -> bool:
+    return getattr(p, "role", "") == "tester"
+
+
+def _tf():
+    try:
+        from . import tester_feedback      # v8.30.0 tester work (caps, private projects); absent on older builds
+        return tester_feedback
+    except ImportError:
+        return None
+
+
+def _scope(q, p):
+    q = q.where(pm.PhotoEdit.company_id == p.company_id, pm.PhotoEdit.discarded.is_(False))
+    if _is_tester(p):
+        return q.where(pm.PhotoEdit.created_by_user_id == p.user_id)
+    return q.where(pm.PhotoEdit.created_by_role != "tester")
+
+
+def _get(db: Session, p, edit_id: int) -> pm.PhotoEdit:
+    row = db.scalar(_scope(select(pm.PhotoEdit), p).where(pm.PhotoEdit.id == int(edit_id)))
+    if row is None:
+        raise ops.NotFoundError("That photo edit isn't there (or isn't yours)")
+    return row
+
+
+def _job(db: Session, p, job_id) -> Any:
+    try:
+        jid = int(job_id)
+    except (TypeError, ValueError):
+        raise ops.ValidationError("Pick the job or project first") from None
+    job = ops.get_job(db, p.company_id, jid)
+    tf = _tf()
+    if tf and hasattr(tf, "check_job_access"):
+        tf.check_job_access(db, p, job.id)
+    return job
+
+
+def _cap_and_count(db: Session, p, row_id: Optional[int] = None) -> None:
+    tf = _tf()
+    if not tf:
+        return
+    if row_id is None:
+        if hasattr(tf, "check_cap"):
+            tf.check_cap(db, p)
+        return
+    if hasattr(tf, "record_usage"):
+        try:
+            tf.record_usage(db, p, "photo", row_id)
+        except Exception:
+            tf.record_usage(db, p, "draft", row_id)     # older kind list: count it as a draft so the monthly cap still holds
+
+
+# --------------------------------------------------------------------------- serialize
+def serialize(r: pm.PhotoEdit) -> dict:
+    return {"id": r.id, "job_id": r.job_id, "root_id": r.root_id or r.id, "parent_id": r.parent_id, "stage": r.stage,
+            "mode": r.mode, "mode_label": MODES.get(r.mode, {}).get("label", r.mode), "instructions": r.instructions,
+            "room": r.room or "", "keep": r.keep or "",
+            "colors": r.colors or [], "label": bool(r.label), "label_text": r.label_text, "status": r.status, "error": r.error,
+            "width": r.width, "height": r.height, "cost_usd": r.cost_usd, "seconds": r.seconds, "model": r.model,
+            "structure_score": r.structure_score, "structure_ok": None if r.structure_score is None else r.structure_score >= STRUCTURE_OK,
+            "attempts": r.attempts or 1,
+            "photo_id": r.photo_id, "created_by": r.created_by,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+            "image_url": f"/v1/photo-mode/edits/{r.id}/image" if r.status == "succeeded" else None,
+            "before_url": f"/v1/photo-mode/edits/{r.id}/image?before=1"}
+
+
+def options() -> dict:
+    return {"configured": configured(), "model": MODEL_NAME, "license": MODEL_LICENSE, "license_url": MODEL_LICENSE_URL,
+            "provider": PROVIDER, "price_per_image_usd": PRICE_PER_IMAGE, "draft_long_side": DRAFT_LONG, "full_long_side": FULL_LONG,
+            "modes": [{"key": k, **v} for k, v in MODES.items()], "areas": AREAS, "rooms": ROOMS,
+            "colors": [{"name": n, "hex": h} for n, h in COLORS],
+            "notes": ["The model keeps the room's structure; check windows, doors and trim before you send a picture to a client.",
+                      "Many MLS rules require virtually staged photos to be labeled - turn on the label for listing photos."]}
+
+
+# --------------------------------------------------------------------------- create / poll
+def _submit(row: pm.PhotoEdit, input_jpeg: bytes) -> None:
+    body = {"input": {"prompt": row.prompt, "images": [data_url(input_jpeg)], "size": f"{row.width}*{row.height}",
+                      "seed": row.seed, "output_format": "jpeg"}}
+    res = _call("POST", "run", body)
+    sid = str(res.get("id") or "")
+    if not sid:
+        raise PhotoModeError("RunPod did not start the job")
+    row.service_job_id, row.status = sid[:120], ("running" if res.get("status") == "IN_PROGRESS" else "queued")
+    if res.get("status") == "COMPLETED":           # a very fast reply can already carry the result
+        _finish(row, res)
+
+
+def _need_key() -> None:
+    if not configured():
+        raise NotConfigured(NO_KEY)
+
+
+def _new_row(db: Session, p, actor: str, *, job_id: int, mode: str, instructions: str, colors: list, prompt: str, seed: int,
+             label: bool, label_text: str, w: int, h: int, stage: str, root_id=None, parent_id=None) -> pm.PhotoEdit:
+    row = pm.PhotoEdit(company_id=p.company_id, job_id=job_id, root_id=root_id, parent_id=parent_id, stage=stage, mode=mode,
+                       instructions=instructions, colors=colors, prompt=prompt, seed=seed, label=label, label_text=label_text,
+                       model=MODEL_NAME, status="queued", width=w, height=h, created_by_user_id=p.user_id,
+                       created_by_role=(getattr(p, "role", "") or "")[:20], created_by=(actor or p.display_name or "")[:120])
+    db.add(row)
+    db.flush()
+    return row
+
+
+def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mode: str, instructions: str = "", colors: Any = None,
+          label: Any = None, seed: Any = None, room: str = "", keep: str = "") -> dict:
+    _need_key()
+    job = _job(db, p, job_id)
+    mode = (mode or "stage").strip().lower()
+    if mode not in MODES:
+        raise ops.ValidationError("Pick what to do: " + ", ".join(MODES))
+    instructions = (instructions or "").strip()
+    if len(instructions) > MAX_INSTR:
+        raise ops.ValidationError(f"Instructions are too long (max {MAX_INSTR} characters)")
+    cols = clean_colors(colors, mode)
+    room = (room or "").strip().lower()[:40]
+    if room and ROOMS[mode] and room not in ROOMS[mode]:
+        raise ops.ValidationError("Pick the room from the list")
+    keep = (keep or "").strip()[:300]
+    im = read_photo(photo)
+    _cap_and_count(db, p)
+    w, h = target_size(*im.size)
+    original = jpeg(im, 92)
+    sd = int(seed) if str(seed or "").strip().lstrip("-").isdigit() else random.randint(1, 2_000_000_000)
+    lab = str(label).lower() in ("1", "true", "yes", "on") if label is not None else mode == "stage"
+    row = _new_row(db, p, actor, job_id=job.id, mode=mode, instructions=instructions, colors=cols,
+                   prompt=build_prompt(mode, instructions, cols, room=room, keep=keep), seed=sd, label=lab, label_text=MODES[mode]["label_text"],
+                   w=w, h=h, stage="draft")
+    row.root_id, row.original_bytes, row.input_bytes = row.id, original, original
+    row.room, row.keep = room, keep
+    _submit(row, original)
+    _cap_and_count(db, p, row.id)
+    ops.audit(db, p.company_id, "photo_mode.start", "photo_edit", row.id, actor, channel,
+              {"job_id": job.id, "mode": mode, "size": f"{w}x{h}"})
+    db.commit()
+    return serialize(row)
+
+
+def revise(db: Session, p, actor: str, channel: str, edit_id: int, changes: str) -> dict:
+    """Edit by typing: a NEW draft made from this draft's finished picture with only the typed change."""
+    _need_key()
+    parent = _get(db, p, edit_id)
+    changes = (changes or "").strip()
+    if not changes:
+        raise ops.ValidationError("Type the change you want, e.g. 'make the sofa navy' or 'remove the plant'")
+    if len(changes) > MAX_INSTR:
+        raise ops.ValidationError(f"That change is too long (max {MAX_INSTR} characters)")
+    if parent.status != "succeeded" or parent.stage != "draft":
+        raise ops.ConflictError("Wait for this picture to finish first (changes are made on a finished draft)")
+    _job(db, p, parent.job_id)
+    _cap_and_count(db, p)
+    src = db.scalar(select(pm.PhotoEdit.image_bytes).where(pm.PhotoEdit.id == parent.id))
+    row = _new_row(db, p, actor, job_id=parent.job_id, mode=parent.mode, instructions=changes, colors=parent.colors or [],
+                   prompt=build_prompt(parent.mode, "", [], revision=changes), seed=parent.seed, label=parent.label,
+                   label_text=parent.label_text, w=parent.width, h=parent.height, stage="draft",
+                   root_id=parent.root_id or parent.id, parent_id=parent.id)
+    row.input_bytes, row.room, row.keep = src, parent.room, parent.keep
+    _submit(row, src)
+    _cap_and_count(db, p, row.id)
+    ops.audit(db, p.company_id, "photo_mode.revise", "photo_edit", row.id, actor, channel, {"from": parent.id})
+    db.commit()
+    return serialize(row)
+
+
+def full_resolution(db: Session, p, actor: str, channel: str, edit_id: int) -> dict:
+    """Full-resolution copy of a finished draft: the same picture-in, prompt and seed at up to 1536 px (the photo's own shape; RunPod's limit)."""
+    _need_key()
+    d = _get(db, p, edit_id)
+    if d.stage != "draft" or d.status != "succeeded":
+        raise ops.ConflictError("Full resolution is made from a finished draft")
+    have = db.scalar(_scope(select(pm.PhotoEdit), p).where(pm.PhotoEdit.parent_id == d.id, pm.PhotoEdit.stage == "full",
+                                                         pm.PhotoEdit.status != "failed"))
+    if have is not None:
+        return serialize(have)
+    _cap_and_count(db, p)
+    Image, _ = _pil()
+    root = db.get(pm.PhotoEdit, d.root_id or d.id)
+    orig = db.scalar(select(pm.PhotoEdit.original_bytes).where(pm.PhotoEdit.id == root.id))
+    src = db.scalar(select(pm.PhotoEdit.input_bytes).where(pm.PhotoEdit.id == d.id))
+    ow, oh = Image.open(io.BytesIO(orig)).size
+    w, h = target_size(ow, oh, FULL_LONG)
+    if max(w, h) <= max(d.width or 0, d.height or 0):
+        raise ops.ConflictError("The uploaded photo isn't any bigger than this draft, so there is no larger version to make")
+    if d.parent_id:          # a revision: send the full-size picture it came from (best available) scaled to the new size
+        src = jpeg(Image.open(io.BytesIO(src)).convert("RGB").resize((w, h), Image.LANCZOS), 93)
+    else:
+        src = orig
+    row = _new_row(db, p, actor, job_id=d.job_id, mode=d.mode, instructions=d.instructions, colors=d.colors or [],
+                   prompt=d.prompt, seed=d.seed, label=d.label, label_text=d.label_text, w=w, h=h, stage="full",
+                   root_id=d.root_id or d.id, parent_id=d.id)
+    row.input_bytes = src
+    _submit(row, src)
+    _cap_and_count(db, p, row.id)
+    ops.audit(db, p.company_id, "photo_mode.full", "photo_edit", row.id, actor, channel, {"from": d.id, "size": f"{w}x{h}"})
+    db.commit()
+    return serialize(row)
+
+
+def _finish(row: pm.PhotoEdit, res: dict) -> None:
+    out = res.get("output") or {}
+    url = out.get("result") if isinstance(out, dict) else None
+    if not url:
+        row.status, row.error = "failed", "The model finished without a picture"
+        return
+    Image, _ = _pil()
+    im = Image.open(io.BytesIO(_download(url))).convert("RGB")
+    if im.size != (row.width, row.height):
+        im = im.resize((row.width, row.height), Image.LANCZOS)
+    pic = jpeg(im, 93)
+    cost = float(out.get("cost")) if isinstance(out.get("cost"), (int, float)) else PRICE_PER_IMAGE
+    row.cost_usd = round((row.cost_usd or 0) + cost, 4)
+    row.seconds = round((row.seconds or 0) + ((res.get("delayTime") or 0) + (res.get("executionTime") or 0)) / 1000.0, 1)
+    try:
+        score = structure_score(row.input_bytes, pic)
+    except Exception:
+        score = None
+    if score is not None and row.image_bytes and (row.structure_score or -1) > score:
+        pic, score = row.image_bytes, row.structure_score        # an earlier try kept the structure better
+    retry = row.stage == "draft" and not row.parent_id and (row.attempts or 1) < MAX_ATTEMPTS
+    if score is not None and score < STRUCTURE_OK and retry:
+        # the model re-framed or rebuilt the space: keep the best picture so far and try again with a new seed
+        row.image_bytes, row.structure_score, row.attempts = pic, score, (row.attempts or 1) + 1
+        row.seed = random.randint(1, 2_000_000_000)
+        _submit(row, row.input_bytes)
+        return
+    row.image_bytes, row.structure_score = pic, score
+    row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
+
+
+def refresh(row: pm.PhotoEdit) -> bool:
+    if row.status in TERMINAL or not row.service_job_id:
+        return False
+    created = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=timezone.utc)
+    try:
+        res = _call("GET", "status/" + row.service_job_id)
+    except PhotoModeError as e:
+        if (datetime.now(timezone.utc) - created).total_seconds() > TIMEOUT_S:
+            row.status, row.error = "failed", str(e)[:500]
+            return True
+        return False
+    st = res.get("status")
+    if st == "COMPLETED":
+        try:
+            _finish(row, res)
+        except PhotoModeError as e:
+            row.status, row.error = "failed", str(e)[:500]
+        return True
+    if st in ("FAILED", "CANCELLED", "TIMED_OUT"):
+        row.status, row.error = "failed", (str(res.get("error") or st))[:500]
+        return True
+    if (datetime.now(timezone.utc) - created).total_seconds() > TIMEOUT_S:
+        row.status, row.error = "failed", "The model took too long (over 15 minutes) - try again"
+        return True
+    new = "running" if st == "IN_PROGRESS" else "queued"
+    if new != row.status:
+        row.status = new
+        return True
+    return False
+
+
+def _poll(db: Session, rows: list) -> None:
+    if configured() and any(refresh(r) for r in [r for r in rows if r.status not in TERMINAL]):
+        db.commit()
+
+
+def list_edits(db: Session, p, job_id: Optional[int] = None, limit: int = 60) -> dict:
+    q = _scope(select(pm.PhotoEdit), p).options(defer(pm.PhotoEdit.image_bytes), defer(pm.PhotoEdit.input_bytes),
+                                                defer(pm.PhotoEdit.original_bytes))
+    if job_id:
+        q = q.where(pm.PhotoEdit.job_id == int(job_id))
+    rows = list(db.scalars(q.order_by(pm.PhotoEdit.id.desc()).limit(min(int(limit), 200))))
+    _poll(db, rows)
+    return {"configured": configured(), "edits": [serialize(r) for r in rows],
+            "pending": sum(1 for r in rows if r.status not in TERMINAL)}
+
+
+def get_edit(db: Session, p, edit_id: int) -> dict:
+    r = _get(db, p, edit_id)
+    _poll(db, [r])
+    return serialize(r)
+
+
+def image(db: Session, p, edit_id: int, before: bool = False, labeled: Optional[bool] = None) -> tuple[bytes, str, str]:
+    r = _get(db, p, edit_id)
+    if before:
+        data = db.scalar(select(pm.PhotoEdit.original_bytes).where(pm.PhotoEdit.id == (r.root_id or r.id)))
+        if not data:
+            raise ops.NotFoundError("The original photo isn't there")
+        return data, "image/jpeg", f"photo-{r.root_id or r.id}-before.jpg"
+    if r.status != "succeeded":
+        raise ops.ConflictError("This picture isn't finished yet")
+    data = db.scalar(select(pm.PhotoEdit.image_bytes).where(pm.PhotoEdit.id == r.id))
+    use_label = r.label if labeled is None else labeled
+    if use_label:
+        data = add_label(data, r.label_text or "Virtually staged")
+    return data, "image/jpeg", f"photo-{r.id}-{r.mode}{'-full' if r.stage == 'full' else ''}.jpg"
+
+
+def set_label(db: Session, p, actor: str, edit_id: int, on: bool) -> dict:
+    r = _get(db, p, edit_id)
+    r.label = bool(on)
+    db.commit()
+    return serialize(r)
+
+
+def save_to_photos(db: Session, p, actor: str, edit_id: int) -> dict:
+    from . import photos as photo_svc
+    r = _get(db, p, edit_id)
+    data, mime, _ = image(db, p, edit_id)
+    cap = (f"Photo mode ({MODES.get(r.mode, {}).get('label', r.mode)}): {r.instructions}")[:200]
+    ph = photo_svc.upload(db, p, actor, job_id=r.job_id, photo=(data, mime), category="before_after", caption=cap)
+    r.photo_id = ph.get("id")
+    db.commit()
+    return {"edit": serialize(r), "photo": ph}
+
+
+def discard(db: Session, p, actor: str, edit_id: int) -> dict:
+    r = _get(db, p, edit_id)
+    if _is_tester(p) or r.created_by_user_id == p.user_id or getattr(p, "role", "") in ("owner", "pm") or p.kind != "user":
+        r.discarded = True
+        ops.audit(db, p.company_id, "photo_mode.discard", "photo_edit", r.id, actor, "web", {})
+        db.commit()
+        return {"discarded": r.id}
+    raise Forbidden("Only the person who made this picture, an owner or a project manager can remove it")

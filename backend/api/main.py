@@ -233,7 +233,7 @@ def subcontractor_guard(request: Request, p: P) -> None:
 
 
 TESTER_ALLOWED = re.compile(
-    r"^/v1/(renders(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|projects|preferences(/\d+)?)|ai/confirm)$")
+    r"^/v1/(renders(/.*)?|photo-mode(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|projects|preferences(/\d+)?)|ai/confirm)$")
 
 
 def tester_guard(request: Request, p: P) -> None:
@@ -3456,6 +3456,9 @@ def takeoff_pdf(job_id: int, p: P, db: DB):
                     headers={"Content-Disposition": f'attachment; filename="takeoff-job{job_id}.pdf"'})
 
 
+# v8.31.0 Photo mode (AI photo staging / remodel) - routes live in api/photo_mode.py
+from . import photo_mode as _photo_mode_routes  # noqa: E402
+_photo_mode_routes.register(v1, P, DB, ACTOR, need)
 app.include_router(auth_router)
 app.include_router(v1)
 
