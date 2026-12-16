@@ -47,7 +47,8 @@ def signup_cap() -> int:
 
 
 def signup_open() -> bool:
-    return (os.environ.get("PLAN2PHOTO_SIGNUP", "open") or "open").strip().lower() != "closed"
+    # Closed (invite-only) unless PLAN2PHOTO_SIGNUP is set to "open". Until Mark decides, public sign-ups stay closed.
+    return (os.environ.get("PLAN2PHOTO_SIGNUP", "") or "").strip().lower() == "open"
 
 
 # ----------------------------------------------------------------------------- pages
@@ -146,7 +147,15 @@ def main_page() -> str:
     html = _main._outside_index(html)
     html = _BRAND_RE.sub("Plan2Photo\u2122", html)
     html = html.replace('href="/manifest.webmanifest"', 'href="/p2p.webmanifest"')
+    # Plan2Photo accounts all have the "tester" role; customer accounts are labelled "Customer" on the chip.
+    html = html.replace("</body>", BADGE_JS + "</body>", 1) if "</body>" in html else html + BADGE_JS
     return html
+
+
+BADGE_JS = """<script>(function(){function fix(){var c=document.getElementById("userChip");if(!c)return;var s=c.querySelector("small");
+if(!s||s.textContent.trim()!=="tester")return;fetch("/v1/p2p/me",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+if(j&&j.kind){s.textContent=j.kind==="customer"?"Customer":"Tester";}}).catch(function(){});}
+document.addEventListener("DOMContentLoaded",function(){var c=document.getElementById("userChip");if(c&&window.MutationObserver){new MutationObserver(fix).observe(c,{childList:true,subtree:true,characterData:true});}fix();setTimeout(fix,1500);});})();</script>"""
 
 
 def neutral_asset(path: str) -> Optional[str]:
@@ -155,6 +164,11 @@ def neutral_asset(path: str) -> Optional[str]:
     if FRONTEND_DIR.resolve() not in f.parents or not f.is_file():
         return None
     return _BRAND_RE.sub("Plan2Photo", _main._neutral_text(f.read_text(encoding="utf-8")))
+
+
+SIGNUP_CLOSED = _page("Sign-up by invitation", """<main><div class="card"><h1>Plan2Photo&#8482; is invite-only right now</h1>
+<p class="sub">New accounts are created by invitation. If you were invited, use the link in your invitation to set your password.</p>
+<div class="links"><a href="/signin">I already have an account</a></div></div></main>""")
 
 
 MANIFEST = ('{"name":"Plan2Photo","short_name":"Plan2Photo","start_url":"/","scope":"/","display":"standalone",'
@@ -200,7 +214,7 @@ async def middleware(request: Request, call_next):
     if path in ("/signin", "/signin/"):
         return _html(SIGNIN)
     if path in ("/signup", "/signup/"):
-        return _html(SIGNUP)
+        return _html(SIGNUP if signup_open() else SIGNUP_CLOSED)
     if path in ("/reset", "/reset/"):
         return _html(RESET)
     if path in ("/terms", "/privacy"):
@@ -309,6 +323,25 @@ def signup(body: SignupBody):
             raise HTTPException(422, str(exc))
         db.commit()
         return {"ok": True, "email": u.username, "kind": "customer", "monthly_cap": signup_cap()}
+    finally:
+        db.close()
+
+
+@router.get("/me", summary="Plan2Photo: the signed-in account's kind (customer or tester)")
+def p2p_me(request: Request):
+    p = _principal(request)
+    if p is None:
+        raise HTTPException(401, "Sign in")
+    if getattr(p, "role", "") != ACCOUNT_ROLE:
+        raise HTTPException(403, "Plan2Photo accounts only")
+    from ..database import SessionLocal
+    from .. import models as m
+    db = SessionLocal()
+    try:
+        uid = getattr(p, "user_id", None) or getattr(p, "id", None)
+        prof = db.query(m.TesterProfile).filter(m.TesterProfile.user_id == uid).first() if uid is not None else None
+        notes = (getattr(prof, "notes", "") or "") if prof is not None else ""
+        return {"kind": "customer" if notes.startswith("plan2photo:customer") else "tester"}
     finally:
         db.close()
 

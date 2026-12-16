@@ -26,6 +26,7 @@ def test_contractor_ops_unchanged_without_app_mode(client, monkeypatch):
 
 def test_plan2photo_pages_signup_and_main_screen(client, monkeypatch):
     monkeypatch.setenv("APP_MODE", "plan2photo")
+    monkeypatch.setenv("PLAN2PHOTO_SIGNUP", "open")
     r = client.get("/", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/signin"
     for p in ("/signin", "/signup", "/reset", "/terms", "/privacy"):
@@ -82,3 +83,28 @@ def test_migration_dry_run_then_apply_keeps_password(seeded, tmp_path, monkeypat
         assert nu.role == "tester" and auth.verify_password("Tester-Pass-1", nu.password_hash)
         assert t.scalar(select(m.TesterProfile).where(m.TesterProfile.user_id == nu.id)).monthly_cap == 60
         assert all(r["action"] != "copy" for r in mig.plan(s, t))          # running again copies nothing
+
+
+def test_plan2photo_signups_closed_by_default_and_account_kind(client, monkeypatch):
+    """Until Mark decides, public sign-ups are closed; the chip label comes from /v1/p2p/me."""
+    from backend.api import plan2photo as p2p
+    monkeypatch.setenv("APP_MODE", "plan2photo")
+    monkeypatch.delenv("PLAN2PHOTO_SIGNUP", raising=False)
+    page = client.get("/signup")
+    assert page.status_code == 200 and "invite-only" in page.text and "Create your account" not in page.text
+    assert client.post("/v1/p2p/signup", json={"email": "closed@example.com", "password": "Cust-Pass-123"}).status_code == 403
+    assert client.get("/v1/p2p/me").status_code == 401
+    from backend.database import SessionLocal
+    db = SessionLocal()
+    try:
+        p2p.create_account(db, email="cust-kind@example.com", password="Cust-Pass-123", name="C", kind="customer")
+        p2p.create_account(db, email="test-kind@example.com", password="Test-Pass-123", name="T", kind="tester")
+        db.commit()
+    finally:
+        db.close()
+    assert client.post("/v1/auth/login", json={"username": "cust-kind@example.com", "password": "Cust-Pass-123"}).status_code == 200
+    assert client.get("/v1/p2p/me").json() == {"kind": "customer"}
+    assert "/v1/p2p/me" in client.get("/").text
+    client.post("/v1/auth/logout")
+    assert client.post("/v1/auth/login", json={"username": "test-kind@example.com", "password": "Test-Pass-123"}).status_code == 200
+    assert client.get("/v1/p2p/me").json() == {"kind": "tester"}
