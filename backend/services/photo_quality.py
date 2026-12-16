@@ -776,9 +776,75 @@ def restore_openings(original: bytes, result: bytes, boxes: list) -> bytes:
         m = Image.new("L", (W, H), 0)
         ImageDraw.Draw(m).rectangle(box, fill=255)
         out.paste(Ap, (0, 0), m.filter(ImageFilter.GaussianBlur(3)))
+        try:
+            recolor_restored_patch(original, b"", box, out)
+        except Exception:
+            pass
     buf = io.BytesIO()
     out.save(buf, "JPEG", quality=93)
     return buf.getvalue()
+
+
+def recolor_restored_patch(original: bytes, restored: bytes, box: tuple, out: Any) -> int:
+    """Round 7: inside a restored-opening patch, move old wall/siding and trim colors to the new paint around the patch
+    (LAB shift), keeping the window glass and its frame from the source. Works in place on out (PIL RGB). -> pixels changed."""
+    import statistics
+    from PIL import Image, ImageFilter
+    A = Image.open(io.BytesIO(original)).convert("RGB")
+    if A.size != out.size:
+        A = A.resize(out.size, Image.LANCZOS)
+    W, H = out.size
+    # new paint: median of the result pixels in a ring around the patch (skip very dark)
+    g = max(8, int(W * 0.06))
+    ring = []
+    op = out.load()
+    for y in range(max(0, box[1] - g), min(H, box[3] + g)):
+        for x in range(max(0, box[0] - g), min(W, box[2] + g)):
+            if box[0] <= x < box[2] and box[1] <= y < box[3]:
+                continue
+            v = _lab(op[x, y])
+            if v[0] > 30:
+                ring.append(v)
+    if len(ring) < 30:
+        return 0
+    tgt = [statistics.median(p[k] for p in ring) for k in range(3)]
+    # glass + frame kept from the source: bluish glass, grown a little to cover the frame
+    gm = Image.new("L", A.size, 0)
+    gp, ap, lp = gm.load(), A.load(), A.convert("L").load()
+    for y in range(max(0, box[1] - g), min(H, box[3] + g)):
+        for x in range(max(0, box[0] - g), min(W, box[2] + g)):
+            r_, g_, b_ = ap[x, y]
+            if b_ > r_ + 12 and lp[x, y] < 170:
+                gp[x, y] = 255
+    gm = gm.filter(ImageFilter.MedianFilter(5))
+    keep = gm.filter(ImageFilter.MaxFilter(int(W * 0.009) | 1))
+    kp = keep.load()
+    vals = {}
+    for y in range(box[1], box[3]):
+        for x in range(box[0], box[2]):
+            if kp[x, y] <= 100:
+                vals[(x, y)] = _lab(op[x, y])
+    warm = [v for v in vals.values() if v[2] > 14 and v[0] > 35 and v[1] < 18]
+    if len(warm) < 40:
+        return 0                      # nothing of the old warm wall color in the patch
+    src = [statistics.median(p[k] for p in warm) for k in range(3)]
+    if src[2] - tgt[2] < 6 and abs(src[1] - tgt[1]) < 6:
+        return 0                      # patch already matches the new paint
+    shift = [tgt[k] - src[k] for k in range(3)]
+    n = 0
+    for (x, y), v in vals.items():
+        L_, a_, b_ = v
+        w = max(0.0, min(1.0, (b_ - (tgt[2] + 4)) / max(3.0, (src[2] + tgt[2]) / 2 - tgt[2] - 4)))
+        if a_ > 25:
+            w = 0.0                   # saturated red objects (chairs, flowers)
+        if 18 < L_ < 62 and 8 < a_ <= 25:
+            w = 1.0                   # darker reddish-brown trim
+        if L_ < 18:
+            w = 0.0
+        if w > 0:
+            n += 1
+            op[x, y] = lab_to_rgb(L_ + shift[0] * w, a_ + shift[1] * w, b_ + shift[2] * w)
+    return n
 
 
 def locate_changed(original: bytes, result: bytes, items: list) -> Optional[list]:
@@ -843,7 +909,7 @@ def shrub_mask(size: tuple, boxes: list) -> Optional[Any]:
     m = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(m)
     for b in boxes:
-        px, py = (b[2] - b[0]) * 0.12, (b[3] - b[1]) * 0.12
+        px, py = (b[2] - b[0]) * 0.22, (b[3] - b[1]) * 0.22   # round 7: slightly larger margin
         x0, y0, x1, y1 = max(0.0, b[0] - px), max(0.0, b[1] - py), min(1.0, b[2] + px), min(1.0, b[3] + py)
         d.ellipse((x0 * W, y0 * H, x1 * W, y1 * H), fill=255)
     return m.filter(ImageFilter.GaussianBlur(max(3, W // 250)))

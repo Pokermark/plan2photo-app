@@ -398,6 +398,59 @@ def _cap_and_count(db: Session, p, row_id: Optional[int] = None) -> None:
 
 
 # --------------------------------------------------------------------------- serialize
+def pipeline_status(r: pm.PhotoEdit) -> dict:
+    """Round 7: which automatic steps ran on this edit, each with outcome and cost, plus a plain-words note."""
+    ch = r.checks if isinstance(r.checks, dict) else {}
+    steps = []
+    att = r.attempts or 1
+    if r.stage == "full":
+        steps.append({"step": "full resolution", "outcome": r.full_method or "upscale", "cost_usd": r.cost_usd or 0.0})
+        return {"steps": steps, "note": ""}
+    draft_cost = round(PRICE_PER_IMAGE * att, 4) if r.cost_usd else 0.0
+    steps.append({"step": "draft", "outcome": ("kept the best of " + str(att) + " tries") if att > 1 else "first try",
+                  "tries": att, "cost_usd": draft_cost})
+    if att > 1:
+        steps.append({"step": "retries", "outcome": ch.get("retry_stopped") and ("stopped: " + str(ch.get("retry_stopped"))) or (str(att - 1) + " retry" + ("s" if att > 2 else "")),
+                      "cost_usd": round(PRICE_PER_IMAGE * (att - 1), 4) if r.cost_usd else 0.0})
+    oc = ch.get("openings")
+    if isinstance(oc, dict):
+        out = "passed" if oc.get("ok") else "flagged: " + "; ".join(ch.get("issues_before_restore") or ch.get("issues") or [])
+        if oc.get("lost_unconfirmed"):
+            out += " (a possible missing opening was re-checked close up and found still there)"
+        steps.append({"step": "window/door check", "outcome": out, "cost_usd": 0.0})
+    lp = ch.get("landscape_pass")
+    if lp:
+        steps.append({"step": "landscaping pass", "outcome": lp, "cost_usd": PRICE_PER_IMAGE if lp in ("done", "rejected (beds changed the house)") else 0.0})
+    sp = ch.get("shrub_pass")
+    if sp:
+        n = 1 + (1 if ch.get("shrub_pass_2") else 0)
+        steps.append({"step": "round-shrub pass", "outcome": sp + (("; second pass: " + str(ch.get("shrub_pass_2"))) if ch.get("shrub_pass_2") else ""),
+                      "cost_usd": round(PRICE_PER_IMAGE * (n if sp in ("done", "rejected") or ch.get("shrub_pass_2") else 0), 4)})
+    npnt = ch.get("neutral_paint")
+    if isinstance(npnt, dict):
+        if npnt.get("applied"):
+            out = "applied: siding moved to " + str(npnt.get("name") or "the picked color") + " (off by " + str(npnt.get("de_before")) + " before, " + str(npnt.get("de_after")) + " after)"
+        else:
+            out = "not needed" if not npnt.get("note") and npnt.get("de_before") is not None else "skipped: " + str(npnt.get("note") or "unknown")
+        steps.append({"step": "paint pass", "outcome": out, "cost_usd": 0.0})
+    rs = ch.get("openings_restored")
+    if rs:
+        steps.append({"step": "opening restore", "outcome": rs, "cost_usd": 0.0})
+        steps.append({"step": "re-check after restore", "outcome": ("passed" if isinstance(oc, dict) and oc.get("ok") else "still flagged") if "restored" in str(rs) else "not needed", "cost_usd": 0.0})
+    notes = []
+    if att > 1:
+        notes.append("retried the edit to keep the house and camera the same")
+    if lp == "done":
+        notes.append("redid the planting beds with mixed Gulf Coast plants")
+    if sp == "done" or ch.get("shrub_pass_2") == "done":
+        notes.append("replaced leftover round shrubs with natural plantings")
+    if isinstance(npnt, dict) and npnt.get("applied"):
+        notes.append("adjusted the siding to match the " + str(npnt.get("name") or "picked") + " color")
+    if rs and "restored" in str(rs):
+        notes.append("put back a window or door from your photo")
+    note = ("What we fixed automatically: " + ", ".join(notes) + ".") if notes else ""
+    return {"steps": steps, "note": note}
+
 def serialize(r: pm.PhotoEdit) -> dict:
     return {"id": r.id, "job_id": r.job_id, "root_id": r.root_id or r.id, "parent_id": r.parent_id, "stage": r.stage,
             "mode": r.mode, "mode_label": MODES.get(r.mode, {}).get("label", r.mode), "instructions": r.instructions,
@@ -411,6 +464,7 @@ def serialize(r: pm.PhotoEdit) -> dict:
             "color_check": ((r.checks or {}).get("color") if isinstance(r.checks, dict) else None),
             "landscape_pass": ((r.checks or {}).get("landscape_pass") if isinstance(r.checks, dict) else None),
             "neutral_paint": ((r.checks or {}).get("neutral_paint") if isinstance(r.checks, dict) else None),
+            "pipeline": pipeline_status(r),
             "photo_id": r.photo_id, "created_by": r.created_by,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None,
@@ -813,6 +867,35 @@ def _start_shrub_pass(row: pm.PhotoEdit, checks: dict) -> bool:
         return False
 
 
+def _start_shrub_pass_2(row: pm.PhotoEdit, checks: dict) -> bool:
+    """Round 7: if Grok still finds round shrubs after the first shrub pass, one more pass (extra cost stays about $0.04)."""
+    if checks.get("shrub_pass") != "done" or checks.get("shrub_pass_2") or not row.image_bytes:
+        return False
+    try:
+        boxes = pq.find_round_shrubs(row.image_bytes)
+    except Exception:
+        boxes = None
+    if not boxes:
+        checks["shrub_pass_2"] = "none found" if boxes is not None else "not available"
+        row.checks = dict(checks)
+        return False
+    checks["shrub_boxes"] = boxes
+    checks["shrub_pass_2"] = "running"
+    keep_prompt, keep_seed = row.prompt, row.seed
+    row.prompt = SHRUB_PASS_PROMPT
+    row.seed = random.randint(1, 2_000_000_000)
+    row.checks = dict(checks)
+    try:
+        _submit(row, row.image_bytes)
+        row.status = "running"
+        return True
+    except PhotoModeError:
+        row.prompt, row.seed = keep_prompt, keep_seed
+        checks["shrub_pass_2"] = "not started"
+        row.checks = dict(checks)
+        return False
+
+
 def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
     checks = dict(row.checks) if isinstance(row.checks, dict) else {}
     base = row.image_bytes
@@ -829,13 +912,26 @@ def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
         mask = pq.shrub_mask((row.width, row.height), checks.get("shrub_boxes") or [])
         merged = pq.composite_beds(base, second, mask) if mask is not None else base
         if structure_score(base, merged) < STRUCTURE_OK + 0.2:
-            merged, checks["shrub_pass"] = base, "rejected"
+            merged = base
+            if checks.get("shrub_pass_2") == "running":
+                checks["shrub_pass_2"] = "rejected"
+            else:
+                checks["shrub_pass"] = "rejected"
         else:
-            checks["shrub_pass"] = "done"
+            if checks.get("shrub_pass_2") == "running":
+                checks["shrub_pass_2"] = "done"
+            else:
+                checks["shrub_pass"] = "done"
         row.image_bytes = merged
     except Exception:
         row.image_bytes = base
-        checks["shrub_pass"] = "failed"
+        if checks.get("shrub_pass_2") == "running":
+            checks["shrub_pass_2"] = "failed"
+        else:
+            checks["shrub_pass"] = "failed"
+    row.checks = checks
+    if _start_shrub_pass_2(row, checks):
+        return
     row.checks = checks
     _restore_openings(row, checks)
     row.checks = checks
@@ -875,7 +971,7 @@ def _finish_landscape(row: pm.PhotoEdit, res: dict) -> None:
 
 
 def _finish(row: pm.PhotoEdit, res: dict) -> None:
-    if isinstance(row.checks, dict) and row.checks.get("shrub_pass") == "running":
+    if isinstance(row.checks, dict) and (row.checks.get("shrub_pass") == "running" or row.checks.get("shrub_pass_2") == "running"):
         _finish_shrubs(row, res)
         return
     if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
@@ -925,6 +1021,8 @@ def _keep_earlier(row: pm.PhotoEdit, why: str) -> bool:
     edit 8 lost its finished draft this way). Keep that picture instead of failing the edit."""
     if isinstance(row.checks, dict) and row.checks.get("shrub_pass") == "running":
         row.checks = dict(row.checks, shrub_pass="failed")
+    elif isinstance(row.checks, dict) and row.checks.get("shrub_pass_2") == "running":
+        row.checks = dict(row.checks, shrub_pass_2="failed")
     elif isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
         row.checks = dict(row.checks, landscape_pass="failed")
     elif row.image_bytes and (row.attempts or 1) > 1:

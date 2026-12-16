@@ -210,6 +210,7 @@
     h += "</div>";
     if (e.status === "succeeded") {
       if (e.issues && e.issues.length) h += '<p class="pmwarn">Check this one: ' + esc(e.issues.join("; ")) + (e.attempts > 1 ? " (tried " + e.attempts + " times and kept the best)" : "") + ".</p>";
+      if (e.pipeline && e.pipeline.note) h += '<p class="pmfixed">' + esc(e.pipeline.note) + '</p>';
       else if (e.structure_ok === false) h += '<p class="pmwarn">Check this one: the camera view or the room may have shifted (structure check ' + e.structure_score + "). Try again, or describe the change more simply.</p>";
       h += '<div class="pmacts"><label><input type="checkbox" id="pmLab"' + (e.label ? " checked" : "") + "> " + esc(e.label_text) + ' label</label>' +
         '<a class="btnlink" href="' + e.image_url + '?download=1">Download</a>' +

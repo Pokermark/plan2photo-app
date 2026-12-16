@@ -245,7 +245,36 @@ def test_round6_restore_openings_and_shrub_mask():
     a = io.BytesIO(); Image.new("RGB", (400, 300), (200, 180, 120)).save(a, "JPEG", quality=95)
     b = io.BytesIO(); Image.new("RGB", (400, 300), (40, 60, 120)).save(b, "JPEG", quality=95)
     out = Image.open(io.BytesIO(pq.restore_openings(a.getvalue(), b.getvalue(), [[0.4, 0.4, 0.6, 0.7]]))).convert("RGB")
-    assert out.getpixel((200, 165))[0] > 150          # original pasted back inside the box
+    assert out.getpixel((200, 165))[2] > 90 and out.getpixel((200, 165))[0] < 100   # round 7: pasted back, then its old yellow wall moved to the new paint around it
     assert out.getpixel((20, 20))[2] > 90 and out.getpixel((20, 20))[0] < 80   # outside unchanged
     m = pq.shrub_mask((400, 300), [[0.1, 0.7, 0.2, 0.8]])
     assert m.getpixel((60, 225)) > 200 and m.getpixel((350, 30)) == 0
+
+
+def test_round7_recolor_restored_patch_keeps_glass():
+    from PIL import ImageDraw
+    from backend.services import photo_quality as pq
+    A = Image.new("RGB", (400, 300), (205, 180, 110))      # old yellow wall
+    ImageDraw.Draw(A).rectangle((170, 130, 230, 200), fill=(40, 60, 90))   # bluish glass
+    B = Image.new("RGB", (400, 300), (150, 148, 138))      # new greige
+    ImageDraw.Draw(B).rectangle((150, 110, 250, 215), fill=(205, 180, 110))
+    ab, bb = io.BytesIO(), io.BytesIO()
+    A.save(ab, "JPEG", quality=95); B.save(bb, "JPEG", quality=95)
+    out = Image.open(io.BytesIO(pq.restore_openings(ab.getvalue(), bb.getvalue(), [[0.4, 0.4, 0.6, 0.7]]))).convert("RGB")
+    wall = out.getpixel((160, 165))
+    assert abs(wall[0] - wall[2]) < 25                     # old yellow wall in the patch moved toward greige
+    glass = out.getpixel((200, 165))
+    assert glass[2] > glass[0] + 20 and glass[2] < 130     # glass kept from the source
+
+
+def test_round7_pipeline_status():
+    from backend.services import photo_mode as pmod
+    class R:
+        checks = {"landscape_pass": "done", "shrub_pass": "done", "shrub_pass_2": "none found",
+                  "neutral_paint": {"applied": True, "name": "greige", "de_before": 12.0, "de_after": 3.0},
+                  "openings_restored": "restored 1 opening", "openings": {"ok": True}}
+        attempts, stage, cost_usd, full_method = 2, "draft", 0.08, None
+    ps = pmod.pipeline_status(R())
+    names = [x["step"] for x in ps["steps"]]
+    assert "landscaping pass" in names and "opening restore" in names and "paint pass" in names
+    assert ps["note"].startswith("What we fixed automatically") and "put back a window" in ps["note"]
