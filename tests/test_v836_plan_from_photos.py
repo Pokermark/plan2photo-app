@@ -135,14 +135,19 @@ def test_testers_own_plans_only_and_cap(login, grok):
     assert r.status_code == 201, r.text
     tid = r.json()["id"]
     assert t.get("/v1/tester/me").json()["used"] == 1
-    # cap of 1 reached -> next plan refused
+    # v8.65.0: the monthly cap is no longer enforced; the rolling-window draft limit is
     r2 = t.post("/v1/plan-photos", data={"job_id": str(pid)}, files=[("photos", ("a.jpg", _jpg(), "image/jpeg"))])
-    assert r2.status_code == 409 and "renders" in r2.text
+    assert r2.status_code == 201, r2.text
+    me_id = t.get("/v1/auth/me").json()
+    uid = [x["id"] for x in o.get("/v1/render-feedback/testers").json()["testers"] if x["email"] == "designer9@example.com"][0]
+    assert o.patch(f"/v1/render-feedback/testers/{uid}", json={"window_draft_cap": 2}).status_code == 200
+    r3 = t.post("/v1/plan-photos", data={"job_id": str(pid)}, files=[("photos", ("a.jpg", _jpg(), "image/jpeg"))])
+    assert r3.status_code == 409 and "Thanks for putting Plan2Photo through its paces!" in r3.text
     # company logins never see the tester's plan, the tester never sees company plans
     oc = o.post("/v1/plan-photos", data={"job_id": str(company_job)}, files=[("photos", ("a.jpg", _jpg(), "image/jpeg"))]).json()
     assert o.get(f"/v1/plan-photos/{tid}").status_code == 404
     assert t.get(f"/v1/plan-photos/{oc['id']}").status_code == 404
-    assert [x["id"] for x in t.get("/v1/plan-photos").json()["plans"]] == [tid]
+    assert sorted(x["id"] for x in t.get("/v1/plan-photos").json()["plans"]) == sorted([tid, r2.json()["id"]])
     assert tid not in [x["id"] for x in o.get("/v1/plan-photos").json()["plans"]]
     assert t.get("/v1/jobs").status_code == 403
 
