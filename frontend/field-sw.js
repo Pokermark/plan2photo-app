@@ -3,7 +3,7 @@
    file is never cached, and caches from older Field releases are deleted when a new worker takes over.
    Entries made with no signal are queued by the page (IndexedDB) and sent when the signal is back; this worker never replays writes. */
 "use strict";
-const VERSION = "co-field-v8.36.0";
+const VERSION = "co-field-v8.37.0";
 const API_CACHE = "co-field-api-v1";
 const SHELL = ["/field", "/field.css", "/field.js", "/field_i18n.js", "/first_login.js", "/password_eye.js", "/i18n.js", "/i18n_dict.js", "/calhoun-logo.svg", "/field/manifest.webmanifest",
   "/icons/field-192.png", "/icons/field-512.png", "/icons/field-maskable-512.png", "/icons/field-apple-touch.png"];

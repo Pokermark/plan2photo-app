@@ -189,7 +189,7 @@
       }).join("") + "</div></fieldset>").join("");
   }
 
-  // v8.36.0: Plan from photos -> "Render this plan" fills this form (scene + sizes + note) for the user to check and Make Draft
+  // v8.37.0: Plan from photos -> "Render this plan" fills this form (scene + sizes + note) for the user to check and Make Draft
   window.RenderForm = {
     apply(sceneKey, values, note, jobId) {
       if (jobId && [...jobSel.options].some(o => o.value === String(jobId)) && jobSel.value !== String(jobId)) { jobSel.value = String(jobId); jobSel.dispatchEvent(new Event("change")); }
