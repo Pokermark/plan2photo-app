@@ -1,4 +1,4 @@
-"""v8.31.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
+"""v8.33.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
 from __future__ import annotations
 
 import io

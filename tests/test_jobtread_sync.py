@@ -427,7 +427,7 @@ def test_frontend_jobtread_card():
     js = (FRONTEND / "jobtread.js").read_text()
     assert "/v1/integrations/jobtread/" in js and 'run("sync")' in js and 'run("preview")' in js and "skip_test_records" in js
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.31.0" in sw and "/jobtread.js" in sw
+    assert "co-shell-v8.33.0" in sw and "/jobtread.js" in sw
 
 
 # ----------------------------------------------------------------------------- v7.1.0 field-role crew timesheet lock-down
@@ -688,6 +688,6 @@ def test_employee_sync_endpoints(login, pave):
 def test_frontend_shows_employees():
     js = (FRONTEND / "jobtread.js").read_text()
     assert "employees_created" in js and "renderEmployees" in js and "Team members" in js
-    assert "co-shell-v8.31.0" in (FRONTEND / "sw.js").read_text()
+    assert "co-shell-v8.33.0" in (FRONTEND / "sw.js").read_text()
     from backend import __version__
-    assert __version__ == "8.31.0"
+    assert __version__ == "8.33.0"

@@ -17,3 +17,7 @@
 - Quality: landscaping looks a bit artificial (round boxwoods, heavy mulch).
 - Full resolution regenerates the picture, so small details can differ from the draft.
 - Possible next step: have Grok vision list the fixed elements in the photo automatically, so the "must stay" field fills itself.
+
+## Round 2 (Dec 15, 2026, evening)
+Done: Grok reads the photo to pre-fill "must stay", room type and the window/door list (/v1/photo-mode/analyze; the page calls it when a photo is picked). Staging prompts have hints per room type and "don't cover or remove" the must-stay items. The openings check (Grok reads the result) flags windows/doors that vanished, changed kind or appeared, and triggers a retry. The exterior color check (cluster distance plus color presence) retries with a stronger paint prompt. Mark's landscaping rules are added when landscaping is mentioned. Full resolution is now a Real-ESRGAN x4v3 (BSD-3) upscale of the approved draft, up to 2048 px, $0.
+Left: the Grok reader and openings check could not be tested live from the box (no XAI key there); test them on the deployed app. Landscaping still tends to round shrubs. The greige colonial paint stays subtle.
