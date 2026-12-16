@@ -1,4 +1,4 @@
-"""v8.51.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
+"""v8.52.0: Calhoun staff see the Calhoun & Co logo on the Rendering (Plan from photos) and Photo mode screens;
 testers never get it (they keep only Plan2Photo). Runs headless Chrome against a local server when Chrome is installed."""
 import json
 import os

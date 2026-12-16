@@ -317,6 +317,107 @@ def health():
             "ocr_engine": ocr.tesseract_info(), "vision_provider": vc["provider"] if vc else None}
 
 
+# ----------------------------------------------------------------------------- v8.52.0: testers / outside logins get no Calhoun name,
+# logo file reference or hidden company-screen text in the page and the files it loads.
+OUTSIDE_ROLES = ("tester", "subcontractor", "customer")
+_STAFF_ONLY_SCRIPTS = ("setup.js", "cos_subs.js", "crewmap.js", "subportal.js", "jobtread.js", "photos.js", "quickbooks.js",
+                       "accounting.js", "gl.js", "payables.js", "payroll.js", "security.js", "drilldown.js", "estimating.js",
+                       "compliance.js", "aging_aia.js", "field_ops.js", "closeout.js", "plans.js", "reports.js", "takeoff.js",
+                       "v828.js", "calhoun_screen_logo.js")
+_TEXT_TYPES = (".html", ".js", ".css", ".webmanifest")
+
+
+def _outside_role(request: Request) -> Optional[str]:
+    token = request.cookies.get(SESSION_COOKIE) or _bearer(request.headers.get("authorization"))
+    if not token:
+        return None
+    try:
+        db = SessionLocal()
+        try:
+            pr = auth.principal_from_token(db, token)
+        finally:
+            db.close()
+    except Exception:
+        return None
+    role = getattr(pr, "role", None) if pr is not None else None
+    return role if role in OUTSIDE_ROLES else None
+
+
+def _neutral_text(text: str) -> str:
+    import re as _re
+    text = text.replace("/calhoun-logo.svg", "/icons/icon-192.png")
+    text = _re.sub(r"(?i)calhoun[-_ ]?(?:&amp;|&)?[-_ ]?co(?:mpany)?", "Company", text)
+    text = _re.sub(r"(?i)calhoun", "brand", text)
+    return text
+
+
+def _outside_index(html: str) -> str:
+    import re as _re
+    # drop company tabs' sections (everything except Rendering, which holds Photo mode and Plan from photos)
+    def drop_sections(src: str) -> str:
+        out, pos = [], 0
+        for m in _re.finditer(r'<section id="tab-([a-z]+)"', src):
+            if m.group(1) == "rendering" or m.start() < pos:
+                continue
+            end = src.find("</section>", m.start())
+            if end < 0:
+                continue
+            out.append(src[pos:m.start()])
+            pos = end + len("</section>")
+        out.append(src[pos:])
+        return "".join(out)
+    html = drop_sections(html)
+    # drop company tab buttons
+    html = _re.sub(r'\s*<button data-tab="(?!rendering")[a-z]+".*?</button>', "", html, flags=_re.S)
+    # drop dialogs that belong to company screens
+    html = _re.sub(r'\s*<dialog id="(?!settingsDlg")[^"]+".*?</dialog>', "", html, flags=_re.S)
+    html = _re.sub(r'\s*<p class="fine"><a href="/field" id="openFieldApp">.*?</a></p>', "", html, flags=_re.S)
+    # drop the header logo
+    html = _re.sub(r'<img class="plaque" src="/calhoun-logo\.svg"[^>]*>', "", html)
+    # drop staff-only scripts
+    for name in _STAFF_ONLY_SCRIPTS:
+        html = _re.sub(r'\s*<script src="/' + _re.escape(name) + r'"><\/script>', "", html)
+    html = html.replace('data-theme="calhoun"', 'data-theme="brand"')
+    return _neutral_text(html)
+
+
+@app.middleware("http")
+async def outside_branding_filter(request: Request, call_next):
+    path = request.url.path
+    is_page = path in ("/", "/index.html", "/launch")
+    is_text = path.endswith(_TEXT_TYPES) and not path.startswith("/field")
+    is_logo = path == "/calhoun-logo.svg"
+    if not (is_page or is_text or is_logo) or path.startswith("/v1/"):
+        return await call_next(request)
+    role = _outside_role(request)
+    if role is None:
+        return await call_next(request)
+    if is_logo:
+        return Response(status_code=404)
+    if is_page:
+        html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+        return Response(_outside_index(html), media_type="text/html",
+                        headers={"Cache-Control": "no-store", "Vary": "Cookie"})
+    response = await call_next(request)
+    if path == "/sw.js":
+        body = (FRONTEND_DIR / "sw.js").read_text(encoding="utf-8")
+        import re as _re
+        body = _re.sub(r'const SHELL = \[.*?\];', 'const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", '
+                       '"/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/app.js", "/offline.js", "/ai_drawer.js", '
+                       '"/rendering.js", "/photo_mode.js", "/plan_photos.js", "/testers.js", "/first_login.js", '
+                       '"/password_eye.js", "/tabbar.js"];', body, count=1, flags=_re.S)
+        return Response(_neutral_text(body), media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Vary": "Cookie"})
+    f = FRONTEND_DIR / path.lstrip("/")
+    if f.is_file():
+        text = f.read_text(encoding="utf-8")
+        mt = "text/css" if path.endswith(".css") else ("application/manifest+json" if path.endswith(".webmanifest")
+                                                      else "application/javascript")
+        return Response(_neutral_text(text), media_type=mt, headers={"Cache-Control": "no-cache", "Vary": "Cookie"})
+    return response
+
+
+
 @app.get("/manifest.webmanifest", include_in_schema=False)
 def manifest():
     return FileResponse(FRONTEND_DIR / "manifest.webmanifest", media_type="application/manifest+json",

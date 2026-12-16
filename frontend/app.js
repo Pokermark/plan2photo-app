@@ -70,6 +70,8 @@ $("#loginForm").addEventListener("submit", async e => {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.detail || res.statusText);
     el.password.value = ""; S.jobId = localStorage.getItem("co.job") || ""; await refreshAll();
+    /* v8.52.0: outside logins (testers) reload once, so the server sends the page without company screens or branding */
+    if (j.user && ["tester", "subcontractor", "customer"].indexOf(j.user.role) >= 0) { location.reload(); return; }
     toast(i18n.t("auth.signedIn", { name: j.user.display_name }));
   } catch (err) { $("#loginMsg").textContent = err.message === "Failed to fetch" ? i18n.t("auth.offline") : err.message; }
   finally { btn.disabled = false; }
@@ -364,16 +366,16 @@ async function scanReceipt(file) {
       : `Couldn't read this photo (${esc(e.message)}). Enter the fields by hand.`;
   }
 }
-$("#rcFile").addEventListener("change", e => {
+$("#rcFile")?.addEventListener("change", e => {
   const f = e.target.files[0], img = $("#rcPreview");
   clearAutofill();
   $("#rcFileLabel").innerHTML = f ? "&#128206; " + esc(f.name) + " &middot; tap to retake" : "&#128247; Snap or upload receipt photo";
   if (f && f.type.startsWith("image/")) { img.src = URL.createObjectURL(f); img.className = "show"; scanReceipt(f); } else { img.className = ""; }
 });
-$("#receiptForm").addEventListener("input", e => e.target.classList && e.target.classList.remove("autofilled"));
+$("#receiptForm")?.addEventListener("input", e => e.target.classList && e.target.classList.remove("autofilled"));
 
 /* ---------- receipt form ---------- */
-$("#receiptForm").addEventListener("submit", async e => {
+$("#receiptForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   const fd = new FormData(e.target);
   if (!fd.get("file") || !fd.get("file").size) fd.delete("file");
@@ -404,8 +406,8 @@ function calcTs() {
   const cost = Math.round((reg * emp.burdened_hourly_rate + ot * emp.burdened_hourly_rate * emp.overtime_multiplier) * 100) / 100;
   $("#tsCalc").innerHTML = `Burdened labor cost: <b>${usd(cost)}</b><br><small class="fine">${reg} reg &times; ${usd(emp.burdened_hourly_rate)} + ${ot} OT &times; ${usd(emp.burdened_hourly_rate)} &times; ${emp.overtime_multiplier}</small>`;
 }
-["input", "change"].forEach(ev => $("#tsForm").addEventListener(ev, calcTs));
-$("#tsForm").addEventListener("submit", async e => {
+["input", "change"].forEach(ev => $("#tsForm")?.addEventListener(ev, calcTs));
+$("#tsForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   const el = e.target.elements;
   const body = { job_id: +el.job_id.value, employee_id: +el.employee_id.value, work_date: el.work_date.value,
@@ -442,7 +444,7 @@ $$("[data-export]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 /* ---------- estimate import ---------- */
-$("#estForm").addEventListener("submit", async e => {
+$("#estForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!S.jobId) return toast(i18n.t("toast.pickJob"), true);
   const el = e.target.elements, file = el.file.files[0], text = el.text.value.trim();
@@ -464,7 +466,7 @@ $("#estForm").addEventListener("submit", async e => {
 });
 
 /* ---------- tax calculator ---------- */
-$("#taxForm").addEventListener("submit", async e => {
+$("#taxForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   const el = e.target.elements;
   try {
@@ -499,7 +501,7 @@ $("#jobSelect").addEventListener("change", e => {
 });
 $("#companySelect").addEventListener("change", e => { S.companyId = e.target.value; localStorage.setItem("co.company", S.companyId); S.jobId = ""; refreshAll(); });
 $("#refreshBtn").addEventListener("click", refreshAll);
-["#rcAllJobs", "#tsAllJobs"].forEach(q => $(q).addEventListener("change", () => renderQueues().catch(fail)));
+["#rcAllJobs", "#tsAllJobs"].forEach(q => $(q)?.addEventListener("change", () => renderQueues().catch(fail)));
 function openSettings() { $("#setName").value = S.name; $("#setKey").value = S.key; $("#settingsDlg").showModal(); }
 $("#settingsBtn").addEventListener("click", openSettings);
 $("#saveSettings").addEventListener("click", () => {
@@ -552,9 +554,9 @@ function bindAutoCsi(inputs, sel, badge) {
   if (sel) sel.addEventListener("change", () => { sel.dataset.manual = sel.value ? "1" : ""; sel.classList.remove("autofilled"); if (!sel.value) run(); });
   return run;
 }
-bindAutoCsi([$("#receiptForm").elements.description], $("#receiptForm").elements.csi_code, $("#rcCsi"));
-bindAutoCsi([$("#tsForm").elements.notes], $("#tsForm").elements.csi_code, $("#tsCsi"));
-bindAutoCsi([$("#clockWhat")], null, $("#clockCsi"));
+if ($("#receiptForm")) bindAutoCsi([$("#receiptForm").elements.description], $("#receiptForm").elements.csi_code, $("#rcCsi"));
+if ($("#tsForm")) bindAutoCsi([$("#tsForm").elements.notes], $("#tsForm").elements.csi_code, $("#tsCsi"));
+if ($("#clockWhat")) bindAutoCsi([$("#clockWhat")], null, $("#clockCsi"));
 
 /* ---------- Time clock ---------- */
 const TC = { cur: null, timer: null, busy: false };
@@ -570,11 +572,11 @@ function initClockCrew() {
   sel.innerHTML = S.emps.map(e => '<option value="' + e.id + '">' + esc(e.name) + " (" + e.role + ")</option>").join("");
   if (keep && S.emps.some(e => String(e.id) === keep)) sel.value = keep;
 }
-$("#clockCrew").addEventListener("change", () => renderClock());
+$("#clockCrew")?.addEventListener("change", () => renderClock());
 const GPS_KEY = "co.clock.gps";
-$("#clockGps").checked = localStorage.getItem(GPS_KEY) !== "0";
-$("#clockGps").addEventListener("change", e => localStorage.setItem(GPS_KEY, e.target.checked ? "1" : "0"));
-if (!navigator.geolocation) { $("#clockGps").checked = false; $("#clockGps").disabled = true; $("#clockGpsNote").textContent = "GPS is not available on this device."; }
+if ($("#clockGps")) $("#clockGps").checked = localStorage.getItem(GPS_KEY) !== "0";
+$("#clockGps")?.addEventListener("change", e => localStorage.setItem(GPS_KEY, e.target.checked ? "1" : "0"));
+if (!navigator.geolocation && $("#clockGps")) { $("#clockGps").checked = false; $("#clockGps").disabled = true; $("#clockGpsNote").textContent = "GPS is not available on this device."; }
 
 /* One-shot position, 6 s timeout. Resolves null (never rejects) so clocking in/out always works without GPS. */
 function getGps() {
@@ -728,6 +730,7 @@ function shrinkPhoto(file) {
   });
 }
 function clockReady(side) {
+  if (!$("#clockPin" + side)) return;
   const pin = $("#clockPin" + side).value.trim(), need = pinRequired();
   const okPin = need ? PIN_OK(pin) : (!pin || PIN_OK(pin)), okPhoto = !!TC.photo[side];
   const msg = [];
@@ -755,6 +758,7 @@ function addClockProof(side, body) {
   return body;
 }
 ["In", "Out"].forEach(side => {
+  if (!$("#clockPin" + side)) return;
   $("#clockPin" + side).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); clockReady(side); });
   $("#clockPhoto" + side).addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0];
@@ -769,7 +773,7 @@ function addClockProof(side, body) {
     clockReady(side);
   });
 });
-$("#clockCrew").addEventListener("change", () => { clockReady("In"); clockReady("Out"); });
+$("#clockCrew")?.addEventListener("change", () => { clockReady("In"); clockReady("Out"); });
 function punchPhotos(pu) {
   if (!pu || (!pu.clock_in_photo_url && !pu.clock_out_photo_url)) return "";
   const one = (u, l) => u ? '<a class="punchphoto" href="' + esc(u) + '" target="_blank" rel="noopener" title="' + l + ' photo"><img src="' + esc(u) + '" alt="' + l + ' photo" loading="lazy">' + l + "</a>" : "";
@@ -786,7 +790,7 @@ document.addEventListener("click", e => {
   m.addEventListener("click", close); document.addEventListener("keydown", esc_);
   document.body.appendChild(m);
 });
-$("#clockInBtn").addEventListener("click", doClockIn);
+$("#clockInBtn")?.addEventListener("click", doClockIn);
 clockReady("In"); clockReady("Out");
-$("#clockOutBtn").addEventListener("click", doClockOut);
-$("#clockWhat").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doClockIn(); } });
+$("#clockOutBtn")?.addEventListener("click", doClockOut);
+$("#clockWhat")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doClockIn(); } });
