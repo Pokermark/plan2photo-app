@@ -312,7 +312,7 @@ def health():
     get_engine()
     vc = ocr.vision_config()
     key = bool(os.environ.get("CONTRACTOR_OPS_API_KEY"))
-    return {"status": "ok", "app": "contractor-ops", "version": __version__,
+    return {"status": "ok", "app": "plan2photo" if (os.environ.get("APP_MODE") or "").strip().lower() == "plan2photo" else "contractor-ops", "version": __version__,
             "auth_required": key or auth.auth_required(), "api_key_enabled": key,
             "ocr_engine": ocr.tesseract_info(), "vision_provider": vc["provider"] if vc else None}
 
@@ -3829,6 +3829,7 @@ async def _static_no_cache(request, call_next):
 # v8.54.0: Plan2Photo app mode (APP_MODE=plan2photo on its own Railway service). Outermost middleware; a no-op otherwise.
 from . import plan2photo as _p2p  # noqa: E402
 app.include_router(_p2p.router)
+app.include_router(_p2p.staff_router)
 app.middleware("http")(_p2p.middleware)
 
 if FRONTEND_DIR.exists():

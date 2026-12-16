@@ -881,6 +881,13 @@
       <h3>Summary <button type="button" class="ghost sm" id="tfCopySummary">Copy</button></h3>
       <pre id="tfSummary" class="tfsummary"></pre>
     </div>
+    <div class="panel" id="p2pAdminPanel" hidden>
+      <div class="panel-h"><h2>Plan2Photo accounts &amp; invites</h2><span class="acct-toolbar"><button type="button" class="ghost sm" id="p2pRefresh">Refresh</button></span></div>
+      <p class="fine">Invite-only: create a Plan2Photo tester or customer account and copy its one-time set-password link. Nothing is emailed. Staff only; every change asks for Confirm.</p>
+      <div class="acct-toolbar"><input type="email" id="p2pEmail" placeholder="email"> <select id="p2pKind"><option value="customer">Customer</option><option value="tester">Tester</option></select> <label class="gl-inline">Renders / month <input type="number" id="p2pCap" value="3" min="0" max="10000" style="width:5rem"></label> <button type="button" id="p2pInviteBtn">Create invite</button></div>
+      <div id="p2pLinkBox" hidden></div>
+      <div class="tablewrap"><table class="costing" id="p2pAccounts"></table></div>
+    </div>
     <div class="setupgrid">
       <div class="panel" data-perm="jobs.manage">
         <h2>Jobs &amp; Budgets &middot; New Job</h2>
@@ -1974,6 +1981,7 @@
 <script src="/plan_photos.js"></script>
 <script src="/calhoun_screen_logo.js"></script>
 <script src="/testers.js"></script>
+<script src="/p2p_admin.js"></script>
 <script src="/takeoff.js"></script>
 <script src="/v828.js"></script>
 </body>

@@ -371,3 +371,236 @@ def reset_request(body: ResetBody):
         return {"ok": True, "message": msg, "email_delivery": "not configured"}
     finally:
         db.close()
+
+# ----------------------------------------------------------------------------- v8.59.0: staff invites (server-to-server from Contractor Ops)
+import hmac as _hmac
+
+
+def _internal_secret() -> str:
+    return (os.environ.get("PLAN2PHOTO_INTERNAL_SECRET") or "").strip()
+
+
+def _check_internal(request: Request) -> None:
+    """Only the Contractor Ops server, holding the shared PLAN2PHOTO_INTERNAL_SECRET, may call the internal routes."""
+    _need_mode()
+    want = _internal_secret()
+    got = (request.headers.get("x-plan2photo-internal") or "").strip()
+    if not want or not got or not _hmac.compare_digest(want.encode(), got.encode()):
+        raise HTTPException(403, "Not allowed")
+
+
+def _kind_of(prof) -> str:
+    notes = (getattr(prof, "notes", "") or "") if prof is not None else ""
+    return "customer" if notes.startswith("plan2photo:customer") else "tester"
+
+
+def _account_rows(db) -> list[dict]:
+    from .. import models as m
+    out = []
+    for prof in db.scalars(select(m.TesterProfile)).all():
+        if not (prof.notes or "").startswith("plan2photo:"):
+            continue
+        u = db.get(m.UserAccount, prof.user_id)
+        if u is None:
+            continue
+        pending = db.scalar(select(m.UserInvite).where(m.UserInvite.user_id == u.id, m.UserInvite.used_at.is_(None))
+                            .order_by(m.UserInvite.id.desc()))
+        out.append({"id": u.id, "email": u.username, "name": u.display_name or "", "kind": _kind_of(prof),
+                    "active": bool(u.active), "monthly_cap": prof.monthly_cap,
+                    "password_set": pending is None, "created_at": str(prof.created_at or "")[:19]})
+    return sorted(out, key=lambda r: r["email"])
+
+
+def _new_set_password_link(db, u, actor: str) -> str:
+    from .. import models as m
+    from ..services import invites as inv_svc
+    for old in db.scalars(select(m.UserInvite).where(m.UserInvite.user_id == u.id, m.UserInvite.used_at.is_(None))).all():
+        old.used_at = datetime.now(timezone.utc)          # older links stop working; only the newest one is valid
+    token = secrets.token_urlsafe(32)
+    db.add(m.UserInvite(company_id=u.company_id, user_id=u.id, email=u.username, display_name=u.display_name or "",
+                        role=u.role, kind="reset", token_hash=inv_svc.hash_token(token), assigned_job_ids_json="[]",
+                        vendor_name="", created_by_user_id=None,
+                        expires_at=datetime.now(timezone.utc) + inv_svc.invite_ttl()))
+    return "/reset?token=" + token
+
+
+class InternalInviteBody(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+    kind: str = Field(default="customer", max_length=20)
+    monthly_cap: int = Field(default=3, ge=0, le=10000)
+    name: str = Field(default="", max_length=120)
+    actor: str = Field(default="", max_length=120)
+
+
+class InternalActiveBody(BaseModel):
+    active: bool
+
+
+@router.post("/internal/invite", status_code=201, include_in_schema=False)
+def internal_invite(body: InternalInviteBody, request: Request):
+    _check_internal(request)
+    from ..database import SessionLocal
+    db = SessionLocal()
+    try:
+        try:
+            u = create_account(db, email=body.email, password=None, name=body.name, kind=body.kind,
+                               monthly_cap=body.monthly_cap, actor=("invite by " + (body.actor or "staff"))[:120])
+        except ValueError as exc:
+            raise HTTPException(409 if "exists" in str(exc) else 422, str(exc))
+        except Exception as exc:
+            raise HTTPException(422, str(exc))
+        path = _new_set_password_link(db, u, body.actor)
+        db.commit()
+        return {"ok": True, "id": u.id, "email": u.username, "kind": body.kind, "monthly_cap": body.monthly_cap,
+                "set_password_path": path}
+    finally:
+        db.close()
+
+
+@router.post("/internal/accounts/{user_id}/link", include_in_schema=False)
+def internal_new_link(user_id: int, request: Request):
+    _check_internal(request)
+    from .. import models as m
+    from ..database import SessionLocal
+    db = SessionLocal()
+    try:
+        u = db.get(m.UserAccount, user_id)
+        if u is None or u.role != ACCOUNT_ROLE:
+            raise HTTPException(404, "No such Plan2Photo account")
+        path = _new_set_password_link(db, u, "")
+        db.commit()
+        return {"ok": True, "email": u.username, "set_password_path": path}
+    finally:
+        db.close()
+
+
+@router.get("/internal/accounts", include_in_schema=False)
+def internal_accounts(request: Request):
+    _check_internal(request)
+    from ..database import SessionLocal
+    db = SessionLocal()
+    try:
+        return {"accounts": _account_rows(db)}
+    finally:
+        db.close()
+
+
+@router.post("/internal/accounts/{user_id}/active", include_in_schema=False)
+def internal_set_active(user_id: int, body: InternalActiveBody, request: Request):
+    _check_internal(request)
+    from .. import models as m
+    from ..database import SessionLocal
+    db = SessionLocal()
+    try:
+        u = db.get(m.UserAccount, user_id)
+        if u is None or u.role != ACCOUNT_ROLE:
+            raise HTTPException(404, "No such Plan2Photo account")
+        u.active = bool(body.active)
+        db.commit()
+        return {"ok": True, "id": u.id, "email": u.username, "active": bool(u.active)}
+    finally:
+        db.close()
+
+
+# ---- Contractor Ops side: staff-only screens call these; they call the Plan2Photo service server-to-server.
+STAFF_ROLES = ("owner", "pm", "bookkeeper", "superintendent")
+staff_router = APIRouter(prefix="/v1/plan2photo-admin", tags=["plan2photo"], include_in_schema=False)
+
+
+def _staff_only(request: Request):
+    from .main import principal_dep
+    if enabled():
+        raise HTTPException(404, "Not found")
+    p = _principal(request)
+    if p is None:
+        raise HTTPException(401, "Sign in")
+    if getattr(p, "role", "") not in STAFF_ROLES or getattr(p, "field_only", False):
+        raise HTTPException(403, "Only Contractor Ops staff can manage Plan2Photo accounts")
+    return p
+
+
+def _p2p_call(method: str, path: str, payload: Optional[dict] = None) -> dict:
+    import json
+    import urllib.error
+    import urllib.request
+    base = (os.environ.get("PLAN2PHOTO_SERVICE_URL") or "").strip().rstrip("/")
+    secret = _internal_secret()
+    if not base or not secret:
+        raise HTTPException(503, "Plan2Photo invites are not set up on this server (PLAN2PHOTO_SERVICE_URL / PLAN2PHOTO_INTERNAL_SECRET)")
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method,
+                                 headers={"X-Plan2Photo-Internal": secret, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode()).get("detail")
+        except Exception:
+            detail = None
+        raise HTTPException(exc.code if exc.code in (404, 409, 422) else 502, detail or "Plan2Photo service error")
+    except Exception:
+        raise HTTPException(502, "Could not reach the Plan2Photo service")
+
+
+def _full_link(path: str) -> str:
+    base = (os.environ.get("PLAN2PHOTO_SERVICE_URL") or "").strip().rstrip("/")
+    return base + path
+
+
+class StaffInviteBody(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+    kind: str = Field(default="customer", max_length=20)
+    monthly_cap: int = Field(default=3, ge=0, le=10000)
+    name: str = Field(default="", max_length=120)
+    confirm: bool = False
+
+
+class StaffConfirmBody(BaseModel):
+    confirm: bool = False
+
+
+class StaffActiveBody(BaseModel):
+    active: bool
+    confirm: bool = False
+
+
+def _need_confirm(flag: bool) -> None:
+    if not flag:
+        raise HTTPException(400, "Please confirm this action first")
+
+
+@staff_router.get("/accounts")
+def staff_accounts(request: Request):
+    _staff_only(request)
+    return _p2p_call("GET", "/v1/p2p/internal/accounts")
+
+
+@staff_router.post("/invite", status_code=201)
+def staff_invite(body: StaffInviteBody, request: Request):
+    p = _staff_only(request)
+    _need_confirm(body.confirm)
+    if body.kind not in KINDS:
+        raise HTTPException(422, "Type must be tester or customer")
+    actor = getattr(p, "username", "") or getattr(p, "display_name", "") or p.role
+    d = _p2p_call("POST", "/v1/p2p/internal/invite", {"email": body.email, "kind": body.kind, "monthly_cap": body.monthly_cap,
+                                                     "name": body.name, "actor": actor})
+    d["set_password_url"] = _full_link(d.pop("set_password_path", ""))
+    d["emailed"] = False
+    return d
+
+
+@staff_router.post("/accounts/{user_id}/link")
+def staff_new_link(user_id: int, body: StaffConfirmBody, request: Request):
+    _staff_only(request)
+    _need_confirm(body.confirm)
+    d = _p2p_call("POST", "/v1/p2p/internal/accounts/%d/link" % user_id, {})
+    d["set_password_url"] = _full_link(d.pop("set_password_path", ""))
+    return d
+
+
+@staff_router.post("/accounts/{user_id}/active")
+def staff_set_active(user_id: int, body: StaffActiveBody, request: Request):
+    _staff_only(request)
+    _need_confirm(body.confirm)
+    return _p2p_call("POST", "/v1/p2p/internal/accounts/%d/active" % user_id, {"active": body.active})
