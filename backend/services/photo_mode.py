@@ -825,7 +825,18 @@ def _remove_new_openings(row: pm.PhotoEdit, checks: dict) -> None:
         return
     checks["new_openings_checked"] = True
     try:
-        boxes = pq.find_new_openings(row.input_bytes, row.image_bytes, checks.get("restore_boxes") or [])
+        excl = list(checks.get("restore_boxes") or [])
+        # round 11: a sidelight or edge of an opening that was flagged as changed belongs to that opening, not a new
+        # opening in the siding (edit 31: the right sidelight of the new porch door was flagged beside the front door)
+        flagged = bool(excl) or bool(checks.get("openings_restored"))
+        oc0 = checks.get("openings")
+        flagged = flagged or (isinstance(oc0, dict) and bool(oc0.get("changed") or oc0.get("lost")))
+        if flagged:
+            for b in list(excl):
+                loc = pq.locate_original_opening(row.input_bytes, b)
+                if loc:
+                    excl.append(loc)
+        boxes = pq.find_new_openings(row.input_bytes, row.image_bytes, excl)
     except Exception:
         boxes = []
     if not boxes:
@@ -963,7 +974,13 @@ def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
                         or (m["before"] is not None and m["after"] < m["before"] + 0.05)) for m in matches)
         grok_bad = oc2 is not None and after_n >= before_n   # round 9: if Grok is unavailable, the pixel check decides
         if grok_bad or pixel_bad:
-            checks["openings_restored"] = "not confirmed" if pixel_bad else "no improvement"
+            pixel_high = bool(matches) and all(m["after"] is not None and m["after"] >= pq.OPENING_MATCH_MIN for m in matches)
+            if pixel_bad and not pixel_high:
+                checks["openings_restored"] = "not confirmed"
+            elif pixel_high:
+                checks["openings_restored"] = "uncertain - pixels match your photo, Grok re-check disagrees" if not pixel_bad else "uncertain - pixels match your photo, but not clearly better than before"
+            else:
+                checks["openings_restored"] = "no improvement"
             if pixel_bad and all((m["after"] or 0) >= (m["before"] or 0) for m in matches):
                 row.image_bytes = fixed
             issues = list(checks.get("issues") or [])
@@ -973,7 +990,11 @@ def _restore_openings(row: pm.PhotoEdit, checks: dict) -> None:
                 if msg not in issues:
                     issues.append(msg)
             checks["issues"] = issues
-            checks["opening_warning"] = True
+            if not str(checks["openings_restored"]).startswith("uncertain"):
+                checks["opening_warning"] = True
+            else:
+                row.image_bytes = fixed
+                checks["issues"] = [i for i in issues if "may have changed" not in i]
             attempts = checks.setdefault("restore_attempts", [])
             attempts.append({"attempt": len(attempts) + 1, "source": "Grok box", "boxes": use,
                              "match": [m["after"] for m in matches], "outcome": checks["openings_restored"]})

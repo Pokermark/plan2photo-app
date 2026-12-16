@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.48")
+    assert h["status"] == "ok" and h["version"].startswith("8.49")
 
 
 def test_start_revise_label_save_full(client):
@@ -356,3 +356,17 @@ def test_round10_retry_uses_opening_located_in_photo_and_finds_new_openings():
     assert pq.find_new_openings(before, before) == []
     new = pq.find_new_openings(before, doors)
     assert any(b[0] > 0.6 and b[2] < 0.8 for b in new), new
+
+
+def test_round11_edit31_sidelight_not_a_new_opening():
+    from types import SimpleNamespace
+    from backend.services import photo_mode as pm
+    from backend.services import photo_quality as pq
+    fx = Path(__file__).parent / "fixtures" / "photo_mode"
+    before = (fx / "edit29-before.jpg").read_bytes()
+    # the sidelight beside the new porch door overlaps the porch opening located in the photo
+    loc = pq.locate_original_opening(before, [0.415, 0.465, 0.585, 0.685])
+    side = [0.5281, 0.4575, 0.6, 0.5519]
+    assert pq._overlap(side, loc) > 0.3
+    right = [0.6219, 0.467, 0.7781, 0.5472]
+    assert pq._overlap(right, loc) <= 0.3
