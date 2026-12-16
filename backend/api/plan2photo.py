@@ -212,7 +212,10 @@ async def middleware(request: Request, call_next):
     if request.method not in ("GET", "HEAD"):
         return Response(status_code=405)
     if path in ("/signin", "/signin/"):
-        return _html(SIGNIN)
+        if signup_open():
+            return _html(SIGNIN)
+        # Sign-ups closed (invite-only): no "Create an account" link.
+        return _html(SIGNIN.replace('<a href="/signup">Create an account</a>', "", 1))
     if path in ("/signup", "/signup/"):
         return _html(SIGNUP if signup_open() else SIGNUP_CLOSED)
     if path in ("/reset", "/reset/"):

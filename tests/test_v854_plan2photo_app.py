@@ -108,3 +108,14 @@ def test_plan2photo_signups_closed_by_default_and_account_kind(client, monkeypat
     client.post("/v1/auth/logout")
     assert client.post("/v1/auth/login", json={"username": "test-kind@example.com", "password": "Test-Pass-123"}).status_code == 200
     assert client.get("/v1/p2p/me").json() == {"kind": "tester"}
+
+
+def test_plan2photo_signin_hides_create_account_while_signups_closed(client, monkeypatch):
+    monkeypatch.setenv("APP_MODE", "plan2photo")
+    monkeypatch.delenv("PLAN2PHOTO_SIGNUP", raising=False)
+    page = client.get("/signin")
+    assert page.status_code == 200 and "Create an account" not in page.text and "Forgot password?" in page.text
+    monkeypatch.setenv("PLAN2PHOTO_SIGNUP", "closed")
+    assert "Create an account" not in client.get("/signin").text
+    monkeypatch.setenv("PLAN2PHOTO_SIGNUP", "open")
+    assert "Create an account" in client.get("/signin").text
