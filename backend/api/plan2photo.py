@@ -19,7 +19,7 @@ from html import escape
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -234,7 +234,13 @@ async def middleware(request: Request, call_next):
 
 
 # ----------------------------------------------------------------------------- API
-router = APIRouter(prefix="/v1/p2p", tags=["plan2photo"])
+def _p2p_only() -> None:
+    """The /v1/p2p routes exist only on the Plan2Photo service; Contractor Ops refuses them."""
+    if not enabled():
+        raise HTTPException(403, "Not available in this app")
+
+
+router = APIRouter(prefix="/v1/p2p", tags=["plan2photo"], include_in_schema=False, dependencies=[Depends(_p2p_only)])
 
 
 class SignupBody(BaseModel):

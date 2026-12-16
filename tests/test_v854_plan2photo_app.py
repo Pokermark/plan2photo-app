@@ -18,7 +18,7 @@ def test_contractor_ops_unchanged_without_app_mode(client, monkeypatch):
     monkeypatch.delenv("APP_MODE", raising=False)
     assert client.get("/signin").status_code == 404
     assert client.get("/signup").status_code == 404
-    assert client.post("/v1/p2p/signup", json={"email": "x@example.com", "password": "Passw0rd-123"}).status_code == 404
+    assert client.post("/v1/p2p/signup", json={"email": "x@example.com", "password": "Passw0rd-123"}).status_code == 403
     home = client.get("/")
     assert home.status_code == 200 and "calhoun" in home.text.lower() and 'id="tab-setup"' in home.text
     assert client.get("/eula").status_code == 200 and client.get("/field").status_code == 200
