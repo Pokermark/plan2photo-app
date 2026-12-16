@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.49")
+    assert h["status"] == "ok" and h["version"].startswith("8.50")
 
 
 def test_start_revise_label_save_full(client):
@@ -370,3 +370,34 @@ def test_round11_edit31_sidelight_not_a_new_opening():
     assert pq._overlap(side, loc) > 0.3
     right = [0.6219, 0.467, 0.7781, 0.5472]
     assert pq._overlap(right, loc) <= 0.3
+
+
+def test_round13_final_check_windows_pass_doors_fail_on_both_boxes():
+    from backend.services import photo_quality as pq
+    fx = Path(__file__).parent / "fixtures" / "photo_mode"
+    before = (fx / "edit29-before.jpg").read_bytes()
+    grok = {"32": [0.375, 0.455, 0.575, 0.665], "33": [0.415, 0.465, 0.585, 0.655], "34": [0.385, 0.415, 0.615, 0.655],
+            "35": [0.375, 0.435, 0.625, 0.665], "36": [0.395, 0.455, 0.605, 0.665]}
+    default = [0.395, 0.455, 0.605, 0.665]
+    loc = pq.locate_original_opening(before, default)
+    cases = [("edit29-after-doors.jpg", "29", False), ("edit29-restored.jpg", "29", True), ("edit30-after.jpg", "30", True),
+             ("edit31-after.jpg", "31", False), ("edit32-after.jpg", "32", True), ("edit33-after.jpg", "33", True),
+             ("edit34-after.jpg", "34", True), ("edit35-after.jpg", "35", True), ("edit36-after.jpg", "36", True)]
+    for name, n, want in cases:
+        a = (fx / name).read_bytes()
+        assert pq.opening_ok_final(before, a, grok.get(n, default))[0] is want, (name, "grok box")
+        assert pq.opening_ok_final(before, a, loc)[0] is want, (name, "located opening")
+
+
+def test_round13_new_opening_needs_framed_pane_that_was_not_in_photo():
+    from backend.services import photo_quality as pq
+    fx = Path(__file__).parent / "fixtures" / "photo_mode"
+    before = (fx / "edit29-before.jpg").read_bytes()
+    loc = pq.locate_original_opening(before, [0.395, 0.455, 0.605, 0.665])
+    right = lambda boxes: [b for b in boxes if b[0] > 0.6]
+    # real new windows/doors on the right porch stay flagged
+    assert right(pq.find_new_openings(before, (fx / "edit29-after-doors.jpg").read_bytes(), [loc]))
+    assert right(pq.find_new_openings(before, (fx / "edit33-after.jpg").read_bytes(), [loc]))
+    # open right porch / sidelight false alarms are cleared
+    for name in ("edit31-after.jpg", "edit36-after.jpg", "edit32-after.jpg", "edit34-after.jpg", "edit35-after.jpg"):
+        assert pq.find_new_openings(before, (fx / name).read_bytes(), [loc]) == [], name

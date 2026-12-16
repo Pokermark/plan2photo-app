@@ -1056,10 +1056,33 @@ def opening_ok_final(original: bytes, result: bytes, box: list) -> tuple:
     m = opening_match(original, result, box)
     if m is None:
         return True, m, False
-    if m >= OPENING_MATCH_MIN:
-        return True, m, False
+    loc = locate_original_opening(original, box) or box
+    ib = inner_box(loc)
+    go = grid_lines(original, ib)
+    if not go or go[1] < 8:
+        return m >= OPENING_MATCH_MIN, m, False   # the photo's opening has no grid to check: edge match only
+    # round 13: the window grid must be kept. Doors that replaced the porch window score 0.239-0.254 on edges inside the
+    # opening located in the photo (above 0.18), but keep only 9 and 2 of the photo's horizontal bars.
     g = grid_kept(original, result, box)
-    return g, m, g
+    if not g or door_shaped(original, result, box):
+        return False, m, g
+    return (m >= OPENING_MATCH_MIN or g), m, g
+
+
+
+
+def door_shaped(original: bytes, result: bytes, box: list) -> bool:
+    """Round 13: a door reaches down to the porch floor where the photo's window has its sill and the wall below. Look at
+    the band from just above the photo window's sill to just below it, inside the opening located in the photo: the window
+    keeps its sill lines (8-10 horizontal bars), the doors of edits 29 and 31 keep 3 and 0. The opening is also door-shaped
+    if that band is much taller relative to its width than in the photo. -> True when the result looks like a door."""
+    loc = locate_original_opening(original, box) or box
+    h = loc[3] - loc[1]
+    band = [loc[0] + 0.19 * (loc[2] - loc[0]), loc[1] + 0.62 * h, loc[2] - 0.19 * (loc[2] - loc[0]), min(1.0, loc[3] - 0.10 * h)]
+    go, gr = grid_lines(original, band), grid_lines(result, band)
+    if not go or not gr or go[1] < 5:
+        return False
+    return gr[1] < 0.5 * go[1]
 
 def locate_original_opening(original: bytes, grok_box: list) -> Optional[list]:
     """Round 10: find the opening in the ORIGINAL photo near Grok's box. A window or door is a darker rectangle inside a
@@ -1259,6 +1282,8 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
                 continue
             if _open_porch_like(B, bx):
                 continue
+            if not _framed_pane_appeared(A, B, bx):
+                continue
             l0, t0, r0, b0 = int(bx[0] * W), int(bx[1] * H), int(bx[2] * W), int(bx[3] * H)
             vals = [A[y * W + x] for y in range(t0, b0) for x in range(l0, r0)]
             if vals and sum(vals) / len(vals) > 140:
@@ -1277,6 +1302,8 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
         for bx in boxes:
             if _open_porch_like(B, bx):
                 continue
+            if not _framed_pane_appeared(A, B, bx):
+                continue
             m = opening_match(original, result, bx)
             if m is not None and m < 0.42 and not any(_overlap(bx, e) > 0.3 for e in (exclude or []) if e):
                 out.append([round(v, 4) for v in bx])
@@ -1284,6 +1311,28 @@ def find_new_openings(original: bytes, result: bytes, exclude: Optional[list] = 
     except Exception:
         return []
 
+
+
+def _framed_pane_appeared(A: list, B: list, bx: list) -> bool:
+    """Round 13: a real new door or window is a framed dark pane: its frame (outer band) is lighter than its inside, and
+    that was not so in the original. On the bungalow's right porch the frame-minus-inside was +27 (edit 29) and +37
+    (edit 33) for real new windows/doors, but -20 for edit 36's open porch (false alarm). A and B are 320x212 grey."""
+    def fs(G):
+        W, H = 320, 212
+        x0, y0, x1, y1 = int(bx[0] * W), int(bx[1] * H), int(bx[2] * W), int(bx[3] * H)
+        w, h = x1 - x0, y1 - y0
+        if w < 6 or h < 6:
+            return 0.0
+        def m(l, t, r, b):
+            l, t, r, b = max(0, l), max(0, t), min(W, r), min(H, b)
+            v = [G[y * W + x] for y in range(t, b) for x in range(l, r)]
+            return sum(v) / max(1, len(v))
+        fx, fy = max(1, int(0.12 * w)), max(1, int(0.12 * h))
+        frame = (m(x0, y0, x1, y0 + fy) + m(x0, y1 - fy, x1, y1) + m(x0, y0, x0 + fx, y1) + m(x1 - fx, y0, x1, y1)) / 4
+        inside = m(x0 + int(.25 * w), y0 + int(.25 * h), x1 - int(.25 * w), y1 - int(.25 * h))
+        return frame - inside
+    rb, ra = fs(B), fs(A)
+    return rb >= 10 and rb - ra >= 15
 
 def _open_porch_like(B: list, bx: list) -> bool:
     """Round 12: True when the result's spot has few rows crossed by horizontal bars, i.e. an open porch or plain area\n    rather than framed doors/windows. Edits 31 and 36 (open right porch) had 6 and 8 such rows; the new doors/windows on\n    the right porch in edits 29 and 33 had 21 and 14. B is the result as 320x212 grey pixels."""
