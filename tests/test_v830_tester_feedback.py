@@ -106,7 +106,7 @@ def test_owner_creates_tester_default_cap_30_and_only_owner(login):
     t2 = o.post("/v1/render-feedback/testers", json={"email": "realtor@example.com", "name": "Rita", "monthly_cap": 5}).json()
     assert t2["monthly_cap"] == 5 and len(t2["generated_password"]) >= 8
     pm = login("pm")
-    assert pm.get("/v1/render-feedback/testers").status_code == 403
+    assert pm.get("/v1/render-feedback/testers").status_code == 200   # v8.65.0: staff can see and edit tester limits
     assert pm.post("/v1/render-feedback/testers", json={"email": "x@example.com", "password": "Password-1"}).status_code == 403
     lst = o.get("/v1/render-feedback/testers").json()
     assert len(lst["testers"]) == 2 and lst["default_cap"] == 30
@@ -223,9 +223,9 @@ def test_monthly_cap_blocks_with_friendly_message(login, fake):
     draft(c, p["id"])
     draft(c, p["id"])
     r = c.post("/v1/renders/draft", json={"job_id": p["id"], "scene_type": "exterior_gulf_coast"})
-    assert r.status_code == 409 and "You've used all 2 renders" in r.json()["detail"]
+    assert r.status_code == 200, r.text          # v8.65.0: the monthly cap is no longer enforced
     me = c.get("/v1/tester/me").json()
-    assert me["used"] == 2 and me["remaining"] == 0
+    assert me["used"] == 3 and me["monthly_enforced"] is False
     tid = o.get("/v1/render-feedback/testers").json()["testers"][0]["id"]
     assert o.patch(f"/v1/render-feedback/testers/{tid}", json={"monthly_cap": 3}).json()["monthly_cap"] == 3
     draft(c, p["id"])
@@ -295,7 +295,7 @@ def test_change_log_preferences_queue_and_summary(login, fake):
     assert len(s["testers"]) == 2 and all(t["monthly_cap"] == 30 for t in s["testers"])
     txt = o.get("/v1/render-feedback/summary?days=7&format=text")
     assert txt.status_code == 200 and txt.headers["content-type"].startswith("text/plain")
-    assert "Most common fixes" in txt.text and "usage against monthly cap" in txt.text
+    assert "Most common fixes" in txt.text and "usage against rolling limits" in txt.text
 
 
 def test_going_back_marks_edit_reverted(login, fake):
@@ -313,4 +313,4 @@ def test_going_back_marks_edit_reverted(login, fake):
 
 def test_version_830(login):
     from backend import __version__
-    assert __version__ == "8.63.0"
+    assert __version__ == "8.65.0"

@@ -88,6 +88,10 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, LargeBinary, String, Text  # noqa: E402
 
 STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
+    # v8.65.0: rolling-window tester limits (nullable; None means the default 6 finals / 30 drafts in 5 hours)
+    ("tester_profiles", "window_final_cap", Integer(), None),
+    ("tester_profiles", "window_draft_cap", Integer(), None),
+    ("tester_profiles", "window_hours", Integer(), None),
     # v8.62.0: bid leveling on bid invites
     ("bid_invites", "scope", String(120), None),
     ("bid_invites", "inclusions", Text(), None),

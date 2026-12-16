@@ -233,7 +233,7 @@ def subcontractor_guard(request: Request, p: P) -> None:
 
 
 TESTER_ALLOWED = re.compile(
-    r"^/v1/(renders(/.*)?|photo-mode(/.*)?|plan-photos(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|projects|preferences(/\d+)?)|ai/confirm)$")
+    r"^/v1/(renders(/.*)?|photo-mode(/.*)?|plan-photos(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|need-more|projects|preferences(/\d+)?)|ai/confirm)$")
 
 
 def tester_guard(request: Request, p: P) -> None:
@@ -3691,6 +3691,15 @@ def tester_me(p: P, db: DB):
     return tfb.cap_status(db, p)
 
 
+@v1.post("/tester/need-more", tags=["testers"],
+         summary="v8.65.0: tester tapped 'Need more?' - instantly grants 3 bonus finals and 10 bonus drafts, once per 24 hours; recorded for staff (no email)")
+def tester_need_more(p: P, db: DB, body: Optional[dict] = None):
+    try:
+        return tfb.request_more(db, p, (body or {}).get("limit_kind"))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from None
+
+
 @v1.get("/tester/projects", tags=["testers"], summary="v8.30.0: tester login - ONLY this tester's own private projects")
 def tester_projects(p: P, db: DB):
     return tfb.list_projects(db, p)
@@ -3716,7 +3725,8 @@ def tester_pref_set(pref_id: int, body: dict, p: P, db: DB):
 
 @v1.get("/render-feedback/testers", tags=["testers"], summary="OWNER: tester logins with cap and this month's usage")
 def rf_testers(p: P, db: DB):
-    _tf_owner(p)
+    if p.role not in ("owner", "pm", "bookkeeper", "superintendent"):
+        raise HTTPException(403, "Only staff can manage testers")
     return tfb.list_testers(db, p)
 
 
@@ -3732,7 +3742,8 @@ def rf_tester_create(body: dict, p: P, db: DB, actor: ACTOR):
 @v1.patch("/render-feedback/testers/{user_id}", tags=["testers"],
           summary="OWNER: change a tester's monthly cap, notes, on/off, name, or set a new password for that tester")
 def rf_tester_update(user_id: int, body: dict, p: P, db: DB, actor: ACTOR):
-    _tf_owner(p)
+    if p.role not in ("owner", "pm", "bookkeeper", "superintendent"):
+        raise HTTPException(403, "Only staff can manage testers")
     return tfb.update_tester(db, p, actor[0], user_id, body or {})
 
 

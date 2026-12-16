@@ -20,7 +20,7 @@ def test_polish_only_on_plan2photo(client, monkeypatch):
     assert 'src="/p2p_polish.js"' in page
     js = client.get("/p2p_polish.js")
     assert js.status_code == 200
-    for marker in ("p2pWelcome", "p2pMeter", "Count resets on", "My renders", "Download", "Terms (Draft)", "Privacy (Draft)", "MAX_MB"):
+    for marker in ("p2pWelcome", "p2pMeter", "finals used in the last", "My renders", "Download", "Terms (Draft)", "Privacy (Draft)", "MAX_MB"):
         assert marker in js.text, marker
     client.post("/v1/auth/logout")
     assert client.get("/p2p_polish.js").status_code in (401, 404)   # signed out: not served

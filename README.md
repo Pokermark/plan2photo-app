@@ -6,6 +6,14 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.65.0 - Plan2Photo tester limits become a rolling window, self-serve bonus renders (Dec 16, 2026)
+
+- Tester and Plan2Photo accounts: the monthly render cap is no longer enforced (the monthly_cap column is kept). Each tester now has a rolling window: 6 final renders and 30 drafts, revisions and quick previews in any 5 hours by default. Finals and drafts are counted separately.
+- Staff and the owner can change each tester's finals per window, drafts per window and window hours in Render testers.
+- When a tester reaches a limit, the message is warm: "Thanks for putting Plan2Photo through its paces! Your next final frees up at 3:42 PM, or tap 'Need more?' for 3 bonus finals and 10 bonus drafts now."
+- "Need more?" instantly grants 3 bonus finals and 10 bonus drafts, once per 24 hours per tester. Each grant (tester, time, what was granted) shows in the staff tester view and the summary. No email is sent.
+- The usage meter reads "X of 6 finals used in the last 5 hours". The welcome card install tip shows the three-dot menu as a small icon instead of an empty box.
+
 ## v8.62.0 - Bid leveling on the Bids tab (Dec 16, 2026)
 
 - Bids tab: each bid has a "Level quotes" view that compares the invited subs' quotes side by side, grouped by CSI MasterFormat division and scope. Each group shows the low quote and the spread (highest minus lowest quote), and each sub's status, quote, amount over the low quote, inclusions and exclusions. Pick one sub per scope; picking one unpicks the others in that group. Totals show the sum of low quotes and the sum with picked subs.

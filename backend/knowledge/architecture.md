@@ -178,7 +178,8 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - takeoff_items: name, kind, color, csi_division, cost_code, unit, waste_pct, height_ft, unit_cost, price_source, assembly_id, visible, sort_order, created_by, updated_by, created_at, updated_at | links: company_id -> companies, job_id -> jobs
 - takeoff_measures: geometry, value, created_by, created_at, updated_at | links: company_id -> companies, item_id -> takeoff_items, sheet_id -> takeoff_sheets
 - takeoff_sheets: source_kind, source_id, page, name, ft_per_unit, scale_label, scale_method, page_w, page_h, updated_by, updated_at | links: company_id -> companies, job_id -> jobs
-- tester_profiles: monthly_cap, notes, created_by, created_at, updated_at | links: company_id -> companies, user_id -> user_accounts
+- tester_limit_requests: user_id, limit_kind, bonus_finals, bonus_drafts, created_at | links: company_id -> companies
+- tester_profiles: monthly_cap, window_final_cap, window_draft_cap, window_hours, notes, created_by, created_at, updated_at | links: company_id -> companies, user_id -> user_accounts
 - time_punches: work_description, csi_division, csi_confidence, clock_in_at, clock_out_at, break_minutes, clock_in_lat, clock_in_lng, clock_in_accuracy_m, clock_out_lat, clock_out_lng, clock_out_accuracy_m, status, clock_in_distance_ft, clock_in_geofence_status, clock_out_distance_ft, clock_out_geofence_status, clock_in_photo_bytes... | links: company_id -> companies, crew_member_id -> employees, job_id -> jobs, timesheet_id -> timesheet_entries, user_id -> user_accounts
 - timesheet_entries: csi_code, work_date, regular_hours, overtime_hours, hourly_rate_snapshot, overtime_multiplier_snapshot, labor_cost, notes, status, approved_by, reviewed_by, reviewed_at, review_note, csi_auto_confidence, created_at | links: company_id -> companies, created_by_user_id -> user_accounts, employee_id -> employees, job_id -> jobs
 - user_accounts: username, display_name, password_hash, role, active, is_demo, clock_pin_hash, jobtread_user_id, security_group_ids, field_app_only, created_at, last_login_at, must_change_credentials | links: company_id -> companies, employee_id -> employees
@@ -686,6 +687,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - PATCH /v1/tester/preferences/{pref_id} - v8.30.0: turn one of my personal preferences on / off [needs: signed in]
 - POST /v1/render-feedback/queue/decide - OWNER: approve / reject a suggested global default (fix_key, decision approved|rejected|pending, note). Approving only records it; nothing changes defaults automatically. [needs: signed in]
 - POST /v1/render-feedback/testers - OWNER: create a tester login (email, name, password optional - generated if blank, monthly_cap default 30) [needs: signed in]
+- POST /v1/tester/need-more - v8.65.0: tester tapped 'Need more?' - instantly grants 3 bonus finals and 10 bonus drafts, once per 24 hours; recorded for staff (no email) [needs: signed in]
 - POST /v1/tester/projects - v8.30.0: tester login - 'Name your project': make a new private project (name, project_type) [needs: signed in]
 
 ## Architecture: API routes - timeclock

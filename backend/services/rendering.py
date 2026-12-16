@@ -434,7 +434,7 @@ def start_draft(db: Session, p, actor: str, channel: str, *, job_id, scene_type:
         raise ops.ValidationError("Pick the job first") from None
     from . import tester_feedback
     tester_feedback.check_job_access(db, p, job.id)          # v8.30.0
-    tester_feedback.check_cap(db, p)
+    tester_feedback.check_cap(db, p, "draft")
     raw = _raw_presets()
     opts = clean_options(raw, scene_type, options)
     spec_override, edits_pref, applied = None, None, None
@@ -464,7 +464,7 @@ def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "we
     if draft.status != "succeeded":
         raise ops.ConflictError("Wait for the draft to finish and look at it before approving the final")
     from . import tester_feedback
-    tester_feedback.check_cap(db, p)
+    tester_feedback.check_cap(db, p, "final")
     existing = _final_for(db, draft)
     if existing is not None:
         raise ops.ConflictError(f"This draft already has a final (rendering #{existing.id}, {existing.status})")
@@ -631,7 +631,7 @@ def submit_revision(db: Session, p, actor: str, channel: str, *, render_id: int,
     if src.stage != "draft":
         raise ops.ValidationError("Only a draft can be revised - finals stay as they are")
     from . import tester_feedback
-    tester_feedback.check_cap(db, p)
+    tester_feedback.check_cap(db, p, "draft")
     r = _submit(db, p, actor, channel, job=src.job, scene_type=src.scene_type, opts=dict(src.options or {}), stage="draft", raw={},
                 note=note if note is not None else src.note, spec_override=edited_spec(spec, "draft", size), revision_of=src.id,
                 edits=list(edits or []))

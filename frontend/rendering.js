@@ -751,7 +751,7 @@
     if (!isTester()) return;
     try {
       const u = await api("/v1/tester/me");
-      $("#testerUsage").textContent = "Renders this month: " + u.used + " of " + u.monthly_cap + " (" + u.remaining + " left; starts again " + u.resets_on + ")";
+      $("#testerUsage").textContent = (u.finals_in_window || 0) + " of " + u.window_final_cap + " finals used in the last " + u.window_hours + " hours - " + (u.drafts_in_window || 0) + " of " + u.window_draft_cap + " drafts";
     } catch (_) {}
     try {
       const pr = await api("/v1/tester/preferences");

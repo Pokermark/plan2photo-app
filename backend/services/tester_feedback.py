@@ -206,25 +206,156 @@ class CapReached(ops.ConflictError):
     pass
 
 
+DEFAULT_WINDOW_FINAL = 6
+DEFAULT_WINDOW_DRAFT = 30
+DEFAULT_WINDOW_HOURS = 5
+STAFF_ROLES = {"owner", "pm", "bookkeeper", "superintendent"}
+
+
+def _bucket(kind: str) -> str:
+    return "final" if kind == "final" else "draft"
+
+
+def window_settings(prof) -> tuple[int, int, int]:
+    f = getattr(prof, "window_final_cap", None) if prof else None
+    d = getattr(prof, "window_draft_cap", None) if prof else None
+    h = getattr(prof, "window_hours", None) if prof else None
+    return (DEFAULT_WINDOW_FINAL if f is None else int(f), DEFAULT_WINDOW_DRAFT if d is None else int(d),
+            DEFAULT_WINDOW_HOURS if not h else int(h))
+
+
+def usage_window(db: Session, user_id: int, hours: int, now: Optional[datetime] = None) -> dict:
+    """Usage rows inside the rolling window, oldest first, per bucket."""
+    now = now or datetime.now(timezone.utc)
+    start = now - timedelta(hours=hours)
+    out: dict[str, list] = {"final": [], "draft": []}
+    for x in db.scalars(select(m.RenderUsage).where(m.RenderUsage.user_id == user_id)):
+        t = _aware(x.created_at)
+        if t is not None and start < t <= now + timedelta(minutes=1):
+            out[_bucket(x.kind)].append(t)
+    for k in out:
+        out[k].sort()
+    return out
+
+
+def _next_free(times: list, cap: int, hours: int) -> Optional[datetime]:
+    """When the rolling count drops below the cap: the usage that must age out of the window."""
+    if len(times) < cap or cap <= 0:
+        return None if cap > 0 else datetime.now(timezone.utc)
+    idx = len(times) - cap          # oldest usage whose expiry brings the count under the cap
+    return times[idx] + timedelta(hours=hours)
+
+
+def _ct_time(t: Optional[datetime]) -> str:
+    return t.astimezone(TZ).strftime("%-I:%M %p") if t else ""
+
+
+BONUS_FINALS = 3
+BONUS_DRAFTS = 10
+
+
+def bonus_grants(db: Session, user_id: int, now: Optional[datetime] = None) -> list:
+    """Self-serve bonus grants from the last 24 hours."""
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(hours=24)
+    return [g for g in db.scalars(select(m.TesterLimitRequest).where(m.TesterLimitRequest.user_id == user_id))
+            if (g.bonus_finals or g.bonus_drafts) and (_aware(g.created_at) or since) > since]
+
+
 def cap_status(db: Session, p) -> dict:
     if not is_tester(p):
         return {"tester": False}
     prof = profile(db, p.user_id)
     cap = prof.monthly_cap if prof else DEFAULT_CAP
     used = usage_this_month(db, p.user_id)
-    reset = _next_month(_month_start())
+    fcap, dcap, hours = window_settings(prof)
+    grants = bonus_grants(db, p.user_id)
+    bonus_ok = not grants
+    bf = sum(g.bonus_finals or 0 for g in grants)
+    bd = sum(g.bonus_drafts or 0 for g in grants)
+    fcap, dcap = fcap + bf, dcap + bd
+    w = usage_window(db, p.user_id, hours)
+    nf, nd = _next_free(w["final"], fcap, hours), _next_free(w["draft"], dcap, hours)
+    again = None
+    if grants:
+        again = max(_aware(g.created_at) for g in grants) + timedelta(hours=24)
     return {"tester": True, "monthly_cap": cap, "used": used, "remaining": max(cap - used, 0),
-            "resets_on": reset.date().isoformat()}
+            "monthly_enforced": False,
+            "window_hours": hours, "window_final_cap": fcap, "window_draft_cap": dcap,
+            "bonus_finals": bf, "bonus_drafts": bd, "bonus_available": bonus_ok,
+            "bonus_again_ct": _ct_time(again) or None,
+            "finals_in_window": len(w["final"]), "drafts_in_window": len(w["draft"]),
+            "finals_left": max(fcap - len(w["final"]), 0), "drafts_left": max(dcap - len(w["draft"]), 0),
+            "next_final_at": _iso(nf) if nf else None, "next_draft_at": _iso(nd) if nd else None,
+            "next_final_ct": _ct_time(nf) or None, "next_draft_ct": _ct_time(nd) or None}
 
 
-def check_cap(db: Session, p) -> None:
+def limit_message(bucket: str, when_ct: Optional[str], bonus_available: bool = True) -> str:
+    what = "final" if bucket == "final" else "draft"
+    msg = "Thanks for putting Plan2Photo through its paces!"
+    if when_ct:
+        msg += f" Your next {what} frees up at {when_ct}"
+    if bonus_available:
+        msg += (", or tap" if when_ct else " Tap") + f" 'Need more?' for {BONUS_FINALS} bonus finals and {BONUS_DRAFTS} bonus drafts now."
+    else:
+        msg += "." if when_ct else " Your renders free up as earlier ones pass the window."
+    return msg
+
+
+def check_cap(db: Session, p, kind: str = "draft") -> None:
+    """v8.65.0: rolling-window limits (finals and drafts counted separately, default 4 finals / 20 drafts
+    in any 5 hours). No daily or monthly cap is enforced."""
     if not is_tester(p):
         return
     st = cap_status(db, p)
-    if st["used"] >= st["monthly_cap"]:
-        reset = datetime.fromisoformat(st["resets_on"]).strftime("%B %-d")
-        raise CapReached(f"You've used all {st['monthly_cap']} renders included for this month. Thank you for testing! "
-                         f"Your renders start again on {reset}. If you need more before then, ask the person who invited you.")
+    b = _bucket(kind)
+    cap = st["window_final_cap"] if b == "final" else st["window_draft_cap"]
+    used = st["finals_in_window"] if b == "final" else st["drafts_in_window"]
+    if used >= cap:
+        err = CapReached(limit_message(b, st["next_final_ct"] if b == "final" else st["next_draft_ct"], st["bonus_available"]))
+        err.limit_kind = b
+        raise err
+
+
+def request_more(db: Session, p, kind: Optional[str] = None) -> dict:
+    """Tester taps 'Need more?': instantly grants 3 bonus finals + 10 bonus drafts, once per 24 hours.
+    Records the grant for staff. No email is sent."""
+    if not is_tester(p):
+        raise PermissionError("Only testers can ask for more renders")
+    grants = bonus_grants(db, p.user_id)
+    if grants:
+        again = max(_aware(g.created_at) for g in grants) + timedelta(hours=24)
+        st = cap_status(db, p)
+        return {"ok": False, "granted": False, "bonus_again_ct": _ct_time(again),
+                "message": f"You've already picked up today's bonus renders. You can tap for more again after {_ct_time(again)}.",
+                "status": st}
+    if kind not in ("final", "draft"):
+        st = cap_status(db, p)
+        kind = "final" if st["finals_in_window"] >= st["window_final_cap"] else "draft"
+    db.add(m.TesterLimitRequest(company_id=p.company_id, user_id=p.user_id, limit_kind=kind,
+                                bonus_finals=BONUS_FINALS, bonus_drafts=BONUS_DRAFTS))
+    db.commit()
+    return {"ok": True, "granted": True, "limit_kind": kind, "bonus_finals": BONUS_FINALS, "bonus_drafts": BONUS_DRAFTS,
+            "message": f"Enjoy! You've got {BONUS_FINALS} bonus finals and {BONUS_DRAFTS} bonus drafts to use now.",
+            "status": cap_status(db, p)}
+
+
+def limit_requests(db: Session, company_id: int, days: int = 30) -> list[dict]:
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    users = {u.id: u for u in db.scalars(select(m.UserAccount).where(m.UserAccount.company_id == company_id))}
+    out = []
+    for r in db.scalars(select(m.TesterLimitRequest).where(m.TesterLimitRequest.company_id == company_id)
+                        .order_by(m.TesterLimitRequest.id.desc())):
+        if (_aware(r.created_at) or since) < since:
+            continue
+        u = users.get(r.user_id)
+        when = _aware(r.created_at)
+        out.append({"id": r.id, "tester_id": r.user_id, "name": (u.display_name or u.username) if u else "",
+                    "email": u.username if u else "", "limit_kind": r.limit_kind,
+                    "bonus_finals": r.bonus_finals or 0, "bonus_drafts": r.bonus_drafts or 0,
+                    "at": _iso(r.created_at),
+                    "at_ct": when.astimezone(TZ).strftime("%b %-d, %Y %-I:%M %p CT") if when else ""})
+    return out
 
 
 def record_usage(db: Session, p, kind: str, render_id: Optional[int] = None) -> None:
@@ -246,18 +377,30 @@ def _serialize_tester(db: Session, u: m.UserAccount) -> dict:
     cap = prof.monthly_cap if prof else DEFAULT_CAP
     used = usage_this_month(db, u.id)
     projects = db.scalar(select(func.count(m.Job.id)).where(m.Job.tester_user_id == u.id)) or 0
+    fcap, dcap, hours = window_settings(prof)
+    w = usage_window(db, u.id, hours)
     return {"id": u.id, "email": u.username, "name": u.display_name, "active": u.active, "monthly_cap": cap,
+            "window_hours": hours, "window_final_cap": fcap, "window_draft_cap": dcap,
+            "finals_in_window": len(w["final"]), "drafts_in_window": len(w["draft"]),
             "used_this_month": used, "remaining": max(cap - used, 0), "projects": int(projects),
             "notes": prof.notes if prof else None, "created_at": _iso(prof.created_at) if prof else _iso(u.created_at),
             "last_login_at": _iso(u.last_login_at)}
 
 
+def _staff(p) -> None:
+    if getattr(p, "role", "") not in STAFF_ROLES:
+        raise PermissionError("Only staff can manage testers")
+
+
 def list_testers(db: Session, p) -> dict:
-    _owner(p)
+    _staff(p)
     rows = db.scalars(select(m.UserAccount).where(m.UserAccount.company_id == p.company_id,
                                                   m.UserAccount.role == TESTER_ROLE).order_by(m.UserAccount.id))
     start = _month_start()
     return {"testers": [_serialize_tester(db, u) for u in rows], "default_cap": DEFAULT_CAP,
+            "default_window_final_cap": DEFAULT_WINDOW_FINAL, "default_window_draft_cap": DEFAULT_WINDOW_DRAFT,
+            "default_window_hours": DEFAULT_WINDOW_HOURS,
+            "limit_requests": limit_requests(db, p.company_id),
             "month": start.strftime("%B %Y"), "resets_on": _next_month(start).date().isoformat()}
 
 
@@ -302,10 +445,23 @@ def _tester(db: Session, p, user_id: int) -> m.UserAccount:
     return u
 
 
+def _daily(v, label: str) -> int:
+    try:
+        c = int(v)
+    except (TypeError, ValueError):
+        raise ops.ValidationError(f"The {label} limit must be a whole number") from None
+    if c < 0 or c > 10000:
+        raise ops.ValidationError(f"The {label} limit must be between 0 and 10000")
+    return c
+
+
 def update_tester(db: Session, p, actor: str, user_id: int, changes: dict) -> dict:
-    """Cap, notes, active on/off, and (only if the owner asks) a new password for THIS tester. Never changes the role."""
+    """Daily caps (staff and owner), and for the owner: monthly cap, notes, active on/off, and a new password for THIS tester."""
     from .. import auth
-    _owner(p)
+    _staff(p)
+    if getattr(p, "role", "") != "owner" and any(
+            changes.get(k) is not None for k in ("monthly_cap", "notes", "active", "password", "name")):
+        raise PermissionError("Only an owner can change a tester's notes, on/off or password")
     u = _tester(db, p, user_id)
     prof = profile(db, u.id)
     if prof is None:
@@ -315,6 +471,13 @@ def update_tester(db: Session, p, actor: str, user_id: int, changes: dict) -> di
     if changes.get("monthly_cap") is not None:
         prof.monthly_cap = _cap(changes["monthly_cap"])
         log["monthly_cap"] = prof.monthly_cap
+    for key, label in (("window_final_cap", "final render"), ("window_draft_cap", "draft"), ("window_hours", "window hours")):
+        if changes.get(key) is not None:
+            v = _daily(changes[key], label)
+            if key == "window_hours" and not 1 <= v <= 168:
+                raise ops.ValidationError("The window must be between 1 and 168 hours")
+            setattr(prof, key, v)
+            log[key] = v
     if "notes" in changes and changes["notes"] is not None:
         prof.notes = str(changes["notes"])[:300] or None
     if changes.get("active") is not None:
@@ -647,6 +810,8 @@ def summary(db: Session, p, days: int = 7) -> dict:
         renders_period = sum(1 for x in db.scalars(select(m.RenderUsage).where(m.RenderUsage.user_id == u.id))
                              if _aware(x.created_at) >= since)
         testers.append({"name": t["name"], "email": t["email"], "active": t["active"], "monthly_cap": t["monthly_cap"],
+                        "window_hours": t["window_hours"], "window_final_cap": t["window_final_cap"], "window_draft_cap": t["window_draft_cap"],
+                        "finals_in_window": t["finals_in_window"], "drafts_in_window": t["drafts_in_window"],
                         "used_this_month": t["used_this_month"], "remaining": t["remaining"],
                         "renders_in_period": renders_period, "change_requests_in_period": len(in_period),
                         "projects": t["projects"], "last_login_at": t["last_login_at"]})
@@ -662,7 +827,7 @@ def summary(db: Session, p, days: int = 7) -> dict:
                                "kept": g["kept"], "reverted": g["reverted"],
                                "examples": [e["instruction"] for e in g["examples"][:3]]} for g in common],
         "could_not_do": could[:50], "could_not_count": len(could),
-        "testers": testers, "month_started": _iso(start),
+        "testers": testers, "month_started": _iso(start), "limit_requests": limit_requests(db, p.company_id, days),
         "approval_queue": q["counts"],
         "pending_suggestions": [{"fix": i["label"], "count": i["count"], "people": i["people"]} for i in q["items"] if i["status"] == "pending"],
         "approved_defaults": approved_defaults(db, p)["approved"],
@@ -689,13 +854,22 @@ def summary_text(s: dict) -> str:
     for c in s["could_not_do"][:20]:
         L.append(f"- {c['who']} ({c['project']}): \"{c['instruction']}\"" + (f" - {c['detail'].splitlines()[0][:160]}" if c["detail"] else ""))
     L.append("")
-    L.append("Testers - usage against monthly cap:")
+    L.append("Testers - usage against rolling limits (finals / drafts in the last window hours):")
     if not s["testers"]:
         L.append("- no tester logins yet")
     for t in s["testers"]:
-        L.append(f"- {t['name']} ({t['email']}): {t['used_this_month']} of {t['monthly_cap']} this month; "
+        L.append(f"- {t['name']} ({t['email']}): {t['finals_in_window']} of {t['window_final_cap']} finals and "
+                 f"{t['drafts_in_window']} of {t['window_draft_cap']} drafts in the last {t['window_hours']} hours; "
+                 f"{t['used_this_month']} renders this month; "
                  f"{t['renders_in_period']} renders and {t['change_requests_in_period']} change requests in the last {s['days']} days"
                  + ("" if t["active"] else " [turned off]"))
+    L.append("")
+    reqs = s.get("limit_requests") or []
+    L.append(f"'Need more?' bonus grants ({len(reqs)}):")
+    if not reqs:
+        L.append("- none")
+    for q in reqs:
+        L.append(f"- {q['name']} ({q['email']}): granted {q['bonus_finals']} bonus finals and {q['bonus_drafts']} bonus drafts, {q['at_ct']}")
     L.append("")
     aq = s["approval_queue"]
     L.append(f"Approval queue: {aq.get('pending', 0)} waiting for your OK, {aq.get('approved', 0)} approved, {aq.get('rejected', 0)} rejected.")

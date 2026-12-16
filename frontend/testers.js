@@ -4,23 +4,31 @@
 (function () {
   const JSONH = { "Content-Type": "application/json" };
   const isOwner = () => S.me && (S.me.role === "owner" || S.me.kind !== "user");
+  const isStaff = () => isOwner() || (S.me && ["pm", "bookkeeper", "superintendent"].includes(S.me.role));
   const when = iso => { try { return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (_) { return iso || ""; } };
   const OUT = { previewed: "Previewed (not confirmed)", kept: "Kept", cancelled: "Cancelled", reverted: "Reverted (went back)",
                 not_possible: "Couldn't do it", expired: "Expired" };
 
   async function renderTesters() {
-    const box = $("#tfTesterTable"); if (!box || !isOwner()) return;
+    const box = $("#tfTesterTable"); if (!box || !isStaff()) return;
     const d = await api("/v1/render-feedback/testers");
     $("#tfMonth").textContent = d.month;
-    box.innerHTML = "<thead><tr><th>Tester</th><th>Monthly cap</th><th>Used this month</th><th>Projects</th><th>Last sign-in</th><th>On</th><th></th></tr></thead><tbody>" +
+    box.innerHTML = "<thead><tr><th>Tester</th><th>Finals per window</th><th>Drafts per window</th><th>Window (hours)</th><th>Used in window</th><th>Projects</th><th>Last sign-in</th><th>On</th><th></th></tr></thead><tbody>" +
       (d.testers.length ? d.testers.map(t => '<tr data-tester="' + t.id + '"><td class="div">' + esc(t.name) + '<br><small class="useremail">' + esc(t.email) + "</small>" +
         (t.notes ? '<br><small class="fine">' + esc(t.notes) + "</small>" : "") + "</td>" +
-        '<td><input type="number" min="0" max="10000" name="cap" value="' + t.monthly_cap + '" style="width:5em" aria-label="Monthly render cap"></td>' +
-        "<td>" + t.used_this_month + " of " + t.monthly_cap + (t.used_this_month >= t.monthly_cap ? ' <span class="tag flagged">cap reached</span>' : "") + "</td>" +
+        '<td><input type="number" min="0" max="10000" name="fcap" value="' + t.window_final_cap + '" style="width:5em" aria-label="Final renders per window"></td>' +
+        '<td><input type="number" min="0" max="10000" name="dcap" value="' + t.window_draft_cap + '" style="width:5em" aria-label="Drafts per window"></td>' +
+        '<td><input type="number" min="1" max="168" name="whrs" value="' + t.window_hours + '" style="width:4em" aria-label="Window hours"></td>' +
+        "<td>" + t.finals_in_window + " of " + t.window_final_cap + " finals &middot; " + t.drafts_in_window + " of " + t.window_draft_cap + " drafts in " + t.window_hours + " h</td>" +
         "<td>" + t.projects + "</td><td><small>" + (t.last_login_at ? esc(when(t.last_login_at)) : "never") + "</small></td>" +
         '<td><label class="switch"><input type="checkbox" name="active"' + (t.active ? " checked" : "") + '><span></span></label></td>' +
-        '<td class="acts"><button class="ok sm" data-tfsave="' + t.id + '">Save</button> <button class="ghost sm" data-tfpw="' + t.id + '">Set PW</button></td></tr>').join("")
+        '<td class="acts"><button class="ok sm" data-tfsave="' + t.id + '">Save</button>' + (isOwner() ? ' <button class="ghost sm" data-tfpw="' + t.id + '">Set PW</button>' : '') + '</td></tr>').join("")
         : '<tr><td colspan="7" class="empty">No tester logins yet.</td></tr>') + "</tbody>";
+    let rq = $("#tfLimitRequests");
+    if (!rq) { rq = document.createElement("div"); rq.id = "tfLimitRequests"; box.closest("table").parentNode.after(rq); }
+    const reqs = d.limit_requests || [];
+    rq.innerHTML = "<h3>Need more? bonus grants</h3>" + (reqs.length ? "<ul>" + reqs.map(q => "<li><b>" + esc(q.name) + "</b> (" + esc(q.email) + ") got " +
+      (q.bonus_finals || 0) + " bonus finals and " + (q.bonus_drafts || 0) + " bonus drafts &middot; <small>" + esc(q.at_ct) + "</small></li>").join("") + "</ul>" : '<p class="fine">No bonus grants yet.</p>');
   }
 
   function exHtml(e) {
@@ -66,7 +74,7 @@
   }
 
   async function renderAll() {
-    if (!isOwner() || !$("#tfPanel")) return;
+    if (!isStaff() || !$("#tfPanel")) return;
     $("#tfPanel").hidden = false;
     for (const f of [renderTesters, renderQueue, renderLog, renderSummary]) { try { await f(); } catch (e) { fail(e); } }
   }
@@ -79,7 +87,8 @@
       if (sv) {
         const tr = sv.closest("tr");
         await api("/v1/render-feedback/testers/" + sv.dataset.tfsave, { method: "PATCH", headers: JSONH,
-          body: JSON.stringify({ monthly_cap: +tr.querySelector('[name="cap"]').value, active: tr.querySelector('[name="active"]').checked }) });
+          body: JSON.stringify(isOwner() ? { window_final_cap: +tr.querySelector('[name="fcap"]').value, window_draft_cap: +tr.querySelector('[name="dcap"]').value, window_hours: +tr.querySelector('[name="whrs"]').value, active: tr.querySelector('[name="active"]').checked }
+            : { window_final_cap: +tr.querySelector('[name="fcap"]').value, window_draft_cap: +tr.querySelector('[name="dcap"]').value, window_hours: +tr.querySelector('[name="whrs"]').value }) });
         toast("Tester saved"); await renderTesters();
       } else if (pw) {
         const p = prompt("New password for this tester (min 8 characters). Only this tester login is changed.");

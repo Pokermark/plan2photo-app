@@ -1830,11 +1830,26 @@ class TesterProfile(Base):
     __tablename__ = "tester_profiles"
     user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
-    monthly_cap: Mapped[int] = mapped_column(Integer, default=30)
+    monthly_cap: Mapped[int] = mapped_column(Integer, default=30)   # v8.65.0: kept, no longer enforced (daily caps below)
+    window_final_cap: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=6)   # v8.65.0: finals per rolling window; None = 6
+    window_draft_cap: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=30)  # v8.65.0: drafts, revisions, previews per window; None = 30
+    window_hours: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=5)       # v8.65.0: rolling window length in hours; None = 5
     notes: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class TesterLimitRequest(Base):
+    """v8.65.0: a tester tapped 'Need more?' and instantly got bonus renders (once per 24 hours). Shown to staff; nothing is emailed."""
+    __tablename__ = "tester_limit_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    limit_kind: Mapped[str] = mapped_column(String(10), default="draft")
+    bonus_finals: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)   # v8.65.0: self-serve bonus granted
+    bonus_drafts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class RenderUsage(Base):
