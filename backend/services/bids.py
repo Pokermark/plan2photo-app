@@ -183,7 +183,7 @@ def add_invite(session: Session, cid: int, bid_id: int, data: dict, actor: str =
 
 
 def _apply_invite(i: m.BidInvite, data: dict) -> None:
-    for f, mx in (("csi_division", 20), ("contact", 200)):
+    for f, mx in (("csi_division", 20), ("contact", 200), ("scope", 120)):   # v8.64.0: scope can be set when inviting
         if f in data:
             setattr(i, f, (str(data[f]).strip()[:mx] or None) if data[f] is not None else None)
     if "notes" in data:

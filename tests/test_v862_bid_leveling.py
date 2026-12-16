@@ -1,4 +1,4 @@
-"""v8.62.0: bid leveling - quotes side by side by CSI division / scope, low quote and spread, inclusions / exclusions,
+"""v8.64.0: bid leveling - quotes side by side by CSI division / scope, low quote and spread, inclusions / exclusions,
 picked sub per scope, branded Bid leveling sheet PDF, and assistant tools (read + confirm-gated change)."""
 from datetime import datetime, timedelta
 from pathlib import Path

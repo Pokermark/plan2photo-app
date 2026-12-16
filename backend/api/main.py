@@ -3667,6 +3667,26 @@ def get_bid_leveling_pdf(bid_id: int, db: DB, cid: CID):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@v1.get("/bids/{bid_id}/proposal", tags=["bids"], dependencies=[EST], summary="Bid proposal built from the leveled bid")
+def get_bid_proposal(bid_id: int, db: DB, cid: CID):
+    from ..services import bid_proposal as bp
+    return bp.proposal(db, cid, bid_id)
+
+
+@v1.patch("/bids/{bid_id}/proposal", tags=["bids"], dependencies=[EST], summary="Bid proposal settings")
+def patch_bid_proposal(bid_id: int, body: dict, db: DB, cid: CID, actor: ACTOR):
+    from ..services import bid_proposal as bp
+    return bp.save_settings(db, cid, bid_id, body, *actor)
+
+
+@v1.get("/bids/{bid_id}/proposal.pdf", tags=["bids"], dependencies=[EST], summary="Branded Calhoun & Co bid proposal PDF")
+def get_bid_proposal_pdf(bid_id: int, db: DB, cid: CID):
+    from ..services import bid_proposal as bp
+    pdf, name = bp.proposal_pdf(db, cid, bid_id)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @v1.post("/bids/{bid_id}/convert-to-job", tags=["bids"], dependencies=[EST, need("jobs.manage")],
          summary="Won bid -> job (through the linked estimate when there is one)")
 def post_bid_convert(bid_id: int, db: DB, cid: CID, actor: ACTOR, body: Optional[dict] = None):

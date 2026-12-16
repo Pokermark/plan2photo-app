@@ -3,7 +3,7 @@
   "use strict";
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var money = function (v) { return v == null ? "-" : "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var money = function (v) { return v == null ? "-" : (Number(v) < 0 ? "-$" : "$") + Math.abs(Number(v)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   var OUT = { pending: "Pending", won: "Won", lost: "Lost", no_bid: "No-bid" };
   var INV = { invited: "Invited", bidding: "Bidding", declined: "Declined", quote_received: "Quote received" };
   async function api(method, url, body) {
@@ -22,7 +22,7 @@
     }).join("");
   }
 
-  /* ---------- v8.62.0: bid leveling ---------- */
+  /* ---------- v8.64.0: bid leveling ---------- */
   var LVL = { open: null };
   var ST = { invited: "Invited", bidding: "Bidding", declined: "Declined", quote_received: "Quote received" };
   function lvlHtml(L) {
@@ -32,7 +32,7 @@
       h += "<div class='bid-lvl-group'><div class='bid-lvl-h'><strong>" + esc(g.label) + "</strong> <span class='fine'>Low " + money(g.low_quote) +
         (g.low_subs.length ? " (" + esc(g.low_subs.join(", ")) + ")" : "") + " - Spread " + money(g.spread) + " - " + g.quote_count + " quote" + (g.quote_count === 1 ? "" : "s") +
         " - Picked: " + esc(g.selected_sub || "none yet") + "</span></div>" +
-        "<div class='tablewrap'><table class='bid-lvl-table'><thead><tr><th>Pick</th><th>Sub / supplier</th><th>Status</th><th>Quote</th><th>Over low</th><th>Scope</th><th>Inclusions</th><th>Exclusions</th></tr></thead><tbody>";
+        "<p class='fine bid-scroll-hint'>Scroll sideways for more columns &#8594;</p><div class='tablewrap bid-lvl-scroll'><table class='bid-lvl-table'><thead><tr><th>Pick</th><th>Sub / supplier</th><th>Status</th><th>Quote</th><th>Over low</th><th>Scope</th><th>Inclusions</th><th>Exclusions</th></tr></thead><tbody>";
       g.subs.forEach(function (s) {
         h += "<tr class='" + (s.selected ? "bid-lvl-picked " : "") + (s.is_low ? "bid-lvl-low" : "") + "' data-lvlrow='" + s.invite_id + "'>" +
           "<td><input type='radio' name='pick-" + L.bid_id + "-" + esc(g.key) + "' data-lvlpick='" + s.invite_id + "'" + (s.selected ? " checked" : "") + " aria-label='Pick " + esc(s.sub_name) + " for " + esc(g.label) + "'></td>" +
@@ -63,6 +63,57 @@
     catch (e) { note(e.message, true); }
     return true;
   }
+
+  /* ---------- v8.64.0: bid proposal ---------- */
+  var PROP = { open: null };
+  function pct(v) { return (Number(v || 0)).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "%"; }
+  function propHtml(P) {
+    var h = "<h3 class='bid-lvl-title'>Bid proposal - " + esc(P.project_name) + " <span class='fine'>(" + esc(P.project_type || "contract type not chosen") + ")</span></h3>";
+    h += "<div class='tablewrap'><table class='bid-prop-table'><thead><tr><th>CSI division</th><th>Scope / item</th><th>From</th><th>Amount</th></tr></thead><tbody>";
+    P.divisions.forEach(function (d) {
+      d.subs.forEach(function (s) { h += "<tr><td>" + esc(d.label) + "</td><td>" + esc(s.scope || "") + "</td><td>" + esc(s.sub_name) + (s.basis === "picked" ? "" : " <span class='tag pending'>low quote</span>") + "</td><td class='num'>" + money(s.amount) + "</td></tr>"; });
+      d.self_items.forEach(function (it) { h += "<tr><td>" + esc(d.label) + "</td><td>" + esc(it.description) + "</td><td>Self-performed</td><td class='num'>" + money(it.amount) + "</td></tr>"; });
+    });
+    var line = function (a, b, cls) { return "<tr class='" + (cls || "") + "'><td colspan='3'>" + a + "</td><td class='num'>" + b + "</td></tr>"; };
+    h += line("Picked subs", money(P.subs_total)) + line("Self-performed", money(P.self_performed_total)) + line("General conditions", money(P.general_conditions));
+    h += line("Cost subtotal", money(P.cost_subtotal), "bid-prop-sub");
+    h += line("Overhead (" + pct(P.overhead_pct) + ")", money(P.overhead_amount)) + line("Markup (" + pct(P.markup_pct) + ")", money(P.markup_amount)) + line("Fee (" + pct(P.fee_pct) + ")", money(P.fee_amount));
+    if (P.contingency_pct) h += line("Contingency (" + pct(P.contingency_pct) + ")", money(P.contingency_amount));
+    h += line("Pre-tax total", money(P.pre_tax_total), "bid-prop-sub");
+    if (P.ms_tax_applies) h += line(esc(P.ms_tax_label), money(P.ms_contractor_tax));
+    else h += "<tr><td colspan='4' class='fine'>" + esc(P.ms_tax_reason) + "</td></tr>";
+    h += line("<strong>Total proposal price</strong>", "<strong>" + money(P.total) + "</strong>", "bid-prop-total");
+    h += "</tbody></table></div>";
+    if (P.alternates.length) { h += "<p class='fine'><strong>Alternates</strong> (not in the total): " + P.alternates.map(function (a) { return esc(a.description) + " " + money(a.amount); }).join("; ") + "</p>"; }
+    h += "<p class='fine'>Valid for " + P.validity_days + " days.</p>";
+    var st = P.settings;
+    h += "<form class='bid-prop-form' data-propform='" + P.bid_id + "'>" +
+      "<label>Overhead %<input name='overhead_pct' type='number' step='0.01' min='0' max='100' value='" + st.overhead_pct + "'></label>" +
+      "<label>Markup %<input name='markup_pct' type='number' step='0.01' min='0' max='100' value='" + st.markup_pct + "'></label>" +
+      "<label>Fee %<input name='fee_pct' type='number' step='0.01' min='0' max='100' value='" + st.fee_pct + "'></label>" +
+      "<label>Contingency %<input name='contingency_pct' type='number' step='0.01' min='0' max='100' value='" + st.contingency_pct + "'></label>" +
+      "<label>General conditions $<input name='general_conditions' type='number' step='0.01' min='0' value='" + st.general_conditions + "'></label>" +
+      "<label>Valid for (days)<input name='validity_days' type='number' step='1' min='1' max='365' value='" + st.validity_days + "'></label>" +
+      "<label class='wide'>Self-performed items (one per line: description | CSI | amount)<textarea name='self_items' rows='3'>" + esc((st.self_items || []).map(function (x) { return x.description + " | " + (x.csi_division || "") + " | " + x.amount; }).join("\n")) + "</textarea></label>" +
+      "<label class='wide'>Alternates (one per line: description | amount)<textarea name='alternates' rows='2'>" + esc((st.alternates || []).map(function (x) { return x.description + " | " + x.amount; }).join("\n")) + "</textarea></label>" +
+      "<label class='wide'>Cover letter<textarea name='cover_letter' rows='3' placeholder='Leave blank for the standard letter'>" + esc(st.cover_letter || "") + "</textarea></label>" +
+      "<label class='wide'>Extra inclusions<textarea name='inclusions_extra' rows='2'>" + esc(st.inclusions_extra || "") + "</textarea></label>" +
+      "<label class='wide'>Extra exclusions<textarea name='exclusions_extra' rows='2'>" + esc(st.exclusions_extra || "") + "</textarea></label>" +
+      "<button class='sm'>Save proposal</button></form>";
+    return h;
+  }
+  async function loadProp(bidId) {
+    var box = $("#bidProp" + bidId); if (!box) return;
+    try { box.innerHTML = propHtml(await api("GET", "/v1/bids/" + bidId + "/proposal")); }
+    catch (e) { box.innerHTML = "<p class='fine bid-bad'>" + esc(e.message) + "</p>"; }
+  }
+  function parseLines(txt, withCsi) {
+    return String(txt || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+      var p = l.split("|").map(function (x) { return x.trim(); });
+      if (withCsi) return { description: p[0], csi_division: p.length > 2 ? p[1] : "", amount: p.length > 2 ? p[2] : (p[1] || 0) };
+      return { description: p[0], amount: p[1] || 0 };
+    });
+  }
   async function render() {
     var box = $("#bidList"); if (!box) return;
     try {
@@ -79,14 +130,17 @@
           (b.can_convert ? " <button type='button' class='sm' data-convert='" + b.id + "'>Turn into a job</button>" : "") +
           (b.job_id ? " <span class='fine'>Job #" + b.job_id + "</span>" : "") +
           "<div class='bid-lvl-actions'><button type='button' class='ghost sm' data-level='" + b.id + "'>" + (LVL.open === b.id ? "Hide quote leveling" : "Level quotes") + "</button> " +
-          "<a class='ghost sm bid-pdf' href='/v1/bids/" + b.id + "/leveling.pdf' target='_blank' rel='noopener'>Bid leveling sheet PDF</a></div>" +
+          "<a class='ghost sm bid-pdf' href='/v1/bids/" + b.id + "/leveling.pdf' target='_blank' rel='noopener'>Bid leveling sheet PDF</a>" + "<button type='button' class='ghost sm' data-prop='" + b.id + "'>" + (PROP.open === b.id ? "Hide proposal" : "Proposal") + "</button> " +
+          "<a class='ghost sm bid-pdf' href='/v1/bids/" + b.id + "/proposal.pdf' target='_blank' rel='noopener'>Proposal PDF</a></div>" +
+          (PROP.open === b.id ? "<div class='bid-prop' id='bidProp" + b.id + "'><p class='fine'>Loading proposal...</p></div>" : "") +
           (LVL.open === b.id ? "<div class='bid-lvl' id='bidLvl" + b.id + "'><p class='fine'>Loading leveling...</p></div>" : "") +
           "<ul class='bid-invites'>" + inviteRows(b) + "</ul>" +
           "<form class='bid-invite-form' data-addinv='" + b.id + "'><input name='sub_name' placeholder='Invite a sub' aria-label='Sub name'>" +
-          "<input name='csi_division' placeholder='CSI' size='3' aria-label='CSI division'><button class='ghost sm'>Invite</button></form></div>";
+          "<input name='csi_division' placeholder='CSI' size='3' aria-label='CSI division'><input name='scope' placeholder='Scope (optional)' size='12' aria-label='Scope'><button class='ghost sm'>Invite</button></form></div>";
       }).join("") : "<p class='fine'>No bids yet. Add one above.</p>";
     } catch (e) { note(e.message, true); }
     if (LVL.open) await loadLvl(LVL.open);
+    if (PROP.open) await loadProp(PROP.open);
   }
   async function onChange(ev) {
     var t = ev.target;
@@ -108,6 +162,8 @@
   }
   async function onClick(ev) {
     var lb = ev.target.closest("[data-level]");
+    var pb = ev.target.closest("[data-prop]");
+    if (pb) { PROP.open = PROP.open === +pb.dataset.prop ? null : +pb.dataset.prop; await render(); return; }
     if (lb) { LVL.open = LVL.open === +lb.dataset.level ? null : +lb.dataset.level; await render(); return; }
     var t = ev.target.closest("[data-convert]"); if (!t) return;
     var body = {};
@@ -129,6 +185,16 @@
   }
   async function onSubmit(ev) {
     var f = ev.target;
+    if (f.dataset && f.dataset.propform) {
+      ev.preventDefault();
+      var body = { overhead_pct: f.overhead_pct.value, markup_pct: f.markup_pct.value, fee_pct: f.fee_pct.value, contingency_pct: f.contingency_pct.value,
+        general_conditions: f.general_conditions.value, validity_days: f.validity_days.value, cover_letter: f.cover_letter.value,
+        inclusions_extra: f.inclusions_extra.value, exclusions_extra: f.exclusions_extra.value,
+        self_items: parseLines(f.self_items.value, true), alternates: parseLines(f.alternates.value, false) };
+      try { await api("PATCH", "/v1/bids/" + f.dataset.propform + "/proposal", body); note("Proposal saved"); await loadProp(+f.dataset.propform); }
+      catch (e) { note(e.message, true); }
+      return;
+    }
     if (f.id === "bidForm") {
       ev.preventDefault();
       var b = { project_name: f.project_name.value, owner_gc: f.owner_gc.value, due_at: f.due_at.value.replace("T", " "),
@@ -136,7 +202,7 @@
       try { await api("POST", "/v1/bids", b); f.reset(); note("Bid added"); await render(); } catch (e) { note(e.message, true); }
     } else if (f.dataset && f.dataset.addinv) {
       ev.preventDefault();
-      try { await api("POST", "/v1/bids/" + f.dataset.addinv + "/invites", { sub_name: f.sub_name.value, csi_division: f.csi_division.value || null }); note("Sub invited"); await render(); }
+      try { await api("POST", "/v1/bids/" + f.dataset.addinv + "/invites", { sub_name: f.sub_name.value, csi_division: f.csi_division.value || null, scope: (f.scope && f.scope.value) || null }); note("Sub invited"); await render(); }
       catch (e) { note(e.message, true); }
     }
   }

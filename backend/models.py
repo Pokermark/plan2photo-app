@@ -1962,6 +1962,7 @@ class Bid(Base):
     outcome_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    proposal_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)   # v8.64.0: bid proposal settings (JSON)
     created_by: Mapped[str] = mapped_column(String(120), default="unknown")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -1978,7 +1979,7 @@ class BidInvite(Base):
     status: Mapped[str] = mapped_column(String(16), default="invited")         # invited | bidding | declined | quote_received
     quote_amount: Mapped[Optional[Decimal]] = mapped_column(MONEY, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    # v8.62.0: bid leveling - scope within the CSI division, inclusions / exclusions notes, and the sub picked for that scope
+    # v8.64.0: bid leveling - scope within the CSI division, inclusions / exclusions notes, and the sub picked for that scope
     scope: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     inclusions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     exclusions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

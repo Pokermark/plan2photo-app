@@ -547,7 +547,7 @@ def x_convert_bid_to_job(db, p, provider, a):
     return bids_svc.convert_to_job(db, p.company_id, int(a.pop("bid_id")), a, _who(p, provider), "ai")
 
 
-# ---- v8.62.0: bid leveling (read the comparison; changes go through a confirm card)
+# ---- v8.64.0: bid leveling (read the comparison; changes go through a confirm card)
 def _lvl_text(L):
     rows = []
     for g in L["groups"]:
@@ -609,6 +609,69 @@ def x_update_bid_leveling(db, p, provider, a):
     from . import bid_leveling as lvl
     a = dict(a)
     return lvl.update_leveling(db, p.company_id, int(a.pop("invite_id")), a, _who(p, provider), "ai")
+
+
+# ---- v8.64.0: bid proposal (read; changes through a confirm card)
+def _prop_bid_id(a):
+    try:
+        return int(a.get("bid_id"))
+    except (TypeError, ValueError):
+        raise ai_ops.ops.ValidationError(T("Which bid? (bid_id from list_bids)", "¿Cuál propuesta?"))
+
+
+def t_bid_proposal(db, p, a):
+    from . import bid_proposal as bp
+    P = bp.proposal(db, p.company_id, _prop_bid_id(a))
+    lines = [f"{P['project_name']} - {P['project_type'] or 'contract type not chosen'}"]
+    for d in P["divisions"]:
+        lines.append(f"{d['label']}: {_usd(d['total'])}")
+    lines.append(f"General conditions {_usd(P['general_conditions'])}; cost subtotal {_usd(P['cost_subtotal'])}")
+    lines.append(f"Overhead {P['overhead_pct']:g}% {_usd(P['overhead_amount'])}; markup {P['markup_pct']:g}% {_usd(P['markup_amount'])}; "
+                 f"fee {P['fee_pct']:g}% {_usd(P['fee_amount'])}; contingency {P['contingency_pct']:g}% {_usd(P['contingency_amount'])}")
+    lines.append(f"Pre-tax total {_usd(P['pre_tax_total'])}")
+    if P["ms_tax_applies"]:
+        lines.append(f"{P['ms_tax_label']}: {_usd(P['ms_contractor_tax'])}")
+    else:
+        lines.append(P["ms_tax_reason"])
+    lines.append(f"Total proposal price {_usd(P['total'])}; valid {P['validity_days']} days")
+    return {**P, "summary_lines": lines, "pdf": f"/v1/bids/{P['bid_id']}/proposal.pdf", "how_to_cite": "Bids tab > Proposal"}
+
+
+_PROP_KEYS = ("overhead_pct", "markup_pct", "fee_pct", "contingency_pct", "general_conditions", "validity_days",
+              "cover_letter", "self_items", "alternates", "exclusions_extra", "inclusions_extra")
+
+
+def d_update_bid_proposal(db, p, a):
+    from . import bid_proposal as bp
+    bid_id = _prop_bid_id(a)
+    b = bids_svc.get_bid(db, p.company_id, bid_id)
+    ch = {k: a[k] for k in _PROP_KEYS if k in a and a[k] is not None}
+    if not ch:
+        raise ai_ops.ops.ValidationError(T("What should change on the proposal?", "¿Qué cambiar en la propuesta?"))
+    cur = bp.get_settings(b)
+    before = bp.proposal(db, p.company_id, bid_id)
+    rows = [T(f"Bid proposal - bid #{b.id} {b.project_name}", f"Propuesta - #{b.id} {b.project_name}")]
+    names = {"overhead_pct": "Overhead %", "markup_pct": "Markup %", "fee_pct": "Fee %", "contingency_pct": "Contingency %",
+             "general_conditions": "General conditions", "validity_days": "Validity (days)", "cover_letter": "Cover letter",
+             "self_items": "Self-performed items", "alternates": "Alternates", "exclusions_extra": "Extra exclusions",
+             "inclusions_extra": "Extra inclusions"}
+    for k, v in ch.items():
+        old = cur.get(k)
+        if isinstance(v, list):
+            v = "; ".join(f"{x.get('description')} {_usd(x.get('amount'))}" for x in v if isinstance(x, dict)) or "(none)"
+            old = "; ".join(f"{x.get('description')} {_usd(x.get('amount'))}" for x in (old or [])) or "(none)"
+        if k == "cover_letter":
+            old, v = (str(old or "")[:60] or "-"), str(v)[:120]
+        rows.append(f"{names[k]}: {old} -> {v}")
+    rows.append(T(f"Current total proposal price: {_usd(before['total'])}. The new total is shown after Confirm.",
+                  "Total actual: " + _usd(before["total"])))
+    return _card(rows), {"bid_id": bid_id, **ch}
+
+
+def x_update_bid_proposal(db, p, provider, a):
+    from . import bid_proposal as bp
+    a = dict(a)
+    return bp.save_settings(db, p.company_id, int(a.pop("bid_id")), a, _who(p, provider), "ai")
 
 
 # ---- pay rates (summary with old / new / effective date, then Confirm; audit trail; payroll.setup only)
@@ -700,6 +763,18 @@ ai_ops._reg("update_bid_leveling", _BID_PERM, "PROPOSE a bid leveling change for
                   "csi_division": _STR("CSI division"), "inclusions": _STR("What the quote includes"),
                   "exclusions": _STR("What the quote excludes"), "selected": {"type": "boolean", "description": "Pick this sub for its scope"}},
                  ["invite_id"]), d=d_update_bid_leveling, x=x_update_bid_leveling, roles=_ALL5)
+ai_ops._reg("bid_proposal", _BID_PERM, "Bid proposal (owner-facing price) built from a leveled bid: picked subs per CSI division, "
+            "self-performed items, general conditions, overhead / markup / fee / contingency, MS contractor's tax when it applies, "
+            "total, alternates, validity (read only). PDF at /v1/bids/{bid_id}/proposal.pdf.",
+            _OBJ({"bid_id": _INT("Bid id (list_bids)")}, ["bid_id"]), fn=t_bid_proposal, roles=_ALL5)
+ai_ops._reg("update_bid_proposal", _BID_PERM, "PROPOSE changes to a bid proposal: overhead / markup / fee / contingency percentages, "
+            "general conditions, validity days, cover letter, self-performed items, alternates, extra inclusions / exclusions (confirm card).",
+            _OBJ({"bid_id": _INT("Bid id"), "overhead_pct": {"type": "number"}, "markup_pct": {"type": "number"},
+                  "fee_pct": {"type": "number"}, "contingency_pct": {"type": "number"}, "general_conditions": {"type": "number"},
+                  "validity_days": _INT("Days the proposal is valid"), "cover_letter": _STR("Cover letter text"),
+                  "self_items": {"type": "array", "items": {"type": "object", "properties": {"description": {"type": "string"}, "csi_division": {"type": "string"}, "amount": {"type": "number"}}}}, "alternates": {"type": "array", "items": {"type": "object", "properties": {"description": {"type": "string"}, "csi_division": {"type": "string"}, "amount": {"type": "number"}}}},
+                  "inclusions_extra": _STR("Extra inclusions"), "exclusions_extra": _STR("Extra exclusions")}, ["bid_id"]),
+            d=d_update_bid_proposal, x=x_update_bid_proposal, roles=_ALL5)
 ai_ops._reg("convert_bid_to_job", ("estimates.manage",), "PROPOSE turning a WON bid into a job (through its estimate when linked; "
             "otherwise needs job_number and commercial / residential) - confirm card.",
             _OBJ({"bid_id": _INT("Bid id"), "job_number": _STR("New job number (no estimate linked)"),

@@ -93,6 +93,8 @@ STARTUP_COLUMNS: tuple[tuple[str, str, object, Optional[str]], ...] = (
     ("tester_profiles", "window_draft_cap", Integer(), None),
     ("tester_profiles", "window_hours", Integer(), None),
     # v8.62.0: bid leveling on bid invites
+    # v8.64.0: bid proposal settings
+    ("bids", "proposal_json", Text(), None),
     ("bid_invites", "scope", String(120), None),
     ("bid_invites", "inclusions", Text(), None),
     ("bid_invites", "exclusions", Text(), None),

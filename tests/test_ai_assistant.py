@@ -186,9 +186,13 @@ V856 = {'owner': _BIDS | {'convert_bid_to_job', 'change_pay_rate'}, 'pm': _BIDS 
         'bookkeeper': _BIDS | {'change_pay_rate'}, 'superintendent': set(_BIDS), 'field': set()}
 for _r, _t in V856.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
-V862 = {'owner': {'bid_leveling', 'update_bid_leveling'}, 'pm': {'bid_leveling', 'update_bid_leveling'},  # v8.62.0
+V862 = {'owner': {'bid_leveling', 'update_bid_leveling'}, 'pm': {'bid_leveling', 'update_bid_leveling'},  # v8.64.0
         'bookkeeper': {'bid_leveling', 'update_bid_leveling'}, 'superintendent': {'bid_leveling', 'update_bid_leveling'}, 'field': set()}
 for _r, _t in V862.items():
+    EXPECTED[_r] = EXPECTED[_r] | _t
+_PROP = {'bid_proposal', 'update_bid_proposal'}
+V864 = {'owner': _PROP, 'pm': _PROP, 'bookkeeper': _PROP, 'superintendent': _PROP, 'field': set()}  # v8.64.0
+for _r, _t in V864.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
 
 
@@ -509,7 +513,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.65.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.66.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "navigator.onLine"):
         assert needle in js
