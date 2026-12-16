@@ -17,7 +17,8 @@ FRONTEND = ROOT / "frontend"
 
 
 def _est(client, **kw):
-    body = {"title": "Gulfport Retail Shell", "client_name": "Harbor Retail LLC", "project_address": "100 Beach Blvd, Gulfport, MS"}
+    body = {"title": "Gulfport Retail Shell", "client_name": "Harbor Retail LLC", "project_address": "100 Beach Blvd, Gulfport, MS",
+            "contract_type": "commercial"}
     body.update(kw)
     r = client.post("/v1/estimates", json=body)
     assert r.status_code == 201, r.text
@@ -175,7 +176,7 @@ def test_seed_from_job_budget_and_takeoff_entries(client):
     r = client.post(f"/v1/estimates/{e2['id']}/import-job/1")
     assert r.status_code == 200 and r.json()["imported"] == n_bl + 1 and r.json()["estimate"]["line_count"] == n_bl + 1
     assert client.post(f"/v1/estimates/{e2['id']}/import-job/9999").status_code == 404
-    assert client.post("/v1/estimates", json={"title": "x", "seed_from_job_id": 9999}).status_code == 404
+    assert client.post("/v1/estimates", json={"title": "x", "contract_type": "commercial", "seed_from_job_id": 9999}).status_code == 404
 
 
 # ----------------------------------------------------------------------------- convert to a live job budget
@@ -257,7 +258,7 @@ def test_estimating_rbac(login, seeded):
     for role in ("owner", "pm", "bookkeeper", "superintendent"):   # v8.9.2: the Estimating tab is open to the superintendent too
         c = login(role)
         assert c.get("/v1/estimates").status_code == 200, role
-        r = c.post("/v1/estimates", json={"title": f"{role} bid"})
+        r = c.post("/v1/estimates", json={"title": f"{role} bid", "contract_type": "commercial"})
         assert r.status_code == 201, role
         eid = r.json()["id"]
         assert c.post(f"/v1/estimates/{eid}/lines", json={"csi_division": "03", "description": "x", "unit_cost": 5}).status_code == 201
@@ -300,7 +301,7 @@ def test_frontend_estimating_ui_wired():
     for frag in ("/v1/estimates", "/lines", "/convert-to-job", "/proposal.pdf", "/import-job/", "estimates.manage"):
         assert frag in js, frag
     sw = (FRONTEND / "sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.54.0"' in sw and '"/estimating.js"' in sw
+    assert 'const VERSION = "co-shell-v8.55.0"' in sw and '"/estimating.js"' in sw
 
 
 def test_phase17_styles_use_theme_variables():
@@ -318,6 +319,6 @@ def test_phase17_styles_use_theme_variables():
 
 def test_version_820(client):
     from backend import __version__
-    assert __version__ == "8.54.0" and client.get("/health").json()["version"] == "8.54.0"
-    assert 'version = "8.54.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.55.0" and client.get("/health").json()["version"] == "8.55.0"
+    assert 'version = "8.55.0"' in (ROOT / "pyproject.toml").read_text()
     assert "reportlab" in (ROOT / "requirements.txt").read_text() and "reportlab" in (ROOT / "pyproject.toml").read_text()

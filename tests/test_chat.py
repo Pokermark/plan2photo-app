@@ -406,12 +406,13 @@ def test_translate_rate_limit(login, fake_ai, monkeypatch):
 # ============================================================================= app wiring
 def test_version_tables_and_frontend_wiring(login):
     c = login("field")
-    assert c.get("/health").json()["version"] == "8.54.0"
+    assert c.get("/health").json()["version"] == "8.55.0"
     from backend.database import get_engine
     from sqlalchemy import inspect
     tables = set(inspect(get_engine()).get_table_names())
     assert {"chat_channels", "chat_messages", "chat_read_states"} <= tables
-    paths = c.get("/openapi.json").json()["paths"]
+    from backend.api.main import app                    # v8.55.0: /openapi.json needs a staff sign-in (field is not)
+    paths = app.openapi()["paths"]
     for p in ("/v1/chat/channels", "/v1/chat/dm", "/v1/chat/channels/{channel_id}/messages", "/v1/chat/messages/{message_id}/attachment",
               "/v1/chat/messages/{message_id}/translate"):
         assert p in paths, p
@@ -423,4 +424,4 @@ def test_version_tables_and_frontend_wiring(login):
                    "attachment_url", "New DM", "Direct Messages"):
         assert needle in js, needle
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.54.0" in sw and "/chat.js" in sw
+    assert "co-shell-v8.55.0" in sw and "/chat.js" in sw

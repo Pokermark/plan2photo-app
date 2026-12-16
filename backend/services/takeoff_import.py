@@ -627,7 +627,7 @@ def run_import(session: Session, company_id: int, *, content: Optional[bytes] = 
             if jt in m.PROJECT_TYPES:
                 data["contract_type"] = jt
             else:
-                warnings.append(f"job_type '{jt}' isn't commercial / residential - left as commercial")
+                warnings.append(f"job_type '{jt}' isn't commercial / residential - choose the contract type before pricing")
         for k in ("client_name", "client_email", "client_phone", "project_address", "notes", "scope_summary", "exclusions",
                   "payment_terms", "valid_until", "job_id", "ms_tax_enabled"):
             if hdr.get(k) not in (None, ""):
@@ -638,6 +638,10 @@ def run_import(session: Session, company_id: int, *, content: Optional[bytes] = 
                     data[k] = _num(hdr[k])
                 except ValueError:
                     warnings.append(f"{k} '{hdr[k]}' isn't a number - default used")
+        if not data.get("contract_type"):
+            data["_allow_untyped"] = True        # v8.55.0: imported without a type - saved, but priced only after a type is chosen
+            if not jt:
+                warnings.append("No job type in the file - choose commercial or residential before pricing")
         e = est.create_estimate(session, company_id, data, actor, channel)
         created = True
     imported = 0

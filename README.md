@@ -6,6 +6,17 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.55.0 - Contract type required, staff-only API docs, more Ask AI office tools (Dec 16, 2026)
+
+- Estimates: the contract type (commercial or residential) must be chosen - a blank type is never treated as commercial. New estimates can't be saved without one; an imported estimate without a type is kept but shows no tax and can't be approved, turned into a proposal PDF or converted to a job until a type is chosen. The Estimating screen no longer pre-selects Commercial.
+- /docs, /redoc and /openapi.json now need an office staff sign-in (owner, PM, bookkeeper, superintendent) or the API key.
+- Ask AI: record_customer_payment (payments and deposits on a sent invoice, partial payments allowed; the card shows the invoice net, received to date, this payment and the balance after; posts Dr cash / Cr AR; the invoice is marked paid at $0) and list_invoice_payments. AR aging subtracts partial payments.
+- Ask AI: list_bill_review_rows and post_reviewed_bills (bills / receipts read from photos, posted after Confirm; incomplete rows are refused).
+- Ask AI: request_lien_waiver and log_compliance_doc (the file itself is still attached on the Compliance screen).
+- Ask AI: create / update RFIs, submittals and punch items.
+- Every change is a preview card that runs only after Confirm, with the same permissions and validations as the screens.
+- Timesheets crew map is clipped to its box on every browser (max-width, contain: paint).
+
 ## v8.54.0 - Ask AI office tools: schedules, compliance, vendors (Dec 16, 2026)
 
 Ask AI can now read and change job schedules (list_schedule, add_schedule_task, update_schedule_task), report subcontractor compliance (subs on payment hold, expired or expiring COIs / W-9s / MS licenses, pending lien waivers - read only) and add vendors (create_vendor; the tax ID is never taken in chat - it goes on the Vendors & 1099s screen). Every change is a preview card that runs only after Confirm, with the same permissions, validations and audit trail as the screens. The assistant task list shows the new coverage. Tests: tests/test_v854_ai_office_tools.py.

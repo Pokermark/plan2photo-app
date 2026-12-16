@@ -14,7 +14,7 @@
   var ST_TAG = { draft: "draft", sent: "submitted", approved: "approved", declined: "rejected", converted: "paid" };
   var ST_LABEL = { draft: "Draft", sent: "Sent", approved: "Approved", declined: "Declined", converted: "Converted" };
   var MS_RATE = 0.0362694;
-  var X = { list: [], cur: null, ctype: "commercial", lineId: null, saving: false, filter: "" };
+  var X = { list: [], cur: null, ctype: null, lineId: null, saving: false, filter: "" };
 
   function money(v) { return typeof usd === "function" ? usd(Number(v || 0)) : "$" + Number(v || 0).toFixed(2); }
   function tag(cls, txt) { return "<span class='tag " + esc(cls || "") + "'>" + esc(txt) + "</span>"; }
@@ -29,7 +29,7 @@
     if (name === "import") impTargets();
   }
   function kpi(label, value, cls) { return "<div class='acct-kpi " + (cls || "") + "'><small>" + esc(label) + "</small><b>" + value + "</b></div>"; }
-  function ctypeTag(t) { return tag(t === "commercial" ? "pending" : "draft", t === "commercial" ? "Commercial" : "Residential"); }
+  function ctypeTag(t) { if (t !== "commercial" && t !== "residential") return tag("flagged", "Type not chosen"); return tag(t === "commercial" ? "pending" : "draft", t === "commercial" ? "Commercial" : "Residential"); }
   function divLabel(code) { var c = (S.codes || []).find(function (x) { return x.code === code; }); return c ? c.label : code; }
   function patchJson(path, body) { return api(path, { method: "PATCH", headers: JSONH, body: JSON.stringify(body) }); }
   function postJson(path, body) { return api(path, { method: "POST", headers: JSONH, body: JSON.stringify(body || {}) }); }
@@ -43,7 +43,7 @@
     var pr = r2((direct + oh) * (h.profit_pct || 0) / 100);
     var cg = r2(direct * (h.contingency_pct || 0) / 100);
     var pre = r2(direct + oh + pr + cg);
-    var applies = h.contract_type === "commercial" && pre > 10000 && !!h.ms_tax_enabled;
+    var applies = h.contract_type === "commercial" && pre > 10000 && !!h.ms_tax_enabled;  /* blank type: no tax, and saving is blocked */
     var tax = applies ? r2(pre * MS_RATE) : 0;
     return { direct_cost: direct, allowances_total: allow, overhead_amount: oh, profit_amount: pr, contingency_amount: cg,
       pre_tax_total: pre, ms_tax_applies: applies, ms_contractor_tax: tax, grand_total: r2(pre + tax),
@@ -58,7 +58,7 @@
 
   function renderKpis() {
     var p = pricing(X.cur ? X.cur.lines : [], formHeader());
-    var taxLbl = p.ms_tax_applies ? money(p.ms_contractor_tax) : "<span class='est-na'>N/A</span>";
+    var taxLbl = !X.ctype ? "<span class='est-na'>Choose a contract type</span>" : p.ms_tax_applies ? money(p.ms_contractor_tax) : "<span class='est-na'>N/A</span>";
     $("#estKpis").innerHTML = kpi("Direct Cost", money(p.direct_cost)) +
       (p.allowances_total ? kpi("Allowances", money(p.allowances_total)) : "") +
       kpi("Overhead " + p.overhead_pct + "%", money(p.overhead_amount)) + kpi("Profit " + p.profit_pct + "%", money(p.profit_amount)) +
@@ -98,7 +98,7 @@
   }
 
   function setCtype(t) {
-    X.ctype = t === "residential" ? "residential" : "commercial";
+    X.ctype = (t === "residential" || t === "commercial") ? t : null;   /* v8.55.0: never assumed */
     $$("[data-ctype]").forEach(function (b) { var on = b.dataset.ctype === X.ctype; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); });
     renderKpis();
   }
@@ -113,7 +113,7 @@
     f.status.disabled = !!(e && e.status === "converted");
     if (!e) { var d = new Date(); d.setDate(d.getDate() + 30); f.valid_until.value = d.toISOString().slice(0, 10); }
     jobOptions(e ? e.job_id : "");
-    setCtype(e ? e.contract_type : "commercial");
+    setCtype(e ? e.contract_type : null);
   }
 
   function renderHead() {
@@ -185,6 +185,7 @@
     if (X.saving) return;
     var b = headerBody();
     if (!b.title) { toast("Give the estimate a title", true); $("#estHdrForm").title.focus(); return; }
+    if (!b.contract_type) { toast("Choose Commercial or Residential first - Mississippi contractor's tax depends on it", true); return; }
     X.saving = true;
     try {
       if (X.cur) { X.cur = await patchJson("/v1/estimates/" + X.cur.id, b); toast("Estimate saved"); }

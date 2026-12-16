@@ -732,7 +732,18 @@ def _desired(session: Session, company_id: int, st: m.GlSettings) -> dict[tuple[
             {"account_id": A("ar"), "debit": gross, "job_id": inv.job_id, "subaccount": jn(inv.job_id),
              "memo": f"Gross billed; retention {_d(inv.retainage_amount)} stays in AR"},
             *income_lines(inv.job_id, gross, f"Draw #{inv.draw_number}")])
-        if inv.status == "paid" and inv.paid_date:
+        pays = list(session.scalars(select(m.CustomerPayment).where(
+            m.CustomerPayment.company_id == company_id, m.CustomerPayment.invoice_id == inv.id,
+            m.CustomerPayment.voided.is_(False))))                           # v8.55.0: partial payments / deposits
+        for cp in pays:
+            cash_acct = _accounts(session, company_id).get(int(cp.deposit_account or 1000))
+            add("customer_payment", cp.id, cp.received_date, "CR", f"Invoice {num} payment",
+                f"Payment received, invoice {num} ({cp.method}{' ' + cp.reference if cp.reference else ''})", inv.job_id, [
+                    {"account_id": cash_acct.id if cash_acct is not None else A("cash"), "debit": _d(cp.amount),
+                     "job_id": inv.job_id, "memo": f"Invoice {num}"},
+                    {"account_id": A("ar"), "credit": _d(cp.amount), "job_id": inv.job_id, "subaccount": jn(inv.job_id),
+                     "memo": "Payment received"}])
+        if inv.status == "paid" and inv.paid_date and not pays:
             add("invoice_payment", inv.id, inv.paid_date, "CR", f"Invoice {num} paid", f"Payment received, invoice {num}", inv.job_id, [
                 {"account_id": A("cash"), "debit": net, "job_id": inv.job_id, "memo": f"Invoice {num}"},
                 {"account_id": A("ar"), "credit": net, "job_id": inv.job_id, "subaccount": jn(inv.job_id), "memo": "Net received"}])

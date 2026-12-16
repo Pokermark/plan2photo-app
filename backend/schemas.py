@@ -451,7 +451,7 @@ class EstimateCreate(_Base):
     client_email: Optional[str] = Field(default=None, max_length=200)
     client_phone: Optional[str] = Field(default=None, max_length=60)
     project_address: Optional[str] = Field(default=None, max_length=300)
-    contract_type: Literal["commercial", "residential"] = "commercial"
+    contract_type: Optional[Literal["commercial", "residential"]] = Field(default=None, description="Required (v8.55.0): commercial or residential - never assumed")
     status: Optional[EstimateStatusLit] = None
     overhead_pct: float = Field(default=10.0, ge=0, le=100)
     profit_pct: float = Field(default=10.0, ge=0, le=100)

@@ -175,3 +175,254 @@ ai_ops.TASKS.append({"area": "job", "task": "RFIs and submittals", "roles": (_O,
                      "how": "search_help explains; open_screen opens them (no assistant writes yet)"})
 ai_ops.TASKS.append({"area": "weekly", "task": "Add a vendor", "roles": (_O, _B), "coverage": "end to end",
                      "how": "create_vendor (confirm; tax ID on the Vendors screen)"})
+
+
+
+# ============================================================================= v8.55.0: more office-manager tools
+from . import ai_books, ar_payments, closeout  # noqa: E402
+
+_ALL5 = ("owner", "pm", "bookkeeper", "superintendent", "field")
+
+
+def _usd(v) -> str:
+    return ar_payments.usd(v)
+
+
+# ---- customer payments / deposits (partial allowed)
+def d_record_customer_payment(db, p, a):
+    pv = ar_payments.preview(db, p.company_id, a.get("invoice_id"), a)
+    inv = pv["invoice"]
+    j = db.get(ai_ops.m.Job, inv.job_id)
+    full = pv["balance_after"] <= 0
+    rows = [T(f"Record a {'final' if full else 'PARTIAL'} payment on invoice {pv['label']} (draw #{inv.draw_number}, "
+              f"{ai_ops._jl(j) if j else inv.job_id})",
+              f"Registrar un pago {'final' if full else 'PARCIAL'} de la factura {pv['label']}"),
+            T(f"Invoice net (after retention): {_usd(pv['net'])}", f"Neto de la factura: {_usd(pv['net'])}"),
+            T(f"Already received: {_usd(pv['paid_before'])}", f"Ya recibido: {_usd(pv['paid_before'])}"),
+            T(f"This payment: {_usd(pv['amount'])} by {pv['method']}" + (f" #{pv['reference']}" if pv['reference'] else "")
+              + f" on {pv['received_date'].isoformat()}",
+              f"Este pago: {_usd(pv['amount'])} ({pv['method']}) el {pv['received_date'].isoformat()}"),
+            T(f"Deposit to: {pv['deposit_account']} {pv['deposit_account_name']}", f"Depositar en: {pv['deposit_account']}"),
+            T(f"Balance after: {_usd(pv['balance_after'])}" + (" - invoice will be marked PAID" if full else ""),
+              f"Saldo después: {_usd(pv['balance_after'])}" + (" - la factura quedará PAGADA" if full else "")),
+            T("Posts to the GL: Dr cash, Cr Accounts Receivable.", "Se registra en el mayor: Db caja, Cr cuentas por cobrar.")]
+    clean = {"invoice_id": inv.id, "amount": str(pv["amount"]), "received_date": pv["received_date"].isoformat(),
+             "method": pv["method"], "reference": pv["reference"], "deposit_account": pv["deposit_account"], "notes": pv["notes"]}
+    return _card(rows), clean
+
+
+def x_record_customer_payment(db, p, provider, a):
+    a = dict(a)
+    iid = a.pop("invoice_id")
+    return ar_payments.record(db, p.company_id, int(iid), a, _who(p, provider), "ai")
+
+
+def t_list_invoice_payments(db, p, a):
+    inv = ai_ops.acct.get_invoice(db, p.company_id, int(a.get("invoice_id")))
+    pays = ar_payments.payments_for(db, p.company_id, inv.id)
+    paid = ar_payments.paid_total(db, p.company_id, inv.id)
+    return {"invoice_id": inv.id, "invoice_number": inv.invoice_number, "status": inv.status,
+            "net_amount": float(inv.net_amount or 0), "paid_to_date": float(paid),
+            "balance_due": float(ar_payments._d(inv.net_amount) - paid), "payments": [ar_payments.serialize(x) for x in pays]}
+
+
+# ---- bills / receipts read from photos (the AI review list)
+def _row_brief(d) -> dict:
+    f = dict(d.fields or {})
+    return {"row_id": d.id, "file": d.file_name, "kind": "bill" if (f.get("kind") == "bill" or f.get("payment_method") == "vendor_account")
+            else "receipt", "vendor": f.get("vendor"), "date": f.get("date"), "total": f.get("total"), "job_id": f.get("job_id"),
+            "csi_code": f.get("csi_code"), "invoice_number": f.get("invoice_number"), "due_date": f.get("due_date"),
+            "flags": [x.get("message") or x.get("level") for x in (d.flags or [])][:6]}
+
+
+def t_list_bill_review_rows(db, p, a):
+    out = ai_books.list_docs(db, p, "review")
+    rows = out.get("rows") or out.get("documents") or out.get("items") or []
+    return {"rows": rows[:60], "note": "Use post_reviewed_bills with the row ids after the user checks them. "
+                                       "Fix a wrong field on the review list first (vendor, job, CSI, amounts)."}
+
+
+def d_post_reviewed_bills(db, p, a):
+    ids = a.get("row_ids") or []
+    if isinstance(ids, (int, str)):
+        ids = [ids]
+    try:
+        ids = sorted({int(x) for x in ids})
+    except (TypeError, ValueError):
+        raise ai_ops.ops.ValidationError("row_ids must be review-row numbers")
+    if not ids:
+        raise ai_ops.ops.ValidationError(T("Which review rows? (row_ids - list_bill_review_rows shows them)",
+                                           "¿Qué filas? (row_ids)"))
+    rows, total, problems = [], 0.0, []
+    for i in ids:
+        d = ai_books.get_doc(db, p, i)
+        if d.status != "review":
+            raise ai_ops.ops.ConflictError(f"Row #{d.id} was already {d.status}")
+        b = _row_brief(d)
+        miss = [k for k in ("vendor", "date", "total", "job_id") if b.get(k) in (None, "")]
+        if miss:
+            problems.append(f"Row #{d.id} needs: {', '.join(miss)}")
+        try:
+            total += float(b.get("total") or 0)
+        except (TypeError, ValueError):
+            problems.append(f"Row #{d.id}: total isn't a number")
+        rows.append(f"#{d.id} {b['kind']}: {b.get('vendor')} {b.get('date')} {_usd(b.get('total'))} job {b.get('job_id')} "
+                    f"CSI {b.get('csi_code') or '-'}" + (f" inv {b['invoice_number']}" if b.get("invoice_number") else "")
+                    + (f" [{'; '.join(str(x) for x in b['flags'])}]" if b["flags"] else ""))
+    if problems:
+        raise ai_ops.ops.ValidationError("; ".join(problems) + " - fix these on the review list first")
+    approve = p.can("receipts.approve")
+    head = T(f"Post {len(ids)} reviewed row(s), total {_usd(total)}", f"Registrar {len(ids)} fila(s), total {_usd(total)}")
+    tail = T("They post to job cost / AP / GL right away." if approve else "They go to the approval queue.",
+             "Se registran de inmediato." if approve else "Van a la cola de aprobación.")
+    return _card([head] + rows + [tail]), {"row_ids": ids}
+
+
+def x_post_reviewed_bills(db, p, provider, a):
+    return ai_books.post_documents(db, p, [int(x) for x in a.get("row_ids") or []])
+
+
+# ---- compliance: lien waivers and documents
+def d_request_lien_waiver(db, p, a):
+    data = {k: a[k] for k in ("job_id", "subcontract_id", "draw_id", "subcontractor_name", "waiver_type", "through_date",
+                              "amount", "notes") if a.get(k) not in (None, "")}
+    data["status"] = "requested"
+    clean = _pyd(schemas.LienWaiverCreate, data)
+    if not (clean.get("job_id") or clean.get("draw_id") or clean.get("subcontract_id")):
+        raise ai_ops.ops.ValidationError(T("Which job, subcontract or sub pay app is the waiver for?", "¿Para qué obra o pago?"))
+    rows = [T(f"Request a {clean.get('waiver_type', 'conditional_progress').replace('_', ' ')} lien waiver",
+              f"Solicitar una renuncia de gravamen ({clean.get('waiver_type', 'conditional_progress')})"),
+            f"{clean.get('subcontractor_name') or '-'}" + (f" - {_usd(clean['amount'])}" if clean.get("amount") else "")
+            + (f" through {clean['through_date']}" if clean.get("through_date") else "")]
+    return _card(rows), clean
+
+
+def x_request_lien_waiver(db, p, provider, a):
+    return comp.serialize_waiver(comp.create_waiver(db, p.company_id, dict(a), _who(p, provider), "ai"))
+
+
+def d_log_compliance_doc(db, p, a):
+    data = {k: a[k] for k in ("subcontractor_name", "doc_type", "policy_number", "carrier_name", "coverage_amount",
+                              "effective_date", "expiration_date", "notes") if a.get(k) not in (None, "")}
+    clean = _pyd(schemas.ComplianceDocCreate, data)
+    clean["verified"] = bool(a.get("verified", True))
+    rows = [T(f"Log {clean['doc_type']} for {clean['subcontractor_name']}", f"Registrar {clean['doc_type']} de {clean['subcontractor_name']}")]
+    rows += [f"{k}: {v}" for k, v in clean.items() if k not in ("subcontractor_name", "doc_type")]
+    rows.append(T("The file itself is attached on the Compliance screen.", "El archivo se adjunta en la pantalla de Cumplimiento."))
+    return _card(rows), clean
+
+
+def x_log_compliance_doc(db, p, provider, a):
+    d = comp.create_doc(db, p.company_id, dict(a), _who(p, provider), "ai")
+    return comp.serialize_doc(d, comp.get_settings(db, p.company_id).expiring_warning_days)
+
+
+# ---- RFIs, submittals, punch items (generic create / update)
+def _mk_closeout(kind, create_schema, update_schema, getter, creator, updater, label_attr, punch=False):
+    def d_create(db, p, a):
+        j = ai_ops._job(db, p, a)
+        clean = _pyd(create_schema, {k: v for k, v in a.items() if k not in ("job_id", "job") and v not in (None, "")})
+        first = clean.get("subject") or clean.get("title") or clean.get("description") or ""
+        rows = [T(f"New {kind} on {ai_ops._jl(j)}: {first[:120]}", f"Nuevo {kind} en {ai_ops._jl(j)}: {first[:120]}")]
+        rows += [f"{k}: {str(v)[:160]}" for k, v in clean.items() if k not in ("subject", "title", "description")]
+        return _card(rows), {"job_id": j.id, **clean}
+
+    def x_create(db, p, provider, a):
+        a = dict(a)
+        jid = int(a.pop("job_id"))
+        if punch:
+            return creator(db, p.company_id, jid, a, p.can("punch.manage"), _who(p, provider), "ai")
+        return creator(db, p.company_id, jid, a, _who(p, provider), "ai")
+
+    def d_update(db, p, a):
+        try:
+            rid = int(a.get("id"))
+        except (TypeError, ValueError):
+            raise ai_ops.ops.ValidationError(T(f"Which {kind}? (id)", f"¿Qué {kind}? (id)"))
+        rec = getter(db, p.company_id, rid)
+        ch = {k: v for k, v in a.items() if k != "id" and v not in (None, "")}
+        if not ch:
+            raise ai_ops.ops.ValidationError(T("Nothing to change", "Nada que cambiar"))
+        ch = _pyd(update_schema, ch)
+        rows = [T(f"Update {kind} {getattr(rec, label_attr, rid)}", f"Cambiar {kind} {getattr(rec, label_attr, rid)}")]
+        rows += [f"{k}: {str(getattr(rec, k, ''))[:80]} -> {str(v)[:160]}" for k, v in ch.items()]
+        return _card(rows), {"id": rec.id, **ch}
+
+    def x_update(db, p, provider, a):
+        a = dict(a)
+        rid = int(a.pop("id"))
+        if punch:
+            return updater(db, p.company_id, rid, a, p.can("punch.manage"), _who(p, provider), "ai")
+        return updater(db, p.company_id, rid, a, _who(p, provider), "ai")
+    return d_create, x_create, d_update, x_update
+
+
+def _params_from(schema, required=()):
+    props = {}
+    for name, f in schema.model_fields.items():
+        ann = str(f.annotation)
+        if "bool" in ann:
+            props[name] = _BOOL(f.description or name.replace("_", " "))
+        elif "int" in ann and "Literal" not in ann:
+            props[name] = _INT(f.description or name.replace("_", " "))
+        elif "float" in ann:
+            props[name] = {"type": "number", "description": f.description or name.replace("_", " ")}
+        else:
+            props[name] = _STR(f.description or name.replace("_", " "))
+    return props
+
+
+_CO = [("rfi", "RFI", schemas.RfiCreate, schemas.RfiUpdate, closeout.get_rfi, closeout.create_rfi, closeout.update_rfi,
+        "rfi_number", ("rfis.manage",), ["subject", "question"], False),
+       ("submittal", "submittal", schemas.SubmittalCreate, schemas.SubmittalUpdate, closeout.get_submittal,
+        closeout.create_submittal, closeout.update_submittal, "submittal_number", ("submittals.manage",), ["title"], False),
+       ("punch_item", "punch item", schemas.PunchItemCreate, schemas.PunchItemUpdate, closeout.get_punch, closeout.create_punch,
+        closeout.update_punch, "item_number", ("punch.write",), ["description"], True)]
+for _key, _kind, _cs, _us, _get, _cr, _up, _lab, _perm, _req, _punch in _CO:
+    _dc, _xc, _du, _xu = _mk_closeout(_kind, _cs, _us, _get, _cr, _up, _lab, punch=_punch)
+    ai_ops._reg(f"create_{_key}", _perm, f"PROPOSE a new {_kind} on a job (confirm card; auto-numbered).",
+                _OBJ({"job_id": _J, "job": _STR("Job number or name"), **_params_from(_cs)}, _req), d=_dc, x=_xc, roles=_ALL5)
+    ai_ops._reg(f"update_{_key}", _perm, f"PROPOSE a change to a {_kind}: status, dates, answer / response, assignee "
+                f"(confirm card).", _OBJ({"id": _INT(f"{_kind} id"), **_params_from(_us)}, ["id"]), d=_du, x=_xu, roles=_ALL5)
+
+_INV_PERMS = tuple(ai.TOOLS["set_invoice_status"]["perms"])
+ai_ops._reg("record_customer_payment", _INV_PERMS, "PROPOSE recording a customer payment or deposit on a sent progress "
+            "invoice - partial payments allowed (summary card with net, received to date, this payment, balance after; "
+            "posts Dr cash / Cr AR after Confirm; marks the invoice paid when the balance reaches $0).",
+            _OBJ({"invoice_id": _INT("Customer invoice id (list_invoices)"), "amount": {"type": "number", "description": "Amount received"},
+                  "received_date": _STR("YYYY-MM-DD (default today)"), "method": _STR("check, ach, wire, card, cash or other"),
+                  "reference": _STR("Check number / transaction id"), "deposit_account": _INT("Cash account number (default 1000)"),
+                  "notes": _STR("Notes")}, ["invoice_id", "amount"]),
+            d=d_record_customer_payment, x=x_record_customer_payment, roles=(_O, _B))
+ai_ops._reg("list_invoice_payments", _INV_PERMS, "Payments received on a customer invoice, paid to date and balance due (read only).",
+            _OBJ({"invoice_id": _INT("Customer invoice id")}, ["invoice_id"]), fn=t_list_invoice_payments, roles=(_O, _B))
+ai_ops._reg("list_bill_review_rows", ("receipts.submit",), "Bills / receipts the reader pulled from photos or PDFs that are "
+            "waiting on the review list (vendor, date, total, job, CSI, duplicate flags) - read only.",
+            _OBJ({}), fn=t_list_bill_review_rows, roles=(_O, _B, _PM, _S))
+ai_ops._reg("post_reviewed_bills", ("receipts.submit",), "PROPOSE posting checked rows from the bill / receipt review list "
+            "(confirm card lists each row and the total). Rows missing vendor / date / total / job are refused.",
+            _OBJ({"row_ids": {"type": "array", "items": {"type": "integer"}, "description": "Review row ids"}}, ["row_ids"]),
+            d=d_post_reviewed_bills, x=x_post_reviewed_bills, roles=(_O, _B, _PM, _S))
+ai_ops._reg("request_lien_waiver", ("accounting.manage",), "PROPOSE requesting a lien waiver from a sub for a job / subcontract / "
+            "sub pay app (conditional or unconditional, progress or final) - confirm card.",
+            _OBJ({"job_id": _J, "subcontract_id": _INT("Subcontract id"), "draw_id": _INT("Sub pay app id"),
+                  "subcontractor_name": _STR("Sub name"), "waiver_type": _STR("conditional_progress, unconditional_progress, "
+                                                                              "conditional_final or unconditional_final"),
+                  "through_date": _STR("YYYY-MM-DD"), "amount": {"type": "number", "description": "Amount"},
+                  "notes": _STR("Notes")}), d=d_request_lien_waiver, x=x_request_lien_waiver, roles=(_O, _B))
+ai_ops._reg("log_compliance_doc", ("accounting.manage",), "PROPOSE logging a sub's compliance document record (COI, W-9, "
+            "MS license) with policy, carrier, coverage and dates - confirm card. The file is attached on screen.",
+            _OBJ(_params_from(schemas.ComplianceDocCreate), ["subcontractor_name", "doc_type"]),
+            d=d_log_compliance_doc, x=x_log_compliance_doc, roles=(_O, _B))
+
+for _t in ai_ops.TASKS:
+    if _t["task"] == "RFIs and submittals":
+        _t.update(coverage="end to end", how="create_rfi / update_rfi, create_submittal / update_submittal (confirm)")
+    elif _t["task"] == "Punch list items":
+        _t.update(coverage="end to end", how="create_punch_item / update_punch_item (confirm); photos on the screen")
+    elif _t["task"] == "Lien waivers / compliance documents":
+        _t.update(coverage="end to end", how="compliance_status, request_lien_waiver, log_compliance_doc (confirm); files on screen")
+    elif _t["task"] == "Read receipt / bill photos or PDFs":
+        _t.update(coverage="end to end", how="Read receipts & bills, then list_bill_review_rows + post_reviewed_bills (confirm)")
+ai_ops.TASKS.append({"area": "weekly", "task": "Record customer payments / deposits (partial too)", "roles": (_O, _B),
+                     "coverage": "end to end", "how": "record_customer_payment (summary + confirm), list_invoice_payments"})

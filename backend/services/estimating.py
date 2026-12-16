@@ -39,6 +39,14 @@ HUNDRED = Decimal("100")
 CENT = Decimal("0.01")
 MS_TAX_RATE = Decimal("0.0362694")
 MS_TAX_THRESHOLD = Decimal("10000")
+TYPE_REQUIRED = ("Choose a contract type: commercial or residential (Mississippi contractor's tax depends on it; "
+                 "it is never assumed)")
+
+
+def require_type(e) -> None:
+    """v8.55.0: block pricing outputs (proposal, approval, convert to job) until a contract type is chosen."""
+    if (getattr(e, "contract_type", "") or "") not in ("commercial", "residential"):
+        raise ValidationError(TYPE_REQUIRED)
 STATUSES = m.ESTIMATE_STATUSES
 LINE_COST_TYPES = m.ESTIMATE_COST_TYPES
 CT_LABEL = {"material": "Material", "labor": "Labor", "subcontract": "Subcontract", "equipment": "Equipment",
@@ -131,11 +139,15 @@ def price(lines: list, contract_type: str, overhead_pct: Any, profit_pct: Any, c
     profit = r2((direct + overhead) * pr_p / HUNDRED)
     contingency = r2(direct * ct_p / HUNDRED)
     pre_tax = r2(direct + overhead + profit + contingency)
-    commercial = (contract_type or "commercial") == "commercial"
+    ctype = (contract_type or "").strip().lower()
+    chosen = ctype in ("commercial", "residential")          # v8.55.0: a blank type is never treated as commercial
+    commercial = ctype == "commercial"
     applies = bool(commercial and pre_tax > MS_TAX_THRESHOLD and ms_tax_enabled)
     tax = r2(pre_tax * MS_TAX_RATE) if applies else ZERO
     grand = r2(pre_tax + tax)
-    if applies:
+    if not chosen:
+        reason = "Choose a contract type (commercial or residential) before pricing - no tax figured yet"
+    elif applies:
         reason = "Commercial contract over $10,000: pre-tax total x 3.62694% (x 1.0362694)"
     elif not commercial:
         reason = "Residential contract: no Mississippi contractor's tax"
@@ -147,7 +159,7 @@ def price(lines: list, contract_type: str, overhead_pct: Any, profit_pct: Any, c
             "overhead_amount": float(overhead), "profit_pct": float(pr_p), "profit_amount": float(profit),
             "contingency_pct": float(ct_p), "contingency_amount": float(contingency), "pre_tax_total": float(pre_tax),
             "ms_tax_applies": applies, "ms_tax_rate_pct": "3.62694", "ms_contractor_tax": float(tax),
-            "grand_total": float(grand), "ms_tax_note": reason,
+            "grand_total": float(grand), "ms_tax_note": reason, "contract_type_missing": not chosen,
             "markup_total": float(r2(overhead + profit + contingency))}
 
 
@@ -292,6 +304,7 @@ def _apply_header(e: m.Estimate, data: dict, session: Session, company_id: int, 
         if st == "converted" and e.status != "converted":
             raise ValidationError("Use 'Convert to Live Job Budget' (POST /v1/estimates/{id}/convert-to-job) to convert")
         if st == "approved" and e.status != "approved":
+            require_type(e)
             e.approved_at, e.approved_by = datetime.now().astimezone(), (actor or "unknown")[:120]
         e.status = st
 
@@ -302,10 +315,13 @@ def create_estimate(session: Session, company_id: int, data: dict, actor: str = 
     seed = data.pop("seed_from_job_id", None)
     if not str(data.get("title") or "").strip():
         raise ValidationError("title is required")
-    e = m.Estimate(company_id=company_id, title="", contract_type="commercial", status="draft", overhead_pct=10.0,
+    allow_untyped = bool(data.pop("_allow_untyped", False))
+    e = m.Estimate(company_id=company_id, title="", contract_type="", status="draft", overhead_pct=10.0,
                    profit_pct=10.0, contingency_pct=0.0, ms_tax_enabled=True, created_by=(actor or "unknown")[:120])
     status = data.pop("status", None)
     _apply_header(e, data, session, company_id, actor)
+    if not e.contract_type and not allow_untyped:
+        raise ValidationError(TYPE_REQUIRED)
     if status:
         _apply_header(e, {"status": status}, session, company_id, actor)
     if not e.estimate_number:
@@ -513,6 +529,7 @@ def convert_to_job(session: Session, company_id: int, estimate_id: int, data: Op
     e = get_estimate(session, company_id, estimate_id)
     if e.status == "converted":
         raise ConflictError(f"Estimate {e.estimate_number} was already converted to job {e.converted_job_id}")
+    require_type(e)
     if e.status == "declined":
         raise ValidationError("A declined estimate can't be converted - set it back to draft or approved first")
     lines = _lines(session, e.id)
@@ -618,6 +635,7 @@ def proposal_pdf(session: Session, company_id: int, estimate_id: int) -> tuple[b
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
     from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    require_type(get_estimate(session, company_id, estimate_id))   # v8.55.0: no proposal until a contract type is chosen
 
     e = get_estimate(session, company_id, estimate_id)
     lines = _lines(session, e.id)

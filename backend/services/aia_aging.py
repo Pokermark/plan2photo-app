@@ -247,6 +247,12 @@ def ap_aging(session: Session, company_id: int, as_of: Any = None) -> dict:
 
 
 # ============================================================================= AR aging
+def _paid_by(session, company_id, invoice_id, as_of):
+    """v8.55.0: partial payments / deposits received on or before as_of reduce the open balance."""
+    from . import ar_payments
+    return ar_payments.paid_total(session, company_id, invoice_id, as_of)
+
+
 def ar_items(session: Session, company_id: int, as_of: date) -> tuple[list[dict], dict[int, dict]]:
     jobs = _jobs(session, company_id)
     rows: list[dict] = []
@@ -265,7 +271,7 @@ def ar_items(session: Session, company_id: int, as_of: date) -> tuple[list[dict]
         due = inv.due_date or (doc_date + timedelta(days=30))
         rows.append(_row("invoice", inv.id, (job.client_name if job else "") or "Owner", job,
                          f"Invoice {inv.invoice_number or inv.id} (draw #{inv.draw_number})", doc_date, due,
-                         _d(inv.net_amount), as_of, {"gross_amount": _f(inv.gross_amount),
+                         _d(inv.net_amount) - _paid_by(session, company_id, inv.id, as_of), as_of, {"gross_amount": _f(inv.gross_amount),
                                                      "retainage_amount": _f(inv.retainage_amount), "status": inv.status}))
     apps = list(session.scalars(select(m.AiaPayApp).where(m.AiaPayApp.company_id == company_id)
                                 .order_by(m.AiaPayApp.job_id, m.AiaPayApp.application_number)))

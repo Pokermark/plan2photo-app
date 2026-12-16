@@ -165,7 +165,7 @@ V828 = {  # v8.28.0: the assistant can do the whole program per role (every chan
 }
 for _r, _t in V828.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
-V854 = {  # v8.54.0: office-manager tools (schedule, compliance status, vendor setup)
+V854 = {  # v8.55.0: office-manager tools (schedule, compliance status, vendor setup)
     'owner': {'list_schedule', 'add_schedule_task', 'update_schedule_task', 'compliance_status', 'create_vendor'},
     'pm': {'list_schedule', 'add_schedule_task', 'update_schedule_task'},
     'bookkeeper': {'list_schedule', 'compliance_status', 'create_vendor'},
@@ -173,6 +173,13 @@ V854 = {  # v8.54.0: office-manager tools (schedule, compliance status, vendor s
     'field': set(),
 }
 for _r, _t in V854.items():
+    EXPECTED[_r] = EXPECTED[_r] | _t
+_PM_CO = {'create_punch_item', 'create_rfi', 'create_submittal', 'update_punch_item', 'update_rfi', 'update_submittal',
+          'list_bill_review_rows', 'post_reviewed_bills'}
+_BK = {'list_bill_review_rows', 'list_invoice_payments', 'log_compliance_doc', 'post_reviewed_bills', 'record_customer_payment',
+       'request_lien_waiver'}
+V855 = {'owner': _PM_CO | _BK, 'pm': _PM_CO, 'bookkeeper': _BK, 'superintendent': _PM_CO, 'field': {'create_punch_item', 'update_punch_item'}}  # v8.55.0
+for _r, _t in V855.items():
     EXPECTED[_r] = EXPECTED[_r] | _t
 
 
@@ -493,7 +500,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.54.0" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.55.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "navigator.onLine"):
         assert needle in js

@@ -84,7 +84,7 @@ def test_estimating_routes_by_role_and_accounting_stays_closed_to_superintendent
         assert c.get(f"/v1/estimates/{eid}").status_code == 200, role
         assert c.get(f"/v1/estimates/{eid}/proposal.pdf").status_code == 200, role
         assert c.get("/v1/accounting/estimates/import-template").status_code == 200, role
-        mine = c.post("/v1/estimates", json={"title": f"{role} bid"})
+        mine = c.post("/v1/estimates", json={"title": f"{role} bid", "contract_type": "commercial"})
         assert mine.status_code == 201, role
         assert c.post(f"/v1/estimates/{mine.json()['id']}/lines", json={"csi_division": "03", "description": "x", "unit_cost": 5}).status_code == 201
         assert c.post("/v1/accounting/estimates/import", json=[{"csi_division": "03", "description": "x"}]).status_code == 201, role

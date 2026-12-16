@@ -383,6 +383,45 @@ def _outside_index(html: str) -> str:
     return _neutral_text(html)
 
 
+DOCS_PATHS = ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json")
+DOCS_STAFF_ROLES = ("owner", "pm", "bookkeeper", "superintendent")
+_DOCS_SIGNIN_HTML = ("<!doctype html><meta charset=utf-8><title>Sign in</title><body style='font-family:system-ui;padding:2rem'>"
+                     "<h1>Sign in required</h1><p>The API documentation is for signed-in office staff. "
+                     "<a href='/'>Sign in</a>, then open this page again.</p></body>")
+
+
+def _docs_allowed(request: Request) -> bool:
+    """v8.55.0: /docs, /redoc and /openapi.json need a staff sign-in (or the API key); dev mode stays open like the API."""
+    expected = os.environ.get("CONTRACTOR_OPS_API_KEY")
+    bearer = _bearer(request.headers.get("authorization"))
+    supplied = request.headers.get("x-api-key") or bearer
+    if expected and supplied and secrets.compare_digest(supplied, expected):
+        return True
+    token = request.cookies.get(SESSION_COOKIE) or bearer
+    if token:
+        try:
+            db = SessionLocal()
+            try:
+                pr = auth.principal_from_token(db, token)
+            finally:
+                db.close()
+        except Exception:
+            pr = None
+        if pr is not None:
+            return getattr(pr, "role", None) in DOCS_STAFF_ROLES and not getattr(pr, "field_only", False)
+    return not auth.auth_required() and not expected
+
+
+# Registered BEFORE outside_branding_filter so that filter (outermost) still answers testers / customers first.
+@app.middleware("http")
+async def docs_staff_gate(request: Request, call_next):
+    if request.url.path in DOCS_PATHS and not _docs_allowed(request):
+        if request.url.path == "/openapi.json":
+            return JSONResponse({"detail": "Sign in required"}, status_code=401, headers={"Cache-Control": "no-store"})
+        return Response(_DOCS_SIGNIN_HTML, status_code=401, media_type="text/html", headers={"Cache-Control": "no-store"})
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def outside_branding_filter(request: Request, call_next):
     path = request.url.path

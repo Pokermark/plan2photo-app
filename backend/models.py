@@ -1910,3 +1910,21 @@ class RenderDefaultSuggestion(Base):
     engine_default_done: Mapped[bool] = mapped_column(Boolean, default=False)
     engine_default_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CustomerPayment(Base):
+    """v8.55.0: a payment or deposit received on a progress invoice (partial payments allowed). Never deleted."""
+    __tablename__ = "customer_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("customer_invoices.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    received_date: Mapped[date] = mapped_column(Date)
+    method: Mapped[str] = mapped_column(String(12), default="check")
+    reference: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    deposit_account: Mapped[int] = mapped_column(Integer, default=1000)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    voided: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str] = mapped_column(String(120), default="unknown")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -272,7 +272,7 @@ button.chtr:hover,button.chtr:focus{opacity:1;border-color:var(--line);color:var
 .geobox button.geoHere{align-self:end;min-height:46px}
 .mapctl{display:flex;gap:8px;align-items:center}.mapctl select{width:auto;min-height:40px;padding:6px 10px}
 .maplegend{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
-.crewmap{height:380px;border-radius:12px;border:1px solid var(--line);overflow:hidden;background:var(--sunk);z-index:0}
+.crewmap{height:380px;max-width:100%;border-radius:12px;border:1px solid var(--line);overflow:hidden;contain:paint;isolation:isolate;background:var(--sunk);z-index:0}
 .crewmap[hidden]{display:none}
 table.crewtable{min-width:520px}.crewtable td,.crewtable th{text-align:left!important;white-space:normal;vertical-align:top}
 .leaflet-container{font:14px/1.35 system-ui,sans-serif}

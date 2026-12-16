@@ -617,7 +617,8 @@ def send_to_estimate(db: Session, cid: int, job_id: int, actor: str, estimate_id
                       .order_by(m.Estimate.id.desc()))
         if e is None:
             e = est.create_estimate(db, cid, {"title": f"Takeoff - {job.name}"[:200], "job_id": job.id,
-                                              "contract_type": job.project_type if job.project_type in m.PROJECT_TYPES else "commercial"}, actor, "web")
+                                              "contract_type": job.project_type if job.project_type in m.PROJECT_TYPES else None,
+                                              "_allow_untyped": job.project_type not in m.PROJECT_TYPES}, actor, "web")
     existing = {ln.takeoff_key: ln for ln in db.scalars(select(m.EstimateLine).where(m.EstimateLine.estimate_id == e.id, m.EstimateLine.takeoff_key.is_not(None)))}
     created = updated = 0
     seen = set()
