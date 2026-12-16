@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -335,6 +336,10 @@ def parse_clause(c0: str, ctx: Ctx) -> dict:
     """{ops, en, es} | {decline} | {note} | {unknown}"""
     c = es_alias(norm(c0))
     T = ctx.T
+    from . import render_edit_plain as P
+    pr = P.plain_clause(c0, ctx, sys.modules[__name__])
+    if pr:
+        return pr
     if _rx(DECLINE_RX, c):
         return {"decline": c0}
     if _rx(r"\b(undo|go back|revert|previous draft|deshacer|volver al? (borrador )?anterior|regresa)\b", c):
@@ -762,9 +767,19 @@ def plan(scene_type: str, spec: dict, text: str, lang: str = "en", *, man: Optio
     base = edit(scene_type, spec or {}, [])
     bspec, items = base["spec"], base.get("items") or []
     ctx = Ctx(scene_type, bspec, items, man, lang)
+    from . import render_edit_plain as P
+    if lang == "en":
+        text = P.tidy(text)
     user_ops: list[tuple[list, str, str]] = []
     declined, notes, unknown = [], [], []
+    clauses: list[str] = []
     for cl in split_clauses(text):
+        # "the lawn looks thin, can you fill it in": a follow-on with no subject of its own continues the clause before it
+        if clauses and re.fullmatch(r"(can you |please )?(fill|thicken|fix|brighten|darken)( it| that| them)?( in| up)?", cl.strip(" .?!"), re.I):
+            clauses[-1] = clauses[-1] + " " + cl
+        else:
+            clauses.append(cl)
+    for cl in clauses:
         r = parse_clause(cl, ctx)
         if "decline" in r:
             declined.append(r["decline"])
@@ -836,8 +851,11 @@ def summary_text(pl: dict, title: str, lang: str) -> str:
     for d in pl["declined"]:
         L.append("- " + f'"{d}" ' + (CHIEF[1] if es else CHIEF[0]))
     for u in pl["unknown"]:
-        L.append("- " + ("No entendí: " if es else "I didn't understand: ") + f'"{u}"' +
-                 (" - dígalo de otra forma o con el nombre del objeto." if es else " - try other words or name the object."))
+        if es:
+            L.append("- " + "No entendí: " + f'"{u}"' + " - dígalo de otra forma o con el nombre del objeto.")
+        else:
+            from . import render_edit_plain as P
+            L.append("- " + f'"{u}": ' + P.cant_do_reply(pl.get("scene_type") or ""))
     warns = [str(w) for w in pl["warnings"] if "nothing matched" not in str(w)][:5]
     if pl["notes"] or warns:
         L.append("Notas:" if es else "Notes:")
