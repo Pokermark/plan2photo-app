@@ -78,7 +78,7 @@ def test_icons_are_served(client):
         r = client.get(src)
         assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG", src
     sw = (FRONTEND / "field-sw.js").read_text()
-    assert 'const VERSION = "co-field-v8.39.0"' in sw and "/icons/field-maskable-512.png" in sw
+    assert 'const VERSION = "co-field-v8.40.0"' in sw and "/icons/field-maskable-512.png" in sw
 
 
 def test_big_add_to_home_screen_button_and_iphone_steps():
@@ -101,6 +101,6 @@ def test_big_add_to_home_screen_button_and_iphone_steps():
 
 def test_version_is_8_17_0(client):
     from backend import __version__
-    assert __version__ == "8.39.0"
-    assert client.get("/health").json()["version"] == "8.39.0"
-    assert 'co-shell-v8.39.0' in (FRONTEND / "sw.js").read_text()
+    assert __version__ == "8.40.0"
+    assert client.get("/health").json()["version"] == "8.40.0"
+    assert 'co-shell-v8.40.0' in (FRONTEND / "sw.js").read_text()

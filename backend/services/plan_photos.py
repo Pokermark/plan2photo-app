@@ -1,4 +1,4 @@
-"""v8.39.0 Plan from photos (Plan2Photo): 1-12 photos of a house or room (+ an optional hand sketch, + optional known
+"""v8.40.0 Plan from photos (Plan2Photo): 1-12 photos of a house or room (+ an optional hand sketch, + optional known
 measurements) -> Grok vision (xAI, already paid for; XAI_API_KEY - no new paid service) reads rooms, openings, fixtures and
 approximate sizes -> a structured plan JSON -> a clean 2D floor plan (SVG + PNG) labeled "Approximate, not for construction".
 
@@ -1137,7 +1137,7 @@ def discard(db: Session, p, actor: str, plan_id: int) -> dict:
 
 def for_display(plan: dict) -> dict:
     """Apply the round 2 drawing rules (one symbol per doorway, exterior doors swing in, porches at the front, open porch
-    edges) to plans saved by v8.39.0 too. Does not change the stored plan."""
+    edges) to plans saved by v8.40.0 too. Does not change the stored plan."""
     plan = json.loads(json.dumps(plan or {}))
     if not plan.get("rooms"):
         return plan
