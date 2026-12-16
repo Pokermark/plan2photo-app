@@ -16,6 +16,7 @@ Privacy: rows are scoped to the company and the job; a 'tester' login only ever 
 company logins never see a tester's (same rule as the v8.30.0 tester work). Nothing here touches passwords or PINs.
 """
 from __future__ import annotations
+import threading
 
 import base64
 import io
@@ -25,7 +26,7 @@ import random
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import timedelta, datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import select
@@ -522,8 +523,49 @@ def analyze(photo: bytes) -> dict:
     return {"available": True, "keep": ", ".join(r["fixed_features"]), **r}
 
 
+DEDUPE_SECONDS = 120
+_START_LOCKS: dict = {}
+_START_LOCKS_GUARD = threading.Lock()
+
+
+def _start_key(p, job_id, photo: bytes, mode, instructions, colors, room, keep, request_id) -> str:
+    """Round 8: key for one start request. A client request id wins; otherwise the same user, job, photo and settings."""
+    import hashlib
+    who = str(getattr(p, "user_id", None)) + ":" + str(getattr(p, "company_id", None))
+    h = hashlib.sha256()
+    for part in (who, str(job_id), mode, instructions, json.dumps(colors, sort_keys=True), room, keep):
+        h.update(str(part).encode() + b"|")
+    h.update(photo or b"")
+    return "same:" + h.hexdigest()[:32]
+
+
+def _rid_key(p, request_id) -> Optional[str]:
+    import hashlib
+    rid = str(request_id or "").strip()[:80]
+    if not rid:
+        return None
+    who = str(getattr(p, "user_id", None)) + ":" + str(getattr(p, "company_id", None))
+    return "rid:" + hashlib.sha256((who + "|" + rid).encode()).hexdigest()[:32]
+
+
+def _find_duplicate(db: Session, p, key: str):
+    since = datetime.now(timezone.utc) - timedelta(seconds=DEDUPE_SECONDS)
+    q = select(pm.PhotoEdit).where(pm.PhotoEdit.company_id == p.company_id, pm.PhotoEdit.created_by_user_id == getattr(p, "user_id", None),
+                                  pm.PhotoEdit.parent_id.is_(None), pm.PhotoEdit.stage == "draft", pm.PhotoEdit.discarded.is_(False))
+    q = q.options(defer(pm.PhotoEdit.image_bytes), defer(pm.PhotoEdit.input_bytes), defer(pm.PhotoEdit.original_bytes))
+    for r in db.scalars(q.order_by(pm.PhotoEdit.id.desc()).limit(40)):
+        ch = r.checks if isinstance(r.checks, dict) else {}
+        if key not in (ch.get("start_key"), ch.get("rid_key")):
+            continue
+        ts = r.created_at
+        if ts is not None and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        if ts is None or ts >= since:
+            return r
+    return None
+
 def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mode: str, instructions: str = "", colors: Any = None,
-          label: Any = None, seed: Any = None, room: str = "", keep: str = "") -> dict:
+          label: Any = None, seed: Any = None, room: str = "", keep: str = "", request_id: Any = None) -> dict:
     _need_key()
     job = _job(db, p, job_id)
     mode = (mode or "stage").strip().lower()
@@ -537,6 +579,22 @@ def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mod
     if room and ROOMS[mode] and room not in ROOMS[mode]:
         raise ops.ValidationError("Pick the room from the list")
     keep = (keep or "").strip()[:300]
+    key = _start_key(p, job.id, photo, mode, instructions, cols, room, keep, None)
+    rid_key = _rid_key(p, request_id)
+    with _START_LOCKS_GUARD:
+        lock = _START_LOCKS.setdefault(key, threading.Lock())
+    with lock:                                   # round 8: a repeated start waits for the first one, then gets that edit
+        dup = (_find_duplicate(db, p, rid_key) if rid_key else None) or _find_duplicate(db, p, key)
+        if dup is not None:
+            out = serialize(dup)
+            out["duplicate_of"] = dup.id
+            return out
+        return _start_new(db, p, actor, channel, job=job, photo=photo, mode=mode, instructions=instructions, cols=cols,
+                          label=label, seed=seed, room=room, keep=keep, key=key, rid_key=rid_key)
+
+
+def _start_new(db: Session, p, actor: str, channel: str, *, job, photo: bytes, mode: str, instructions: str, cols, label: Any,
+               seed: Any, room: str, keep: str, key: str, rid_key: Optional[str] = None) -> dict:
     im = read_photo(photo)
     reading = pq.read_features(jpeg(im, 88)) if pq.grok_available() else None
     auto_keep = False
@@ -555,8 +613,7 @@ def start(db: Session, p, actor: str, channel: str, *, job_id, photo: bytes, mod
                    w=w, h=h, stage="draft")
     row.root_id, row.original_bytes, row.input_bytes = row.id, original, original
     row.room, row.keep = room, keep
-    if reading:
-        row.checks = {"reading": reading, "auto_keep": auto_keep}
+    row.checks = dict({"reading": reading, "auto_keep": auto_keep} if reading else {}, start_key=key, **({"rid_key": rid_key} if rid_key else {}))
     _submit(row, original)
     _cap_and_count(db, p, row.id)
     ops.audit(db, p.company_id, "photo_mode.start", "photo_edit", row.id, actor, channel,
@@ -867,6 +924,12 @@ def _start_shrub_pass(row: pm.PhotoEdit, checks: dict) -> bool:
         return False
 
 
+def shrub_pass_2_enabled() -> bool:
+    """Round 8: the second round-shrub pass is off unless PHOTO_SHRUB_PASS_2=1 (live round 7: it ran every time for
+    $0.02 more and the rounded shrubs were still there)."""
+    return os.environ.get("PHOTO_SHRUB_PASS_2", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _start_shrub_pass_2(row: pm.PhotoEdit, checks: dict) -> bool:
     """Round 7: if Grok still finds round shrubs after the first shrub pass, one more pass (extra cost stays about $0.04)."""
     if checks.get("shrub_pass") != "done" or checks.get("shrub_pass_2") or not row.image_bytes:
@@ -930,7 +993,7 @@ def _finish_shrubs(row: pm.PhotoEdit, res: dict) -> None:
         else:
             checks["shrub_pass"] = "failed"
     row.checks = checks
-    if _start_shrub_pass_2(row, checks):
+    if shrub_pass_2_enabled() and _start_shrub_pass_2(row, checks):
         return
     row.checks = checks
     _restore_openings(row, checks)
@@ -992,6 +1055,9 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
     row.seconds = round((row.seconds or 0) + ((res.get("delayTime") or 0) + (res.get("executionTime") or 0)) / 1000.0, 1)
     rank, checks = evaluate(row, pic, None)
     prev = row.checks if isinstance(row.checks, dict) else {}
+    for k_ in ("start_key", "rid_key"):          # round 8: keep the start keys used to spot duplicate starts
+        if prev.get(k_) and isinstance(checks, dict):
+            checks[k_] = prev[k_]
     if row.image_bytes and prev.get("rank") is not None and prev["rank"] > rank:
         pic, checks, rank = row.image_bytes, dict(prev), prev["rank"]       # an earlier try was better
     checks["rank"] = rank

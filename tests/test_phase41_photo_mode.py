@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.45")
+    assert h["status"] == "ok" and h["version"].startswith("8.46")
 
 
 def test_start_revise_label_save_full(client):
@@ -257,12 +257,12 @@ def test_round7_recolor_restored_patch_keeps_glass():
     A = Image.new("RGB", (400, 300), (205, 180, 110))      # old yellow wall
     ImageDraw.Draw(A).rectangle((170, 130, 230, 200), fill=(40, 60, 90))   # bluish glass
     B = Image.new("RGB", (400, 300), (150, 148, 138))      # new greige
-    ImageDraw.Draw(B).rectangle((150, 110, 250, 215), fill=(205, 180, 110))
+    ImageDraw.Draw(B).rectangle((156, 116, 244, 214), fill=(205, 180, 110))
     ab, bb = io.BytesIO(), io.BytesIO()
     A.save(ab, "JPEG", quality=95); B.save(bb, "JPEG", quality=95)
     out = Image.open(io.BytesIO(pq.restore_openings(ab.getvalue(), bb.getvalue(), [[0.4, 0.4, 0.6, 0.7]]))).convert("RGB")
     wall = out.getpixel((160, 165))
-    assert abs(wall[0] - wall[2]) < 25                     # old yellow wall in the patch moved toward greige
+    assert abs(wall[0] - wall[2]) < 40 and wall[2] > 118        # old yellow wall in the patch moved toward greige (round 8 seam blend re-warms the edge a little)
     glass = out.getpixel((200, 165))
     assert glass[2] > glass[0] + 20 and glass[2] < 130     # glass kept from the source
 
@@ -278,3 +278,47 @@ def test_round7_pipeline_status():
     names = [x["step"] for x in ps["steps"]]
     assert "landscaping pass" in names and "opening restore" in names and "paint pass" in names
     assert ps["note"].startswith("What we fixed automatically") and "put back a window" in ps["note"]
+
+
+def test_round8_start_is_idempotent(client):
+    c, calls = client
+    jid = _job(c)
+    data = {"job_id": str(jid), "mode": "stage", "instructions": "gray sofa", "seed": "7", "request_id": "abc-123"}
+    r1 = c.post("/v1/photo-mode/edits", data=data, files={"photo": ("r.png", _png(800, 600), "image/png")})
+    assert r1.status_code == 201, r1.text
+    n1 = calls["n"]
+    # the reply to the first start was lost and the client sent it again with the same request id
+    r2 = c.post("/v1/photo-mode/edits", data=data, files={"photo": ("r.png", _png(800, 600), "image/png")})
+    assert r2.status_code == 201 and r2.json()["id"] == r1.json()["id"] and r2.json()["duplicate_of"] == r1.json()["id"]
+    # same photo and settings again without a request id (double click) -> same edit too
+    r3 = c.post("/v1/photo-mode/edits", data={k: v for k, v in data.items() if k != "request_id"},
+                files={"photo": ("r.png", _png(800, 600), "image/png")})
+    assert r3.json()["id"] == r1.json()["id"]
+    assert calls["n"] == n1                                   # no second paid model call
+    # a different request is a new edit
+    r4 = c.post("/v1/photo-mode/edits", data=dict(data, instructions="blue sofa", request_id="zzz-9"),
+                files={"photo": ("r.png", _png(800, 600), "image/png")})
+    assert r4.json()["id"] != r1.json()["id"]
+
+
+def test_round8_second_shrub_pass_off_by_default(monkeypatch):
+    from backend.services import photo_mode as pmod
+    monkeypatch.delenv("PHOTO_SHRUB_PASS_2", raising=False)
+    assert pmod.shrub_pass_2_enabled() is False
+    monkeypatch.setenv("PHOTO_SHRUB_PASS_2", "1")
+    assert pmod.shrub_pass_2_enabled() is True
+
+
+def test_round8_blend_restored_seam_keeps_glass():
+    from PIL import ImageDraw
+    from backend.services import photo_quality as pq
+    A = Image.new("RGB", (400, 300), (205, 180, 110))
+    ImageDraw.Draw(A).rectangle((170, 130, 230, 200), fill=(40, 60, 90))
+    B = Image.new("RGB", (400, 300), (150, 148, 138))
+    ImageDraw.Draw(B).rectangle((156, 116, 244, 214), fill=(205, 180, 110))
+    ab, bb = io.BytesIO(), io.BytesIO()
+    A.save(ab, "JPEG", quality=95); B.save(bb, "JPEG", quality=95)
+    out = Image.open(io.BytesIO(pq.restore_openings(ab.getvalue(), bb.getvalue(), [[0.4, 0.4, 0.6, 0.7]]))).convert("RGB")
+    glass = out.getpixel((200, 165))
+    assert glass[2] > glass[0] + 20 and glass[2] < 130
+    assert out.getpixel((20, 20))[2] > 110                     # outside the patch unchanged

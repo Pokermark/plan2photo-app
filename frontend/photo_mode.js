@@ -170,9 +170,14 @@
     fd.append("label", $c("#pmLabel").checked ? "1" : "0");
     if (!$c("#pmRoomF").hidden) fd.append("room", $c("#pmRoom").value);
     fd.append("keep", $c("#pmKeep").value.trim());
-    const btn = $c("#pmGo"); btn.disabled = true; $c("#pmBusy").textContent = "Sending...";
-    try { const e = await api("/v1/photo-mode/edits", { method: "POST", body: fd }); P.current = e.id; await refresh(); }
-    catch (e) { fail(e); } finally { btn.disabled = false; $c("#pmBusy").textContent = ""; }
+    const btn = $c("#pmGo");
+    if (btn.disabled || P.starting) return;          // round 8: ignore a second click while the picture is being started
+    P.starting = true;
+    if (!P.requestId) P.requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+    fd.append("request_id", P.requestId);            // a retry of this same start returns the same edit instead of a second one
+    btn.disabled = true; $c("#pmBusy").textContent = "Sending...";
+    try { const e = await api("/v1/photo-mode/edits", { method: "POST", body: fd }); P.current = e.id; P.requestId = null; await refresh(); }
+    catch (e) { fail(e); } finally { P.starting = false; btn.disabled = false; $c("#pmBusy").textContent = ""; }
   });
 
   const STATUS = { queued: "Waiting in line", running: "Working on it (about 10-30 seconds)", succeeded: "Done", failed: "Failed" };

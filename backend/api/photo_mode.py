@@ -37,11 +37,12 @@ def register(v1, P, DB, ACTOR, need) -> None:
                                 mode: Annotated[str, Form()] = "stage", instructions: Annotated[Optional[str], Form()] = None,
                                 colors: Annotated[Optional[str], Form()] = None, label: Annotated[Optional[str], Form()] = None,
                                 seed: Annotated[Optional[str], Form()] = None, room: Annotated[Optional[str], Form()] = None,
-                                keep: Annotated[Optional[str], Form()] = None):
+                                keep: Annotated[Optional[str], Form()] = None,
+                                request_id: Annotated[Optional[str], Form()] = None):
         data = await photo.read(svc.MAX_UPLOAD + 1)
         return await run_in_threadpool(svc.start, db, p, actor[0], actor[1], job_id=job_id, photo=data, mode=mode,
                                        instructions=instructions or "", colors=colors, label=label, seed=seed,
-                                       room=room or "", keep=keep or "")
+                                       room=room or "", keep=keep or "", request_id=request_id)
 
     @v1.get("/photo-mode/edits/{edit_id}", tags=tags, dependencies=[view], summary="One photo edit (checks RunPod while it runs)")
     def photo_mode_get(edit_id: int, p: P, db: DB):

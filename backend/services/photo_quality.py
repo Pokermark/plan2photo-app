@@ -775,14 +775,112 @@ def restore_openings(original: bytes, result: bytes, boxes: list) -> bytes:
                         pp[x, y] = lab_to_rgb(L + shift[0] * w, a + shift[1] * w, b + shift[2] * w)
         m = Image.new("L", (W, H), 0)
         ImageDraw.Draw(m).rectangle(box, fill=255)
-        out.paste(Ap, (0, 0), m.filter(ImageFilter.GaussianBlur(3)))
+        out.paste(Ap, (0, 0), m.filter(ImageFilter.GaussianBlur(max(3, int(W * 0.006)))))   # round 8: wider feather
         try:
             recolor_restored_patch(original, b"", box, out)
+        except Exception:
+            pass
+        try:
+            blend_restored_seam(box, out, B)
         except Exception:
             pass
     buf = io.BytesIO()
     out.save(buf, "JPEG", quality=93)
     return buf.getvalue()
+
+
+def blend_restored_seam(box: tuple, out: Any, result: Any) -> None:
+    """Round 8: hide the faint rectangle around a restored opening.
+    lighting/colour: a smooth field of the difference between the picture just outside the patch edge and just inside it
+    (only wall-like pixels count) is spread inward, fading to zero toward the patch edge... see code: the correction is full
+    just inside the edge and fades out toward the opening, so the patch edge meets its surroundings.
+    noise: the source photo is often softer than the edit; add the edit's fine grain (result minus its blur) inside the patch.
+    In place on out."""
+    import statistics
+    from PIL import Image, ImageFilter
+    W, H = out.size
+    x0, y0, x1, y1 = box
+    bw, bh = x1 - x0, y1 - y0
+    if bw < 12 or bh < 12:
+        return
+    sm = out.filter(ImageFilter.GaussianBlur(max(2.0, W * 0.004)))
+    sp = sm.load()
+    rf = result.filter(ImageFilter.GaussianBlur(1.0)).load()
+    rp = result.load()
+    op = out.load()
+    gap = max(2, int(W * 0.004))
+    strip = max(3, int(W * 0.006))
+
+    def wallish(v):
+        return v[0] > 35 and abs(v[1]) < 22 and abs(v[2]) < 30
+
+    def diff(inside, outside):
+        ins = [_lab(sp[x, y]) for x, y in inside if 0 <= x < W and 0 <= y < H]
+        outs = [_lab(sp[x, y]) for x, y in outside if 0 <= x < W and 0 <= y < H]
+        ins = [v for v in ins if wallish(v)]
+        outs = [v for v in outs if wallish(v)]
+        if len(ins) < 3 or len(outs) < 3:
+            return None
+        mi = [statistics.median(v[k] for v in ins) for k in range(3)]
+        mo = [statistics.median(v[k] for v in outs) for k in range(3)]
+        return [max(-16.0, min(16.0, mo[k] - mi[k])) for k in range(3)]
+
+    win = max(4, int(min(bw, bh) * 0.08))
+    prof = {"left": [], "right": [], "top": [], "bottom": []}
+    for y in range(y0, y1):
+        ya, yb = max(y0, y - win), min(y1, y + win + 1)
+        prof["left"].append(diff([(x0 + gap + k, yy) for k in range(strip) for yy in range(ya, yb)],
+                                 [(x0 - 1 - gap - k, yy) for k in range(strip) for yy in range(ya, yb)]))
+        prof["right"].append(diff([(x1 - 1 - gap - k, yy) for k in range(strip) for yy in range(ya, yb)],
+                                  [(x1 + gap + k, yy) for k in range(strip) for yy in range(ya, yb)]))
+    for x in range(x0, x1):
+        xa, xb = max(x0, x - win), min(x1, x + win + 1)
+        prof["top"].append(diff([(xx, y0 + gap + k) for k in range(strip) for xx in range(xa, xb)],
+                                [(xx, y0 - 1 - gap - k) for k in range(strip) for xx in range(xa, xb)]))
+        prof["bottom"].append(diff([(xx, y1 - 1 - gap - k) for k in range(strip) for xx in range(xa, xb)],
+                                   [(xx, y1 + gap + k) for k in range(strip) for xx in range(xa, xb)]))
+
+    def fill(lst):
+        known = [i for i, v in enumerate(lst) if v is not None]
+        if not known:
+            return [[0.0, 0.0, 0.0]] * len(lst)
+        res = []
+        for i in range(len(lst)):
+            j = min(known, key=lambda k: abs(k - i))
+            res.append(lst[j])
+        # smooth along the edge
+        r = max(2, win)
+        return [[statistics.mean(res[k][c] for k in range(max(0, i - r), min(len(res), i + r + 1))) for c in range(3)]
+                for i in range(len(res))]
+
+    prof = {k: fill(v) for k, v in prof.items()}
+    reach_x = max(6, int(bw * 0.35))
+    reach_y = max(6, int(bh * 0.35))
+    for y in range(max(0, y0), min(H, y1)):
+        for x in range(max(0, x0), min(W, x1)):
+            dl, dr, dt, db_ = x - x0, x1 - 1 - x, y - y0, y1 - 1 - y
+            cur = op[x, y]
+            v = _lab(cur)
+            if wallish(_lab(sp[x, y])):
+                acc = [0.0, 0.0, 0.0]
+                wsum = 0.0
+                for name, d, reach, idx in (("left", dl, reach_x, y - y0), ("right", dr, reach_x, y - y0),
+                                           ("top", dt, reach_y, x - x0), ("bottom", db_, reach_y, x - x0)):
+                    if d >= reach:
+                        continue
+                    w = (1.0 - d / reach) ** 1.5
+                    p = prof[name][idx]
+                    for k in range(3):
+                        acc[k] += p[k] * w
+                    wsum += w
+                if wsum > 0:
+                    cur = lab_to_rgb(*[v[k] + acc[k] / wsum for k in range(3)])
+                    v = _lab(cur)
+            if v[0] > 25:
+                dmin = min(dl, dr, dt, db_)
+                g = 0.7 * min(1.0, dmin / max(2, gap * 2))
+                cur = tuple(max(0, min(255, int(round(cur[k] + g * (rp[x, y][k] - rf[x, y][k]))))) for k in range(3))
+            op[x, y] = cur
 
 
 def recolor_restored_patch(original: bytes, restored: bytes, box: tuple, out: Any) -> int:

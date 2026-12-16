@@ -997,4 +997,4 @@ html,body{overflow-x:clip}
 /* v8.45.0: long header user / project name on phones - one line, ellipsis */
 @media (max-width:760px){.topctl .userchip{min-width:0}.topctl .userchip b{display:block;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 /* v8.45.0: Photo mode result label checkbox - full-width tappable row on phones */
-@media (max-width:520px){.pmacts label.pmlabrow{flex:1 1 100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border:1px solid var(--line,#d8d8d8);border-radius:8px;box-sizing:border-box;cursor:pointer}.pmacts label.pmlabrow input{width:20px;height:20px;margin:0}}
+@media (max-width:520px){.pmacts label.pmlabrow{flex:1 1 100%;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box;cursor:pointer}.pmacts label.pmlabrow input{width:20px;height:20px;margin:0}}

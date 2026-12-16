@@ -33,5 +33,5 @@ def test_phone_render_setup_stays_centered():
 
 
 def test_version_is_8_29_2(client):
-    assert __version__ == "8.45.0"
-    assert client.get("/health").json()["version"] == "8.45.0"
+    assert __version__ == "8.46.0"
+    assert client.get("/health").json()["version"] == "8.46.0"
