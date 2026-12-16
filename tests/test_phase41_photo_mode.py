@@ -401,3 +401,27 @@ def test_round13_new_opening_needs_framed_pane_that_was_not_in_photo():
     # open right porch / sidelight false alarms are cleared
     for name in ("edit31-after.jpg", "edit36-after.jpg", "edit32-after.jpg", "edit34-after.jpg", "edit35-after.jpg"):
         assert pq.find_new_openings(before, (fx / name).read_bytes(), [loc]) == [], name
+
+
+
+def test_round14_new_opening_check_is_warn_only_and_never_changes_picture():
+    from types import SimpleNamespace
+    from backend.services import photo_mode as pmod
+    from backend.services import photo_quality as pq
+    fx = Path(__file__).parent / "fixtures" / "photo_mode"
+    before = (fx / "edit29-before.jpg").read_bytes()
+    # edit 33 has real new doors on the right porch; edit 36 is the open-porch false alarm
+    for name in ("edit33-after.jpg", "edit36-after.jpg", "edit29-after-doors.jpg"):
+        after = (fx / name).read_bytes()
+        row = SimpleNamespace(id=999, stage="draft", parent_id=None, input_bytes=before, image_bytes=after)
+        checks = {"restore_boxes": [[0.395, 0.455, 0.605, 0.665]]}
+        pmod._remove_new_openings(row, checks)
+        assert row.image_bytes == after, name
+        if isinstance(checks.get("new_openings"), dict):
+            assert checks["new_openings"]["restored"] == [], name
+            assert checks["new_openings"].get("mode") == "warn only", name
+            assert any("may have appeared" in i for i in checks.get("issues") or []), name
+    # at least one saved edit is flagged, so the warn path really ran
+    assert pq.find_new_openings(before, (fx / "edit33-after.jpg").read_bytes(),
+                                pq.locate_original_opening(before, [0.395, 0.455, 0.605, 0.665]) and
+                                [[0.395, 0.455, 0.605, 0.665], pq.locate_original_opening(before, [0.395, 0.455, 0.605, 0.665])])

@@ -848,6 +848,16 @@ def _remove_new_openings(row: pm.PhotoEdit, checks: dict) -> None:
     if not boxes:
         checks["new_openings"] = "none found"
         return
+    # Round 14: warn-only. The check cannot yet tell real new doors from an open porch reliably (live edits 37 and 38
+    # had real new doors on the right porch that it missed, while edits 31 and 36 were false alarms), so it never
+    # changes the picture; it only adds a warning.
+    issues = list(checks.get('issues') or [])
+    msg = 'a new window or door may have appeared - check against your photo'
+    if msg not in issues:
+        issues.append(msg)
+    checks['issues'] = issues
+    checks['new_openings'] = {'found': boxes, 'restored': [], 'mode': 'warn only'}
+    return
     kept, log = [], []
     cur = row.image_bytes
     for b in boxes:
