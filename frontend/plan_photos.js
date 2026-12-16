@@ -1,4 +1,4 @@
-/* Contractor Ops v8.42.0: "Plan from photos" in the Rendering tab (Plan2Photo). Upload 1-12 photos of a house or room, an
+/* Contractor Ops v8.43.0: "Plan from photos" in the Rendering tab (Plan2Photo). Upload 1-12 photos of a house or room, an
    optional hand sketch and any known measurements; Grok reads them into a plan; the app draws a clean 2D floor plan
    (Approximate, not for construction). Fix room names / sizes in the table and redraw. "Render this plan" fills the 3D render
    form with the room (or house) sizes. Uses app.js helpers ($, esc, api, can, toast, fail) and the switch from photo_mode.js. */
@@ -16,6 +16,7 @@
     ".ppplan{width:100%;height:auto;border:1px solid #dde;border-radius:8px;background:#fff;display:block;margin:8px 0}",
     ".pptable{width:100%;border-collapse:collapse;font-size:.92em;table-layout:fixed}.pptable td,.pptable th{border-bottom:1px solid #e3e3e3;padding:4px;text-align:left}",
     ".pptable input{width:100%;min-width:0}.pptable input[type=number]{max-width:90px}",
+    "@media (max-width:520px){.pptable th:first-child,.pptable td:first-child{width:40%}.pptable th:nth-child(4),.pptable td:nth-child(4){width:16%}.pptable th:last-child,.pptable td:last-child{width:19%}.pptable td,.pptable th{padding:4px 2px}.pptable input{padding-left:4px;padding-right:4px;font-size:14px}.pptable td:first-child input{font-size:13px;padding-left:3px;padding-right:2px}.pptable button{padding-left:6px;padding-right:6px}}",
     ".pptag{font-size:.75em;padding:1px 6px;border-radius:10px;background:#eef}.pptag.m{background:#e6f6ea}",
     ".ppwarn{background:#fff4e5;border:1px solid #f0b46b;border-radius:8px;padding:6px 10px;margin:6px 0}"].join("");
   document.head.appendChild(css);

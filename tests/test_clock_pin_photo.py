@@ -270,4 +270,4 @@ def test_frontend_wiring():
     assert "PIN set" in setup and "No PIN" in setup and "/clock-pin" in setup and "Set PIN" in setup
     assert "punchPhotos" in (FRONTEND / "crewmap.js").read_text()
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.42.0" in sw
+    assert "co-shell-v8.43.0" in sw

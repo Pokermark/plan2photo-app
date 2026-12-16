@@ -50,7 +50,7 @@
     if (box) return box;
     box = el('<div id="firstLoginView" class="firstlogin" hidden role="dialog" aria-modal="true" aria-labelledby="flTitle" translate="no">' +
       '<form id="firstLoginForm" class="firstloginbox" autocomplete="off">' +
-      '<div class="fl-brand"><img src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co"><strong>' +
+      '<div class="fl-brand">' + (IS_FIELD ? '<img src="/calhoun-logo.svg" width="73" height="44" alt="Calhoun &amp; Co">' : '') + '<strong>' +
       (IS_FIELD ? "Calhoun Field" : "Contractor Ops") + '</strong></div>' +
       '<h2 id="flTitle"></h2><p id="flIntro" class="fl-intro"></p>' +
       '<label><span id="flPwL"></span> <small id="flPwH"></small><input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label>' +

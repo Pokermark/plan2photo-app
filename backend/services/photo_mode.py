@@ -38,7 +38,7 @@ from . import photo_quality as pq
 MODEL_NAME = "Qwen-Image-Edit-2511"
 MODEL_LICENSE = "Apache-2.0"
 MODEL_LICENSE_URL = "https://huggingface.co/Qwen/Qwen-Image-Edit-2511"
-PROVIDER = "RunPod Model API (existing Calhoun & Co RunPod account)"
+PROVIDER = "RunPod Model API"
 PRICE_PER_IMAGE = 0.02
 DRAFT_LONG = 1280            # Mark's rule: 1280x720 (or the photo's own shape at that size) first; full resolution on request
 FULL_LONG = 2048           # round 2: uploads are kept up to 2048 px so the full-resolution copy can match the photo size

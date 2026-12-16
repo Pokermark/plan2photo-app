@@ -27,7 +27,8 @@ def test_overall_width_scales_whole_plan_including_carport():
     p = svc.clean_plan(copy.deepcopy(HOUSE), "overall width 60 ft")
     assert p["footprint"]["width_ft"] == pytest.approx(60, abs=0.05)
     f = 60 / base["footprint"]["width_ft"]
-    assert p["rooms"][1]["width"] == pytest.approx(base["rooms"][1]["width"] * f, abs=0.05)
+    # round 5: when scaling up, rooms keep their drawn size (limited to typical sizes) instead of inflating
+    assert p["rooms"][1]["width"] <= max(base["rooms"][1]["width"], 16) + 0.05
     assert any("scaled" in n for n in p["notes"])
 
 
