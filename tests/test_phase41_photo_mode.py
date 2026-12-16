@@ -1,4 +1,4 @@
-"""v8.37.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
+"""v8.38.0 Photo mode: options, upload + edit-by-typing + label + full resolution + save-to-photos, structure retry, no network."""
 from __future__ import annotations
 
 import io
@@ -51,7 +51,7 @@ def test_options_and_health(client):
     assert {m["key"] for m in o["modes"]} == {"stage", "remodel", "exterior"}
     assert o["draft_long_side"] == 1280 and o["full_long_side"] == 2048
     h = c.get("/health").json()
-    assert h["status"] == "ok" and h["version"].startswith("8.37")
+    assert h["status"] == "ok" and h["version"].startswith("8.38")
 
 
 def test_start_revise_label_save_full(client):
@@ -204,3 +204,23 @@ def test_round3_compare_regions_neutral_and_beds(monkeypatch):
     red = io.BytesIO(); Image.new("RGB", (400, 300), (200, 30, 30)).save(red, "JPEG")
     out = Image.open(io.BytesIO(pq.composite_beds(buf.getvalue(), red.getvalue(), m)))
     assert out.getpixel((200, 250))[0] > 150 and out.getpixel((200, 20))[0] < 170   # beds from the 2nd pass, top unchanged
+
+
+def test_round4_zoom_confirm_missing(monkeypatch):
+    from backend.services import photo_quality as pq
+    monkeypatch.setattr(pq, "grok_available", lambda: True)
+    lost = [{"type": "door", "where": "left side"}]
+
+    def fake(still):
+        def g(prompt, images):
+            if "box" in prompt:
+                return {"results": [{"where": "left side", "box": [0.05, 0.4, 0.2, 0.65]}]}
+            assert len(images) == 2
+            return {"still_there": still, "what": "x"}
+        return g
+    monkeypatch.setattr(pq, "_grok", fake(True))
+    assert pq.zoom_confirm_missing(_png(), _png(), lost) == []          # close-up says still there -> false alarm dropped
+    monkeypatch.setattr(pq, "_grok", fake(False))
+    assert pq.zoom_confirm_missing(_png(), _png(), lost) == lost        # both checks agree -> warn
+    monkeypatch.setattr(pq, "_grok", lambda prompt, images: {"results": []})
+    assert pq.zoom_confirm_missing(_png(), _png(), lost) is None        # can't re-check -> fall back

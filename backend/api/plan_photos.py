@@ -1,4 +1,4 @@
-"""v8.37.0 Plan from photos routes (/v1/plan-photos/...). Registered on the main /v1 router by main.py, so they get the same
+"""v8.38.0 Plan from photos routes (/v1/plan-photos/...). Registered on the main /v1 router by main.py, so they get the same
 sign-in, subcontractor / field-only guards and the tester guard. renders.view to look, renders.create to make a plan.
 NOTE: no 'from __future__ import annotations' here - the route signatures use the Annotated dependency objects passed in."""
 from typing import Annotated, List, Optional

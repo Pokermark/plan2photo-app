@@ -606,6 +606,16 @@ def evaluate(row: pm.PhotoEdit, pic: bytes, prev: Optional[dict]) -> tuple[float
                 res_open = pq.read_result_openings(pic, row.input_bytes)
             if res_open is not None:
                 oc = pq.openings_check(row.input_bytes, pic, reading["openings"], res_open["openings"])
+        if oc is not None and oc.get("lost") and oc.get("method") == "compare" and "lost_unconfirmed" not in oc:
+            # round 4: a second look at each flagged missing opening; warn only when both checks agree
+            confirmed = pq.zoom_confirm_missing(row.input_bytes, pic, oc["lost"])
+            if confirmed is None:
+                confirmed = pq.confirm_missing(row.input_bytes, pic, oc["lost"])
+            if confirmed is not None:
+                oc = dict(oc)
+                oc["lost_unconfirmed"] = [x for x in oc["lost"] if x not in confirmed]
+                oc["lost"] = confirmed
+                oc["ok"] = not oc["lost"] and not oc["changed"] and not oc["new"]
         if oc is not None:
             if (oc.get("camera_changed") or (res_open or {}).get("camera_changed")) and score < STRUCTURE_OK + 0.15:
                 issues.append("the camera angle changed")
@@ -759,6 +769,19 @@ def _finish(row: pm.PhotoEdit, res: dict) -> None:
     row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
 
 
+def _keep_earlier(row: pm.PhotoEdit, why: str) -> bool:
+    """Round 4: a retry or the landscaping pass failed or timed out, but an earlier try already made a picture (live bungalow
+    edit 8 lost its finished draft this way). Keep that picture instead of failing the edit."""
+    if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
+        row.checks = dict(row.checks, landscape_pass="failed")
+    elif row.image_bytes and (row.attempts or 1) > 1:
+        row.checks = dict(row.checks or {}, retry_stopped=why)
+    else:
+        return False
+    row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
+    return True
+
+
 def refresh(row: pm.PhotoEdit) -> bool:
     if row.status in TERMINAL or not row.service_job_id:
         return False
@@ -767,6 +790,8 @@ def refresh(row: pm.PhotoEdit) -> bool:
         res = _call("GET", "status/" + row.service_job_id)
     except PhotoModeError as e:
         if (datetime.now(timezone.utc) - created).total_seconds() > TIMEOUT_S:
+            if _keep_earlier(row, "status unavailable"):
+                return True
             row.status, row.error = "failed", str(e)[:500]
             return True
         return False
@@ -778,13 +803,13 @@ def refresh(row: pm.PhotoEdit) -> bool:
             row.status, row.error = "failed", str(e)[:500]
         return True
     if st in ("FAILED", "CANCELLED", "TIMED_OUT"):
-        if isinstance(row.checks, dict) and row.checks.get("landscape_pass") == "running":
-            row.checks = dict(row.checks, landscape_pass="failed")      # keep the approved draft
-            row.status, row.error, row.finished_at = "succeeded", None, datetime.now(timezone.utc)
+        if _keep_earlier(row, "failed"):
             return True
         row.status, row.error = "failed", (str(res.get("error") or st))[:500]
         return True
     if (datetime.now(timezone.utc) - created).total_seconds() > TIMEOUT_S:
+        if _keep_earlier(row, "timeout"):
+            return True
         row.status, row.error = "failed", "The model took too long (over 15 minutes) - try again"
         return True
     new = "running" if st == "IN_PROGRESS" else "queued"

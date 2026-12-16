@@ -232,11 +232,11 @@ def test_frontend_spanish_version():
         assert needle in js, needle
     assert (FRONTEND / "vendor" / "pdfjs" / "pdf.min.mjs").exists() and (FRONTEND / "vendor" / "pdfjs" / "pdf.worker.min.mjs").exists()
     sw = (FRONTEND / "sw.js").read_text()
-    assert "co-shell-v8.37.0" in sw and '"/takeoff.js"' in sw
+    assert "co-shell-v8.38.0" in sw and '"/takeoff.js"' in sw
     d = (FRONTEND / "i18n_dict.js").read_text()
     for en, es in (("Send to Estimate", "Enviar al presupuesto"), ("Set scale", "Fijar escala"), ("Assemblies", "Ensamblajes")):
         assert f'"{en}": "{es}"' in d
     from backend import __version__
-    assert __version__ == "8.37.0"
+    assert __version__ == "8.38.0"
     from backend.services.security import ITEM_RIGHT
     assert ITEM_RIGHT["takeoff.edit"] == "save" and ITEM_RIGHT["takeoff.view"] is None

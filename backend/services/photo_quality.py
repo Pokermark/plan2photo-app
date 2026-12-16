@@ -232,14 +232,122 @@ def compare_openings(original: bytes, result: bytes) -> Optional[dict]:
             "method": "compare", "camera_changed": bool(out.get("camera_changed"))}
 
 
+CONFIRM_PROMPT = (
+    "Image 1 is the original real-estate photo. Image 2 is an edited version of the same view. A first check thought these "
+    "openings from image 1 are MISSING in image 2: {items}. Look again carefully at each one's place in both images. Count it "
+    "as still there if an opening of the same kind is in that place in image 2, even if it is partly hidden by plants, "
+    "furniture, shadow, or seen at the edge of the picture, or looks different because of new paint or trim. Answer with JSON "
+    'only: {{"results": [{{"where": "as listed", "really_missing": true/false}}]}}'
+)
+
+
+def confirm_missing(original: bytes, result: bytes, lost: list) -> Optional[list]:
+    """Round 4: re-check openings flagged as missing. -> the subset confirmed missing by this second look, or None when the
+    re-check can't run (then the first check stands)."""
+    if not lost or not grok_available():
+        return None
+    items = "; ".join(f"{x.get('type') or 'opening'} at {x.get('where') or 'unknown place'}" for x in lost)
+    try:
+        out = _grok(CONFIRM_PROMPT.format(items=items), [original, result])
+    except Exception:
+        return None
+    res = out.get("results") if isinstance(out, dict) else None
+    if not isinstance(res, list) or not res:
+        return None
+    flags = []
+    for x in res:
+        v = x.get("really_missing") if isinstance(x, dict) else x
+        flags.append(v is True or str(v).strip().lower() in ("true", "yes"))
+    if len(flags) == len(lost):
+        return [x for x, f in zip(lost, flags) if f]
+    # counts differ: keep an item only if some result names its place and says missing
+    keep = []
+    for x in lost:
+        w = (x.get("where") or "").strip().lower()
+        for y, f in zip(res, flags):
+            yw = str(y.get("where") or "").strip().lower() if isinstance(y, dict) else ""
+            if f and w and yw and (w in yw or yw in w):
+                keep.append(x)
+                break
+    if not keep and any(flags) and len(lost) == 1:
+        keep = list(lost)
+    return keep
+
+
+# ----------------------------------------------------------------------------- round 4: close-up re-check of "missing" openings
+LOCATE_PROMPT = """Image 1 is a real-estate photo. Image 2 is an edited version of the same view. These openings from image 1 were flagged as possibly missing in image 2: {items}. For each one, give its box in image 1 as [x0, y0, x1, y1], fractions 0-1 of the width and height. Answer with JSON only: {{"results": [{{"where": "as listed", "box": [x0, y0, x1, y1]}}]}}"""
+
+ZOOM_PROMPT = """Each image is a close-up crop of the same spot: image 1 from the original photo, image 2 from the edited version. The spot should contain this {kind} from the original. Is a {kind} or other opening (window, door, glass door, garage or porch opening) still visible at this spot in image 2? It counts as still there if it is partly hidden by plants, furniture or shadow, cut by the crop edge, or looks different because of paint, trim or lighting. Answer with JSON only: {{"still_there": true/false, "what": "short description of image 2 at this spot"}}"""
+
+
+def _crop_pair(original: bytes, result: bytes, box: list, pad: float = 0.12) -> list:
+    from PIL import Image
+    out = []
+    for data in (original, result):
+        im = Image.open(io.BytesIO(data)).convert("RGB")
+        W, H = im.size
+        x0, y0, x1, y1 = box
+        px, py = max(pad, (x1 - x0) * 0.6), max(pad, (y1 - y0) * 0.6)
+        c = im.crop((int(max(0.0, x0 - px) * W), int(max(0.0, y0 - py) * H),
+                     int(min(1.0, x1 + px) * W), int(min(1.0, y1 + py) * H)))
+        sc = 512 / max(1, max(c.size))
+        if sc > 1:
+            c = c.resize((max(1, int(c.width * sc)), max(1, int(c.height * sc))))
+        b = io.BytesIO()
+        c.save(b, "JPEG", quality=90)
+        out.append(b.getvalue())
+    return out
+
+
+def zoom_confirm_missing(original: bytes, result: bytes, lost: list) -> Optional[list]:
+    """Round 4: re-check each opening flagged as missing on close-up crops of that spot (Grok locates the spot, then judges
+    the crops). The full-image re-check kept repeating the red colonial's false 'missing door' on the shaded side opening;
+    the close-up sees the opening is still there. -> subset confirmed missing, or None when the re-check can't run."""
+    if not lost or not grok_available():
+        return None
+    items = "; ".join(f"{x.get('type') or 'opening'} at {x.get('where') or 'unknown place'}" for x in lost)
+    try:
+        loc = _grok(LOCATE_PROMPT.format(items=items), [original, result])
+    except Exception:
+        return None
+    res = loc.get("results") if isinstance(loc, dict) else None
+    if not isinstance(res, list) or not res:
+        return None
+    confirmed, judged = [], 0
+    for i, x in enumerate(lost):
+        w = (x.get("where") or "").strip().lower()
+        cand = res[i] if i < len(res) and isinstance(res[i], dict) else None
+        for y in res:
+            if isinstance(y, dict) and w and w in str(y.get("where") or "").strip().lower():
+                cand = y
+                break
+        box = _box(cand.get("box")) if isinstance(cand, dict) else None
+        if not box:
+            confirmed.append(x)          # can't locate it: keep the first check's finding
+            continue
+        try:
+            z = _grok(ZOOM_PROMPT.format(kind=x.get("type") or "opening"), _crop_pair(original, result, box))
+        except Exception:
+            confirmed.append(x)
+            continue
+        st = z.get("still_there") if isinstance(z, dict) else None
+        if st is None:
+            confirmed.append(x)
+            continue
+        judged += 1
+        if not (st is True or str(st).strip().lower() in ("true", "yes")):
+            confirmed.append(x)
+    return confirmed if judged else None
+
+
 # ----------------------------------------------------------------------------- round 3: exterior regions (Grok polygons)
 REGIONS_PROMPT = (
     "Find regions in this house photo. Answer with JSON only:\n"
-    '{"siding": [polygon, ...], "roof": [polygon, ...], "beds": [polygon, ...]}\n'
+    '{"siding": [polygon, ...], "roof": [polygon, ...], "beds": [polygon, ...], "shrubs": [polygon, ...]}\n'
     "Each polygon is a list of [x, y] points (at least 3), x and y fractions of the image width and height (0-1). "
     "siding = the exterior wall surfaces of the house (siding, brick, stucco), not the roof, windows, doors, trim, porch floor "
     "or foundation. roof = the roof surfaces. beds = the planting beds and landscaped borders around the house and yard "
-    "(mulch, shrubs, flowers, ornamental grasses), not the lawn, driveway, walkway or steps. Use up to 12 polygons per list; "
+    "(mulch, shrubs, flowers, ornamental grasses), not the lawn, driveway, walkway or steps. shrubs = shrubs and bushes growing right against the house foundation or porch (foundation plantings), including trimmed round ones, even when they are not in a mulched bed. Use up to 12 polygons per list; "
     "empty list if none."
 )
 
@@ -262,7 +370,7 @@ def _poly(p: Any) -> Optional[list]:
 
 def clean_regions(out: Any) -> dict:
     res = {}
-    for k in ("siding", "roof", "beds"):
+    for k in ("siding", "roof", "beds", "shrubs"):
         v = out.get(k) if isinstance(out, dict) else None
         res[k] = [q for q in (_poly(p) for p in (v or [])[:12]) if q] if isinstance(v, list) else []
     return res
@@ -467,6 +575,17 @@ def siding_mask(im: Any, regions: dict, ctol: float = 11.0, lwin: float = 24.0) 
             if math.hypot(a - sa, b - sb) < ctol and abs(L - sl) < lwin and L > 20:
                 out[x, y] = 255
     m = m.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.ModeFilter(5))
+    # round 4: close gaps (between boards, blotchy model paint) inside Grok's siding polygons so the shift is even;
+    # a patchy mask lightened only part of the siding and left blotches (live red colonial, light gray)
+    k = max(3, int(W * 0.03)) | 1
+    m = m.point(lambda v: 255 if v > 128 else 0).filter(ImageFilter.MaxFilter(k)).filter(ImageFilter.MinFilter(k))
+    m = ImageChops.multiply(m, pm.point(lambda v: 255 if v > 128 else 0))
+    px2, o = px, m.load()
+    for y in range(H):
+        for x in range(W):
+            if o[x, y] and _lab(px2[x, y])[0] < 22:      # dark window glass / deep shadow
+                o[x, y] = 0
+    m = m.filter(ImageFilter.MedianFilter(5))
     sel = _mask_median_lab(im, m)
     if sel is None:
         return None, None
@@ -537,19 +656,28 @@ def neutral_paint_pass(pic: bytes, colors: list, regions: Optional[dict]) -> tup
 
 
 # ----------------------------------------------------------------------------- round 3: masked landscaping pass
-def beds_mask(size: tuple, regions: dict, grow_up: float = 0.06) -> Optional[Any]:
-    """Planting-bed mask from Grok's bed polygons, grown a little and upward (plants stand above the bed line), minus the
-    siding, with a soft edge. None when no beds were found."""
+def _odd(n: int) -> int:
+    n = max(3, int(n))
+    return n if n % 2 else n + 1
+
+
+def beds_mask(size: tuple, regions: dict, grow_up: float = 0.12) -> Optional[Any]:
+    """Planting-bed mask from Grok's bed polygons plus shrubs at the foundation, dilated (round 4: wider, so leftover round
+    shrubs at the edges are covered), grown upward (plants stand above the bed line), minus the siding, soft edge.
+    None when no beds or shrubs were found."""
     from PIL import Image, ImageChops, ImageFilter
     W, H = size
-    if not regions or not regions.get("beds"):
+    if not regions or not (regions.get("beds") or regions.get("shrubs")):
         return None
-    m = poly_mask((W, H), regions["beds"])
-    grown = m.filter(ImageFilter.MaxFilter(15))
-    for sh in range(3, int(H * grow_up), 3):
+    m = poly_mask((W, H), list(regions.get("beds") or []) + list(regions.get("shrubs") or []))
+    grown = m.filter(ImageFilter.MaxFilter(_odd(W * 0.025)))
+    up = int(H * grow_up)
+    step = max(2, up // 12)
+    for sh in range(step, up + 1, step):
         t = Image.new("L", (W, H), 0)
         t.paste(m.crop((0, sh, W, H)), (0, 0))
         grown = ImageChops.lighter(grown, t)
+    grown = grown.filter(ImageFilter.MaxFilter(_odd(W * 0.012)))
     if regions.get("siding"):
         grown = ImageChops.subtract(grown, poly_mask((W, H), regions["siding"]))
     if grown.getbbox() is None:

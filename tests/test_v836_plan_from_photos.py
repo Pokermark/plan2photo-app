@@ -1,4 +1,4 @@
-"""v8.37.0 Plan from photos: plan JSON cleaning (measurements win, overlaps resolved, openings kept on walls), SVG + PNG drawing
+"""v8.38.0 Plan from photos: plan JSON cleaning (measurements win, overlaps resolved, openings kept on walls), SVG + PNG drawing
 with the disclaimer, room edits + redraw, render-spec handoff + plugin export, tester isolation + cap. Grok is mocked (no network)."""
 from __future__ import annotations
 

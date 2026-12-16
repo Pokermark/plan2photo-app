@@ -1,4 +1,4 @@
-/* Contractor Ops v8.37.0: "Plan from photos" in the Rendering tab (Plan2Photo). Upload 1-12 photos of a house or room, an
+/* Contractor Ops v8.38.0: "Plan from photos" in the Rendering tab (Plan2Photo). Upload 1-12 photos of a house or room, an
    optional hand sketch and any known measurements; Grok reads them into a plan; the app draws a clean 2D floor plan
    (Approximate, not for construction). Fix room names / sizes in the table and redraw. "Render this plan" fills the 3D render
    form with the room (or house) sizes. Uses app.js helpers ($, esc, api, can, toast, fail) and the switch from photo_mode.js. */

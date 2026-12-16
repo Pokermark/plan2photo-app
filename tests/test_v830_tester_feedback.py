@@ -313,4 +313,4 @@ def test_going_back_marks_edit_reverted(login, fake):
 
 def test_version_830(login):
     from backend import __version__
-    assert __version__ == "8.37.0"
+    assert __version__ == "8.38.0"
