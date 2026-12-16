@@ -30,7 +30,7 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 ACCOUNT_ROLE = "tester"
 KINDS = ("tester", "customer")
 PUBLIC_PATHS = ("/signin", "/signup", "/reset", "/terms", "/privacy", "/health", "/favicon.ico")
-ASSET_PREFIXES = ("/icons/",)
+ASSET_PREFIXES = ("/icons/", "/p2p-icons/")
 TEXT_TYPES = (".js", ".css", ".webmanifest", ".html")
 BLOCKED_PREFIXES = ("/field", "/eula", "/docs", "/redoc", "/openapi.json", "/mcp", "/calhoun", "/launch")
 
@@ -67,7 +67,7 @@ a{color:#002366}footer{text-align:center;font-size:12px;color:#777;margin:28px 0
 
 def _page(title: str, body: str, script: str = "", wide: bool = False) -> str:
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            f"<title>{escape(title)} - Plan2Photo</title><link rel=\"icon\" href=\"/icons/icon-192.png\"><style>{CSS}</style></head><body>"
+            f"<title>{escape(title)} - Plan2Photo</title><link rel=\"icon\" href=\"/p2p-icons/icon-192.png\"><link rel=\"apple-touch-icon\" href=\"/p2p-icons/apple-touch-180.png\"><link rel=\"manifest\" href=\"/p2p.webmanifest\"><meta name=\"theme-color\" content=\"#002366\"><script>if('serviceWorker' in navigator){{window.addEventListener('load',function(){{navigator.serviceWorker.register('/sw.js',{{scope:'/'}}).catch(function(){{}})}})}}</script><style>{CSS}</style></head><body>"
             f"<header>{BRAND}</header>{body}"
             "<footer>&copy; Plan2Photo &middot; <a href=\"/terms\">Terms (draft)</a> &middot; <a href=\"/privacy\">Privacy (draft)</a></footer>"
             f"<script>{script}</script></body></html>")
@@ -99,7 +99,43 @@ RESET = _page("Reset password", """<main><div class="card"><h1 id="t">Reset your
               _JS_POST + """const tok=new URLSearchParams(location.search).get("token");
 if(tok){$("#ask").hidden=true;$("#set").hidden=false;$("#t").textContent="Set a new password";fetch("/v1/auth/invite-info?token="+encodeURIComponent(tok)).then(r=>r.json()).then(j=>{if(j.valid===false){say("This link has expired or was already used.");$("#set").hidden=true}else $("#who").textContent=j.email||""}).catch(()=>{})}
 $("#ask").addEventListener("submit",async e=>{e.preventDefault();try{const j=await post("/v1/p2p/reset-request",{email:e.target.email.value});say(j.message,true)}catch(x){say(x.message)}});
-$("#set").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;if(f.password.value!==f.confirm.value){say("The passwords don't match.");return}try{await post("/v1/auth/accept-invite",{token:tok,password:f.password.value});location.href="/"}catch(x){say(x.message)}});""")
+$("#set").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;if(f.password.value!==f.confirm.value){say("The passwords don't match.");return}try{await post("/v1/auth/accept-invite",{token:tok,password:f.password.value});location.href="/welcome"}catch(x){say(x.message)}});""")
+
+# v8.61.0: Welcome, install Plan2Photo screen shown after the one-time set-password link.
+INSTALL_JS = r'''
+window.__p2pInstall = null;
+window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__p2pInstall = e; show(); });
+window.addEventListener('appinstalled', function () { window.__p2pInstall = null; done(); });
+function $(id) { return document.getElementById(id); }
+function standalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+function done() { $('state').textContent = 'Plan2Photo is installed. Open it from your home screen or app list.'; $('install').hidden = true; $('steps').hidden = true; $('open').hidden = false; $('open').style.display = 'block'; }
+function show() {
+  var ua = navigator.userAgent || '';
+  var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var android = /Android/.test(ua);
+  $('install').hidden = true; $('steps').hidden = true; $('open').hidden = true;
+  if (standalone()) { done(); return; }
+  if (window.__p2pInstall) { $('install').hidden = false; $('state').textContent = 'Tap Install to add Plan2Photo to this device.'; return; }
+  $('steps').hidden = false;
+  if (ios) { $('state').textContent = 'Add Plan2Photo to your Home Screen:'; $('steps').innerHTML = '<ol><li>Tap the <b>Share</b> button in Safari.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol>'; }
+  else if (android) { $('state').textContent = 'Install Plan2Photo from Chrome:'; $('steps').innerHTML = '<ol><li>Tap the <b>&#8942;</b> menu in Chrome.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol>'; }
+  else { $('state').textContent = 'Install Plan2Photo on this computer:'; $('steps').innerHTML = '<ol><li>In Chrome or Edge, click the <b>install icon</b> at the right end of the address bar.</li><li>Or open the browser menu and choose <b>Install Plan2Photo</b>.</li></ol>'; }
+}
+$('install').addEventListener('click', async function () {
+  var p = window.__p2pInstall; if (!p) { show(); return; }
+  p.prompt();
+  try { var r = await p.userChoice; if (r && r.outcome === 'accepted') done(); else show(); } catch (e) {}
+  window.__p2pInstall = null;
+});
+show(); setTimeout(show, 1500);
+'''
+
+INSTALL = _page('Welcome', '''<main><div class="card" id="installCard"><img src="/p2p-icons/icon-192.png" alt="" width="84" height="84" style="display:block;margin:0 auto 10px">
+<h1>Welcome, install Plan2Photo&#8482;</h1><p class="sub" id="state">You're signed in. Install the app so it opens from your home screen or desktop.</p>
+<button id="install" hidden style="font-size:1.2rem;padding:14px 18px;width:100%">Install Plan2Photo</button>
+<div id="steps" hidden></div>
+<a id="open" href="/" hidden style="text-align:center;padding:12px;background:#002366;color:#fff;border-radius:8px;text-decoration:none">Open app</a>
+<div class="links"><a href="/" id="continueBrowser">Continue in browser</a></div></div></main>''', INSTALL_JS)
 
 LOCKED = _page("No access", """<main><div class="card"><h1>This sign-in can't use Plan2Photo</h1><p class="sub">Only Plan2Photo accounts can sign in here.</p>
 <button id="out">Sign out</button></div></main>""",
@@ -147,6 +183,8 @@ def main_page() -> str:
     html = _main._outside_index(html)
     html = _BRAND_RE.sub("Plan2Photo\u2122", html)
     html = html.replace('href="/manifest.webmanifest"', 'href="/p2p.webmanifest"')
+    html = html.replace('href="/icons/icon-192.png"', 'href="/p2p-icons/apple-touch-180.png"')
+    html = html.replace('href="/icons/icon-512.png"', 'href="/p2p-icons/icon-512.png"')
     # Plan2Photo accounts all have the "tester" role; customer accounts are labelled "Customer" on the chip.
     polish = BADGE_JS + '<script src="/p2p_polish.js"></script>'   # v8.61.0: tester polish (Plan2Photo only)
     html = html.replace("</body>", polish + "</body>", 1) if "</body>" in html else html + polish
@@ -172,9 +210,7 @@ SIGNUP_CLOSED = _page("Sign-up by invitation", """<main><div class="card"><h1>Pl
 <div class="links"><a href="/signin">I already have an account</a></div></div></main>""")
 
 
-MANIFEST = ('{"name":"Plan2Photo","short_name":"Plan2Photo","start_url":"/","scope":"/","display":"standalone",'
-            '"background_color":"#F6F2EA","theme_color":"#002366","icons":[{"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png"},'
-            '{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png"}]}')
+MANIFEST = '{"id":"/","name":"Plan2Photo","short_name":"Plan2Photo","description":"Turn plans, sketches and photos into finished pictures.","start_url":"/?source=pwa","scope":"/","display":"standalone","orientation":"any","background_color":"#F6F2EA","theme_color":"#002366","lang":"en","icons":[{"src":"/p2p-icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/p2p-icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"/p2p-icons/maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}'
 
 
 def _principal(request: Request):
@@ -227,7 +263,11 @@ async def middleware(request: Request, call_next):
         return await call_next(request)
     if path == "/p2p.webmanifest":
         return Response(MANIFEST, media_type="application/manifest+json")
-    if path.startswith(BLOCKED_PREFIXES) or path in ("/sw.js", "/field-sw.js", "/manifest.webmanifest"):
+    if path == "/sw.js":
+        # v8.61.0: Plan2Photo's own service worker (installable PWA). Never the Contractor Ops worker.
+        return Response(SERVICE_WORKER, media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+    if path.startswith(BLOCKED_PREFIXES) or path in ("/field-sw.js", "/manifest.webmanifest"):
         return Response("Not found", status_code=404, media_type="text/plain")
     if path.startswith(ASSET_PREFIXES):
         return await call_next(request)
@@ -235,11 +275,15 @@ async def middleware(request: Request, call_next):
     if pr is None:
         if path in ("/", "/index.html"):
             return RedirectResponse("/signin", status_code=302)
+        if path in ("/welcome", "/welcome/"):
+            return RedirectResponse("/signin", status_code=302)
         if path.endswith(TEXT_TYPES):
             return Response("Sign in first", status_code=401, media_type="text/plain")
         return Response(status_code=404)
     if getattr(pr, "role", "") != ACCOUNT_ROLE:
         return _html(LOCKED, 403)
+    if path in ("/welcome", "/welcome/"):
+        return _html(INSTALL)
     if path in ("/", "/index.html"):
         return _html(main_page())
     if path.endswith(TEXT_TYPES):
@@ -605,3 +649,23 @@ def staff_set_active(user_id: int, body: StaffActiveBody, request: Request):
     _staff_only(request)
     _need_confirm(body.confirm)
     return _p2p_call("POST", "/v1/p2p/internal/accounts/%d/active" % user_id, {"active": body.active})
+
+
+# v8.61.0: Plan2Photo service worker - network first, small cache of the app's own static files for offline launch.
+SERVICE_WORKER = """const CACHE = "plan2photo-v1";
+const SHELL = ["/p2p.webmanifest", "/p2p-icons/icon-192.png", "/p2p-icons/icon-512.png"];
+self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
+self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener("fetch", e => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/v1/")) return;
+  e.respondWith(fetch(req).then(res => {
+    if (res && res.ok && (SHELL.includes(url.pathname) || /\\.(js|css|png)$/.test(url.pathname))) {
+      const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
+    }
+    return res;
+  }).catch(() => caches.match(req).then(hit => hit || (req.mode === "navigate" ? caches.match("/") : undefined)).then(hit => hit || Response.error())));
+});
+"""

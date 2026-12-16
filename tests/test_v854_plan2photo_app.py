@@ -33,8 +33,9 @@ def test_plan2photo_pages_signup_and_main_screen(client, monkeypatch):
         page = client.get(p)
         assert page.status_code == 200 and "Plan2Photo" in page.text and "calhoun" not in page.text.lower(), p
     assert "DRAFT for Mark" in client.get("/terms").text and "DRAFT for Mark" in client.get("/privacy").text
-    for p in ("/field", "/eula", "/docs", "/calhoun-logo.svg", "/sw.js", "/launch"):
+    for p in ("/field", "/eula", "/docs", "/calhoun-logo.svg", "/launch"):
         assert client.get(p).status_code == 404, p
+    assert "plan2photo-v1" in client.get("/sw.js").text          # v8.61.0: Plan2Photo's own service worker
     s = client.post("/v1/p2p/signup", json={"email": "cust-p2p@example.com", "password": "Cust-Pass-123", "name": "C"})
     assert s.status_code == 201, s.text
     assert client.post("/v1/p2p/signup", json={"email": "cust-p2p@example.com", "password": "Cust-Pass-123"}).status_code == 409

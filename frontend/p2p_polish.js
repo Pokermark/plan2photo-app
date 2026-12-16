@@ -52,6 +52,7 @@
       '<li><b>Photo mode:</b> upload a photo of a room or house, say what you want changed, and get the same space back edited. Walls, windows and the camera angle stay put.</li>' +
       '<li><b>Plan from photos:</b> take photos of a room or sketch and get a measured plan.</li>' +
       '<li>Find everything you made under <b>My renders</b> below, with a Download button on each picture.</li></ol>' +
+      '<p class="fine" id="p2pInstallTip"><b>Install this app:</b> on an Android phone, open Chrome\'s menu (&#8942;) and tap <b>Install app</b> or <b>Add to Home screen</b>. On a computer, click the <b>install icon</b> at the right end of the address bar in Chrome or Edge. On an iPhone, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>' +
       '<div class="p2pacts"><button type="button" class="primary" id="p2pWelcomeOk">Got it, let\'s start</button>' +
       '<button type="button" class="ghost" id="p2pWelcomeLater">Hide for now</button></div>';
     if (seen) box.hidden = true;
