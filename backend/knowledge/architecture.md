@@ -13,6 +13,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - superintendent: chat.use, costing.budget, crew.view, dailylogs.delete, dailylogs.view, dailylogs.write, draws.submit, estimates.import, estimates.manage, jobs.view, photos.upload, photos.view, photos.view_all, plans.manage, plans.view, punch.manage, punch.view, punch.write, receipts.submit, receipts.view_all, renders.view, rfis.manage, rfis.view, schedule.manage, schedule.view, submittals.manage, submittals.view, subs.view, takeoff.view, timeclock.use, timeclock.view_all, timesheets.submit, timesheets.submit_any, timesheets.view_all
 - field: chat.use, dailylogs.view, dailylogs.write, jobs.view, photos.upload, photos.view, plans.view, punch.view, punch.write, receipts.submit, rfis.view, schedule.view, submittals.view, timeclock.use, timesheets.submit
 - subcontractor: chat.use, subportal.use
+- tester: renders.create, renders.view
 
 ## Architecture: permission names
 - accounting.manage: Accounting: job cost ledger, commitments (POs / subs), progress billing, WIP and CSI sub-codes (owner, PM, bookkeeper)
@@ -136,7 +137,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - gl_settings: fiscal_year_end_month, posting_accounts, auto_post, options, updated_at | links: company_id -> companies
 - job_budget_lines: csi_code, description, budget_amount, source, external_ref, created_at | links: company_id -> companies, job_id -> jobs
 - job_photos: uploaded_by_name, category, caption, photo_bytes, photo_mime, lat, lng, created_at | links: company_id -> companies, job_id -> jobs, uploaded_by_user_id -> user_accounts
-- jobs: job_number, name, client_name, city_state, project_type, pre_tax_contract_amount, ms_contractors_tax, total_contract_amount, status, jobtread_job_id, site_lat, site_lng, geofence_radius_ft, created_at, updated_at | links: company_id -> companies
+- jobs: job_number, name, client_name, city_state, project_type, pre_tax_contract_amount, ms_contractors_tax, total_contract_amount, status, jobtread_job_id, site_lat, site_lng, geofence_radius_ft, created_at, updated_at, tester_user_id | links: company_id -> companies
 - journal_entries: entry_number, entry_date, fiscal_year, period, source, source_type, source_id, source_ref, job_id, description, status, reverses_entry_id, reversed_by_entry_id, lines_hash, created_by, created_at | links: company_id -> companies
 - journal_lines: line_no, debit, credit, job_id, csi_code, cost_type, subaccount, memo | links: account_id -> gl_accounts, company_id -> companies, entry_id -> journal_entries
 - labor_burden_settings: fica_pct, futa_suta_pct, workers_comp_pct, gl_insurance_pct, benefits_pct, updated_at | links: company_id -> companies
@@ -152,7 +153,11 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - qbo_connections: realm_id, company_name, environment, access_token_enc, refresh_token_enc, token_expires_at, auto_sync, skip_jobtread_bills, account_mappings_json, accounts_cache_json, last_synced_at, last_error, connected_by, created_at, updated_at | links: company_id -> companies
 - qbo_entity_links: local_type, local_id, qbo_entity_type, qbo_id, qbo_sync_token, direction, status, detail, last_synced_at | links: company_id -> companies
 - receipts: csi_code, submitted_by, vendor, receipt_date, amount, payment_method, description, file_path, status, approved_by, reviewed_by, reviewed_at, review_note, csi_auto_confidence, jobtread_document_id, external_ref, subcode_id, cost_type... | links: company_id -> companies, job_id -> jobs, submitted_by_user_id -> user_accounts
+- render_change_log: user_id, user_name, role, job_id, project, scene_type, source, action_id, instruction, interpreted, fixes, before_render_id, after_render_id, outcome, could_not, could_not_detail, prefs_applied, created_at... | links: company_id -> companies
+- render_default_suggestions: fix_key, label, status, decided_by, decided_at, decision_note, engine_default_done, engine_default_note, created_at | links: company_id -> companies
 - render_jobs: stage, draft_id, scene_type, options, spec, note, service_job_id, status, error, width, height, render_seconds, image_bytes, image_mime, photo_id, created_by_user_id, created_by, channel... | links: company_id -> companies, job_id -> jobs
+- render_usage: user_id, kind, render_id, created_at | links: company_id -> companies
+- render_user_preferences: user_id, fix_key, label, instruction, times_kept, enabled, created_at, updated_at | links: company_id -> companies
 - rfis: rfi_number, subject, csi_division, spec_section, question, assigned_to, submitted_by, date_submitted, due_date, status, official_response, responded_by, responded_date, cost_impact, cost_impact_amount, schedule_impact, schedule_impact_days, notes... | links: company_id -> companies, job_id -> jobs
 - schedule_tasks: csi_division, title, assigned_trade, start_date, end_date, status, percent_complete, is_milestone, notes, sort_order, created_by, created_at, updated_at | links: company_id -> companies, job_id -> jobs, predecessor_id -> schedule_tasks
 - security_groups: group_number, name, can_save, can_delete, can_void, can_change_period, can_print_checks, can_print_reports, gl_sources, notes, role_template, field_app_only, created_at | links: company_id -> companies
@@ -168,6 +173,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - takeoff_items: name, kind, color, csi_division, cost_code, unit, waste_pct, height_ft, unit_cost, price_source, assembly_id, visible, sort_order, created_by, updated_by, created_at, updated_at | links: company_id -> companies, job_id -> jobs
 - takeoff_measures: geometry, value, created_by, created_at, updated_at | links: company_id -> companies, item_id -> takeoff_items, sheet_id -> takeoff_sheets
 - takeoff_sheets: source_kind, source_id, page, name, ft_per_unit, scale_label, scale_method, page_w, page_h, updated_by, updated_at | links: company_id -> companies, job_id -> jobs
+- tester_profiles: monthly_cap, notes, created_by, created_at, updated_at | links: company_id -> companies, user_id -> user_accounts
 - time_punches: work_description, csi_division, csi_confidence, clock_in_at, clock_out_at, break_minutes, clock_in_lat, clock_in_lng, clock_in_accuracy_m, clock_out_lat, clock_out_lng, clock_out_accuracy_m, status, clock_in_distance_ft, clock_in_geofence_status, clock_out_distance_ft, clock_out_geofence_status, clock_in_photo_bytes... | links: company_id -> companies, crew_member_id -> employees, job_id -> jobs, timesheet_id -> timesheet_entries, user_id -> user_accounts
 - timesheet_entries: csi_code, work_date, regular_hours, overtime_hours, hourly_rate_snapshot, overtime_multiplier_snapshot, labor_cost, notes, status, approved_by, reviewed_by, reviewed_at, review_note, csi_auto_confidence, created_at | links: company_id -> companies, created_by_user_id -> user_accounts, employee_id -> employees, job_id -> jobs
 - user_accounts: username, display_name, password_hash, role, active, is_demo, clock_pin_hash, jobtread_user_id, security_group_ids, field_app_only, created_at, last_login_at, must_change_credentials | links: company_id -> companies, employee_id -> employees
@@ -623,6 +629,22 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 ## Architecture: API routes - tax
 - GET /v1/tax/ms-contractors - Get Ms Tax [needs: signed in]
 - POST /v1/tax/ms-contractors - Post Ms Tax [needs: signed in]
+
+## Architecture: API routes - testers
+- GET /v1/render-feedback/approved - OWNER: approved global defaults (to turn into engine defaults) [needs: signed in]
+- GET /v1/render-feedback/log - OWNER: render change log for the last N days [needs: signed in]
+- GET /v1/render-feedback/queue - OWNER: approval queue - similar fixes grouped across people (status=pending|approved|rejected|all) [needs: signed in]
+- GET /v1/render-feedback/summary - OWNER: tester summary for the last N days - most common fixes, things the app couldn't do, tester usage vs cap. format=json (default) or text (plain text, for the weekly summary). [needs: signed in]
+- GET /v1/render-feedback/testers - OWNER: tester logins with cap and this month's usage [needs: signed in]
+- GET /v1/tester/me - v8.30.0: tester login - own monthly render cap and usage [needs: signed in]
+- GET /v1/tester/preferences - v8.30.0: my personal render preferences (fixes I kept asking for, applied to my own new drafts) [needs: signed in]
+- GET /v1/tester/projects - v8.30.0: tester login - ONLY this tester's own private projects [needs: signed in]
+- PATCH /v1/render-feedback/approved/{suggestion_id} - OWNER: mark an approved default as built into the render defaults (done, note) [needs: signed in]
+- PATCH /v1/render-feedback/testers/{user_id} - OWNER: change a tester's monthly cap, notes, on/off, name, or set a new password for that tester [needs: signed in]
+- PATCH /v1/tester/preferences/{pref_id} - v8.30.0: turn one of my personal preferences on / off [needs: signed in]
+- POST /v1/render-feedback/queue/decide - OWNER: approve / reject a suggested global default (fix_key, decision approved|rejected|pending, note). Approving only records it; nothing changes defaults automatically. [needs: signed in]
+- POST /v1/render-feedback/testers - OWNER: create a tester login (email, name, password optional - generated if blank, monthly_cap default 30) [needs: signed in]
+- POST /v1/tester/projects - v8.30.0: tester login - 'Name your project': make a new private project (name, project_type) [needs: signed in]
 
 ## Architecture: API routes - timeclock
 - GET /v1/timeclock/active - Your active punch (or the crew member's you pick, if you may) + recent punches. No pay data. [needs: timeclock.use,timeclock.view_all]

@@ -839,6 +839,30 @@
       <p class="fine">Every Ask AI action: who, when, what they asked, what the assistant did and the records it touched. Changes only happen after the person taps Confirm.</p>
       <div class="tablewrap"><table class="costing" id="aiActTable"></table></div>
     </div>
+    <div class="panel" id="tfPanel" hidden>
+      <div class="panel-h"><h2>&#129514; Render testers &amp; feedback</h2><span class="acct-toolbar"><label class="gl-inline">Last <select id="tfDays"><option>7</option><option>14</option><option>30</option><option>90</option></select> days</label> <button type="button" class="ghost sm" id="tfRefresh">Refresh</button></span></div>
+      <p class="fine">Outside designers and realtors who test the rendering feature. Testers only see Rendering and their own projects, never company jobs or data. Nothing changes the defaults for everyone unless you approve it below.</p>
+      <h3>Tester logins <small class="fine" id="tfMonth"></small></h3>
+      <form id="tfNewTester" class="form" autocomplete="off">
+        <div class="grid2">
+          <label>Tester email<input name="email" type="email" required placeholder="designer@example.com"></label>
+          <label>Name<input name="name" placeholder="e.g. Jane Designer"></label>
+          <label>Password (leave blank to generate one)<input name="password" type="text" minlength="8" autocomplete="off"></label>
+          <label>Monthly render cap<input name="monthly_cap" type="number" min="0" max="10000" value="30"></label>
+          <label>Notes (optional)<input name="notes" maxlength="300" placeholder="e.g. realtor, invited Dec 16"></label>
+        </div>
+        <button class="primary" type="submit">Create tester login</button>
+        <p class="fine" id="tfCreated" role="status"></p>
+      </form>
+      <div class="tablewrap"><table class="costing" id="tfTesterTable"></table></div>
+      <h3>Approval queue <small class="fine" id="tfQueueCounts"></small> <select id="tfQueueStatus" aria-label="Show"><option value="pending">Waiting for my OK</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="all">All</option></select></h3>
+      <p class="fine">Similar fixes asked for by two or more different people are grouped here. Approving records the change so it can be made a default; it does not change renders by itself.</p>
+      <div id="tfQueue" class="tfqueue"></div>
+      <h3>Change log</h3>
+      <div class="tablewrap"><table class="costing" id="tfLogTable"></table></div>
+      <h3>Summary <button type="button" class="ghost sm" id="tfCopySummary">Copy</button></h3>
+      <pre id="tfSummary" class="tfsummary"></pre>
+    </div>
     <div class="setupgrid">
       <div class="panel" data-perm="jobs.manage">
         <h2>Jobs &amp; Budgets &middot; New Job</h2>
@@ -1927,6 +1951,7 @@
 <script src="/plans.js"></script>
 <script src="/reports.js"></script>
 <script src="/rendering.js"></script>
+<script src="/testers.js"></script>
 <script src="/takeoff.js"></script>
 <script src="/v828.js"></script>
 </body>

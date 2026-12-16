@@ -134,7 +134,7 @@ def test_new_users_default_to_temporary_unless_admin_sets_password(app_on):
 
 
 def test_startup_never_resets_existing_logins(seeded, monkeypatch, tmp_path):
-    """v8.29.1: the v8.23.0 temporary-login rollout is retired. Startup must never change existing passwords, even when
+    """v8.30.0: the v8.23.0 temporary-login rollout is retired. Startup must never change existing passwords, even when
     the rollout marker is missing (restored / copied database) and even with the old env switch turned on."""
     monkeypatch.setenv("CONTRACTOR_OPS_TEMP_LOGIN_ROLLOUT", "true")
     from backend import auth, models as m
@@ -168,7 +168,7 @@ def test_startup_never_resets_existing_logins(seeded, monkeypatch, tmp_path):
 
 
 def test_app_restart_keeps_passwords_and_login_works(seeded, monkeypatch):
-    """v8.29.1: starting the real app (lifespan) with the marker missing leaves logins working with their own password."""
+    """v8.30.0: starting the real app (lifespan) with the marker missing leaves logins working with their own password."""
     monkeypatch.setenv("CONTRACTOR_OPS_AUTH_REQUIRED", "true")
     monkeypatch.setenv("CONTRACTOR_OPS_TEMP_LOGIN_ROLLOUT", "true")
     from backend import models as m

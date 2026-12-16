@@ -111,7 +111,7 @@ def check_new_password(pw: str, confirm: Optional[str] = None) -> None:
 
 
 def pin_required_for(u: m.UserAccount) -> bool:
-    return u.role != "subcontractor"
+    return u.role not in ("subcontractor", "tester")   # v8.30.0: tester logins never use the time clock / PIN
 
 
 def check_new_pin(pin: str, confirm: Optional[str] = None) -> None:

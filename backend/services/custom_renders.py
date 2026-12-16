@@ -44,6 +44,12 @@ def serialize(r: m.CustomRenderRequest) -> dict:
             "status_note": r.status_note}
 
 
+def _check_req(db: Session, p, r: m.CustomRenderRequest) -> m.CustomRenderRequest:
+    from . import tester_feedback
+    tester_feedback.check_job_access(db, p, r.job_id)       # v8.30.0 tester isolation
+    return r
+
+
 def _get(db: Session, cid: int, rid: int) -> m.CustomRenderRequest:
     r = db.get(m.CustomRenderRequest, int(rid))
     if r is None or r.company_id != cid:
@@ -78,6 +84,8 @@ def create(db: Session, p, actor: str, channel: str, *, job_id, title: str, view
            parameters: Optional[dict] = None, cannot_build: Optional[list] = None, notes: str = "",
            reference_photo_ids: Optional[list] = None) -> dict:
     job = ops.get_job(db, p.company_id, int(job_id))
+    from . import tester_feedback
+    tester_feedback.check_job_access(db, p, job.id)          # v8.30.0
     title = str(title or "").strip()[:200]
     if not title:
         raise ops.ValidationError("Say what needs to be rendered")
@@ -108,17 +116,21 @@ def list_requests(db: Session, p, status: Optional[str] = None, job_id: Optional
         q = q.where(m.CustomRenderRequest.status == status)
     if job_id:
         q = q.where(m.CustomRenderRequest.job_id == int(job_id))
+    from . import tester_feedback
+    tjobs = tester_feedback.tester_job_ids(db, p.company_id)
+    if tester_feedback.is_tester(p):
+        q = q.where(m.CustomRenderRequest.job_id.in_({j for j in tjobs if tester_feedback._tester_job_owner(db, p.company_id, j) == p.user_id} or {-1}))
     rows = list(db.scalars(q.order_by(m.CustomRenderRequest.id.desc()).limit(200)))
     return {"requests": [serialize(r) for r in rows], "open": sum(1 for r in rows if r.status in OPEN), "handler": HANDLER,
             "notification": "polling - the app has no outbound email; Chief of Staff checks GET /v1/custom-renders?status=open"}
 
 
 def get(db: Session, p, rid: int) -> dict:
-    return serialize(_get(db, p.company_id, rid))
+    return serialize(_check_req(db, p, _get(db, p.company_id, rid)))
 
 
 def set_status(db: Session, p, actor: str, rid: int, status: str, note: Optional[str] = None) -> dict:
-    r = _get(db, p.company_id, rid)
+    r = _check_req(db, p, _get(db, p.company_id, rid))
     if status not in ("requested", "in_progress", "cancelled"):
         raise ops.ValidationError("status must be requested, in_progress or cancelled (delivered happens when the render is uploaded)")
     if r.status == "delivered":
@@ -131,7 +143,7 @@ def set_status(db: Session, p, actor: str, rid: int, status: str, note: Optional
 
 def deliver(db: Session, p, actor: str, rid: int, data: bytes, note: Optional[str] = None) -> dict:
     """Owner only (checked by the route): the finished render goes into the job's photos and the request is delivered."""
-    r = _get(db, p.company_id, rid)
+    r = _check_req(db, p, _get(db, p.company_id, rid))
     if r.status == "cancelled":
         raise ops.ConflictError("This request was cancelled")
     img = photo_svc.decode_photo(raw=data)

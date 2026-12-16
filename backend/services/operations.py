@@ -412,7 +412,7 @@ def get_job(session: Session, company_id: int, job_id: int) -> m.Job:
 
 
 def list_jobs(session: Session, company_id: int, status: Optional[str] = None) -> list[dict]:
-    q = select(m.Job).where(m.Job.company_id == company_id)
+    q = select(m.Job).where(m.Job.company_id == company_id, m.Job.tester_user_id.is_(None))   # v8.30.0: hide tester projects
     if status:
         q = q.where(m.Job.status == status)
     return [serialize_job(j) for j in session.scalars(q.order_by(m.Job.job_number))]

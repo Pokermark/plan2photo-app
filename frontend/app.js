@@ -100,6 +100,11 @@ function applyRole() {
     ? `<b>${esc(me.display_name)}</b><small>${ROLE_LABEL[me.role] || me.role}</small>`
     : `<b>${me.kind === "dev" ? "Local dev" : "API key"}</b><small>no login</small>`;
   document.body.dataset.role = me.role;
+  if (me.role === "tester") {                            /* v8.30.0: testers see no company branding or company controls */
+    const logo = $(".brand img.plaque"); if (logo) logo.hidden = true;
+    $("#companyName").textContent = "Rendering";
+    $("#settingsBtn").hidden = true; $("#companySelect").hidden = true;
+  }
   window.dispatchEvent(new Event("co:signed-in"));
   if (me.kind === "user") {
     S.name = me.display_name;
@@ -140,6 +145,14 @@ async function loadRefs() {
 async function refreshAll() {
   try {
     if (!(await ensureMe())) return;
+    if (S.me.role === "tester") {                        // v8.30.0: testers only ever load their own private projects + rendering
+      S.jobs = []; S.codes = []; S.emps = [];
+      try { S.jobs = await api("/v1/tester/projects"); } catch (e) { fail(e); }
+      if (!S.jobs.find(j => String(j.id) === String(S.jobId))) S.jobId = S.jobs.length ? String(S.jobs[0].id) : "";
+      window.dispatchEvent(new Event("co:refs"));
+      showTab("rendering");
+      return;
+    }
     if (S.me.role === "subcontractor") {                 // outside portal: no internal data is ever requested
       $("#companyName").textContent = (S.me.company || {}).name || "";
       if (typeof renderSubPortal === "function") await renderSubPortal();

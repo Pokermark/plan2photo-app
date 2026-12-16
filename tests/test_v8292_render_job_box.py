@@ -1,4 +1,4 @@
-"""v8.29.2: Rendering tab Job box is typeable (pick a job or type a new job name), the job list refills when jobs
+"""v8.30.0: Rendering tab Job box is typeable (pick a job or type a new job name), the job list refills when jobs
 finish loading, and the phone render setup stays centered (no sideways body scroll after picking a color)."""
 from pathlib import Path
 
@@ -33,5 +33,5 @@ def test_phone_render_setup_stays_centered():
 
 
 def test_version_is_8_29_2(client):
-    assert __version__ == "8.29.2"
-    assert client.get("/health").json()["version"] == "8.29.2"
+    assert __version__ == "8.30.0"
+    assert client.get("/health").json()["version"] == "8.30.0"

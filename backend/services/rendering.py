@@ -381,6 +381,15 @@ def _get(db: Session, cid: int, render_id: int) -> m.RenderJob:
     return r
 
 
+def _get_for(db: Session, p, render_id: int) -> m.RenderJob:
+    """v8.30.0: like _get, plus tester isolation (a tester only reaches renders on their own private projects; company
+    logins never reach a tester's renders)."""
+    r = _get(db, p.company_id, render_id)
+    from . import tester_feedback
+    tester_feedback.check_render_access(db, p, r)
+    return r
+
+
 def _final_for(db: Session, draft: m.RenderJob) -> Optional[m.RenderJob]:
     return db.scalar(select(m.RenderJob).options(defer(m.RenderJob.image_bytes)).where(
         m.RenderJob.draft_id == draft.id, m.RenderJob.status != "failed").order_by(m.RenderJob.id.desc()))
@@ -423,20 +432,39 @@ def start_draft(db: Session, p, actor: str, channel: str, *, job_id, scene_type:
         job = ops.get_job(db, p.company_id, int(job_id))
     except (TypeError, ValueError):
         raise ops.ValidationError("Pick the job first") from None
+    from . import tester_feedback
+    tester_feedback.check_job_access(db, p, job.id)          # v8.30.0
+    tester_feedback.check_cap(db, p)
     raw = _raw_presets()
     opts = clean_options(raw, scene_type, options)
-    r = _submit(db, p, actor, channel, job=job, scene_type=scene_type, opts=opts, stage="draft", raw=raw, note=note)
+    spec_override, edits_pref, applied = None, None, None
+    try:
+        base = stage_spec(raw, scene_type, opts, "draft")
+        new_spec, edits_pref, applied = tester_feedback.apply_preferences(db, p, scene_type, base)
+        if applied:
+            spec_override = new_spec
+    except Exception:                                       # noqa: BLE001 - a personal preference never blocks a draft
+        spec_override, edits_pref, applied = None, None, None
+    r = _submit(db, p, actor, channel, job=job, scene_type=scene_type, opts=opts, stage="draft", raw=raw, note=note,
+                spec_override=spec_override, edits=(edits_pref or None) if applied else None)
+    tester_feedback.record_usage(db, p, "draft", r.id)
+    if applied:
+        tester_feedback.log_edit(db, p, instruction="(automatic) " + "; ".join(applied), source="preference", job_id=job.id,
+                                 scene_type=scene_type, interpreted="; ".join(edits_pref or []), outcome="kept",
+                                 after_render_id=r.id, prefs_applied=applied)
     db.commit()
     return serialize(r, job)
 
 
 def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "web") -> dict:
     """Approve & make Final: only from a finished draft, once, with the draft's exact options (Mark's rule)."""
-    draft = _get(db, p.company_id, render_id)
+    draft = _get_for(db, p, render_id)
     if draft.stage != "draft":
         raise ops.ValidationError("Only a draft can be approved - finals are made from an approved draft")
     if draft.status != "succeeded":
         raise ops.ConflictError("Wait for the draft to finish and look at it before approving the final")
+    from . import tester_feedback
+    tester_feedback.check_cap(db, p)
     existing = _final_for(db, draft)
     if existing is not None:
         raise ops.ConflictError(f"This draft already has a final (rendering #{existing.id}, {existing.status})")
@@ -448,6 +476,7 @@ def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "we
     r = _submit(db, p, actor, channel, job=draft.job, scene_type=draft.scene_type, opts=opts, stage="final", raw=raw,
                 note=draft.note, draft=draft, spec_override=edited_spec(draft.spec, "final") if edited else None,
                 edits=draft.edits if edited else None)
+    tester_feedback.record_usage(db, p, "final", r.id)
     db.commit()
     return serialize(r, draft.job)
 
@@ -455,7 +484,7 @@ def approve_final(db: Session, p, actor: str, render_id: int, channel: str = "we
 def discard(db: Session, p, actor: str, render_id: int, channel: str = "web", confirm_final: bool = False) -> dict:
     """v8.26.1: Discard an unwanted DRAFT (removes it from the job's list / gallery). A draft that already has a final is kept
     (delete the final first); a FINAL is only deleted with confirm_final (its copy in Job Photos is left alone)."""
-    r = _get(db, p.company_id, render_id)
+    r = _get_for(db, p, render_id)
     if r.stage == "draft":
         fin = _final_for(db, r)
         if fin is not None:
@@ -529,7 +558,7 @@ def _poll_open(db: Session, rows: list[m.RenderJob]) -> None:
 
 
 def get_render(db: Session, p, render_id: int) -> dict:
-    r = _get(db, p.company_id, render_id)
+    r = _get_for(db, p, render_id)
     _poll_open(db, [r])
     fin = _final_for(db, r) if r.stage == "draft" else None
     _poll_open(db, [fin] if fin else [])
@@ -537,8 +566,16 @@ def get_render(db: Session, p, render_id: int) -> dict:
 
 
 def list_renders(db: Session, p, job_id: Optional[int] = None, limit: int = 60) -> dict:
+    from . import tester_feedback
     q = select(m.RenderJob).options(defer(m.RenderJob.image_bytes)).where(m.RenderJob.company_id == p.company_id)
+    tjobs = tester_feedback.tester_job_ids(db, p.company_id)
+    if tester_feedback.is_tester(p):
+        mine = {j for j in tjobs if tester_feedback._tester_job_owner(db, p.company_id, j) == p.user_id}
+        q = q.where(m.RenderJob.job_id.in_(mine or {-1}))
+    elif tjobs:
+        q = q.where(m.RenderJob.job_id.not_in(tjobs))
     if job_id:
+        tester_feedback.check_job_access(db, p, job_id)
         q = q.where(m.RenderJob.job_id == int(job_id))
     rows = list(db.scalars(q.order_by(m.RenderJob.id.desc()).limit(min(limit, 200))))
     _poll_open(db, rows)
@@ -549,7 +586,7 @@ def list_renders(db: Session, p, job_id: Optional[int] = None, limit: int = 60) 
 
 
 def image(db: Session, p, render_id: int) -> tuple[bytes, str, str]:
-    r = _get(db, p.company_id, render_id)
+    r = _get_for(db, p, render_id)
     if r.status != "succeeded" or not r.image_bytes:
         raise ops.ConflictError("This rendering has no picture yet")
     name = f"{(r.job.job_number if r.job else 'job')}-rendering-{r.id}-{r.stage}-{r.width}x{r.height}.png"
@@ -558,11 +595,21 @@ def image(db: Session, p, render_id: int) -> tuple[bytes, str, str]:
 
 def activity(db: Session, p, job_id: Optional[int] = None, limit: int = 100) -> list[dict]:
     """Who rendered what and when: the audit log rows for renderings (draft, approve, final, done, failed, saved)."""
+    from . import tester_feedback
+    tjobs = tester_feedback.tester_job_ids(db, p.company_id)
+    mine = ({j for j in tjobs if tester_feedback._tester_job_owner(db, p.company_id, j) == p.user_id}
+            if tester_feedback.is_tester(p) else None)
+    if job_id:
+        tester_feedback.check_job_access(db, p, job_id)
     rows = db.scalars(select(m.AuditLog).where(m.AuditLog.company_id == p.company_id, m.AuditLog.entity_type == "render")
                       .order_by(m.AuditLog.id.desc()).limit(500))
     out = []
     for a in rows:
         d = a.detail or {}
+        if mine is not None and d.get("job_id") not in mine:
+            continue                                     # v8.30.0: testers only see their own projects' log
+        if mine is None and d.get("job_id") in tjobs:
+            continue                                     # company logins never see tester projects
         if job_id and d.get("job_id") != int(job_id):
             continue
         out.append({"id": a.id, "at": _iso(a.created_at), "actor": a.actor, "channel": a.channel, "action": a.action,
@@ -580,19 +627,22 @@ def activity(db: Session, p, job_id: Optional[int] = None, limit: int = 100) -> 
 def submit_revision(db: Session, p, actor: str, channel: str, *, render_id: int, spec: dict, size: Optional[tuple] = None,
                     note: Optional[str] = None, edits: Optional[list] = None) -> dict:
     """A NEW draft from an edited scene (render_edit.plan). The draft it came from is left exactly as it was."""
-    src = _get(db, p.company_id, render_id)
+    src = _get_for(db, p, render_id)
     if src.stage != "draft":
         raise ops.ValidationError("Only a draft can be revised - finals stay as they are")
+    from . import tester_feedback
+    tester_feedback.check_cap(db, p)
     r = _submit(db, p, actor, channel, job=src.job, scene_type=src.scene_type, opts=dict(src.options or {}), stage="draft", raw={},
                 note=note if note is not None else src.note, spec_override=edited_spec(spec, "draft", size), revision_of=src.id,
                 edits=list(edits or []))
+    tester_feedback.record_usage(db, p, "revision", r.id)
     db.commit()
     return serialize(r, src.job)
 
 
 def restore(db: Session, p, actor: str, channel: str, render_id: int) -> dict:
     """Go back to an earlier draft: a NEW draft row with that draft's scene and picture (nothing re-renders, nothing is deleted)."""
-    src = _get(db, p.company_id, render_id)
+    src = _get_for(db, p, render_id)
     if src.stage != "draft":
         raise ops.ValidationError("Pick a draft to go back to")
     if src.status != "succeeded" or not src.image_bytes:

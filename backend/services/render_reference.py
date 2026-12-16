@@ -125,6 +125,8 @@ def read_reference(db: Session, p, actor: str, *, job_id, files: list[tuple[str,
                    provider: Optional[str] = None, scene_type: Optional[str] = None, lang: str = "en", suggest_colors: bool = False) -> dict:
     try:
         job = ops.get_job(db, p.company_id, int(job_id))
+        from . import tester_feedback
+        tester_feedback.check_job_access(db, p, job.id)      # v8.30.0 tester isolation
     except (TypeError, ValueError):
         raise ops.ValidationError("Pick the job first") from None
     instructions = str(instructions or "").strip()[:2000]
@@ -207,9 +209,9 @@ def revise_draft(db: Session, p, actor: str, render_id: int, *, changes: str, fi
     """v8.26.1: 'Revise draft' under Current draft - the draft's settings + the typed changes (+ an optional marked-up picture)
     are read by the app's AI into a changed set of options, and a NEW draft is started from them. The earlier draft stays in the
     job's list. Finals are never started here."""
-    d = rendering._get(db, p.company_id, int(render_id))
+    d = rendering._get_for(db, p, int(render_id))
     if d.stage == "final" and d.draft_id:
-        d = rendering._get(db, p.company_id, d.draft_id)
+        d = rendering._get_for(db, p, d.draft_id)
     if d.stage != "draft":
         raise ops.ValidationError("Pick a draft to revise")
     changes = str(changes or "").strip()[:1000]

@@ -150,7 +150,7 @@ EXPECTED["pm"] = EXPECTED["owner"] | {"list_reports", "run_report", "find_vendor
 EXPECTED["owner"] = EXPECTED["owner"] | BOOK
 EXPECTED["bookkeeper"] = EXPECTED["bookkeeper"] | BOOK
 RENDER = {"render_options", "request_render_draft", "request_custom_render"}                       # v8.19.0 Rendering tab hook (ai_render.py)
-RENDER = RENDER | {"revise_render", "restore_render_draft"}                                   # v8.29.1 plain-language draft edits + going back
+RENDER = RENDER | {"revise_render", "restore_render_draft"}                                   # v8.30.0 plain-language draft edits + going back
 EXPECTED["owner"] = EXPECTED["owner"] | RENDER
 EXPECTED["pm"] = EXPECTED["pm"] | RENDER
 EXPECTED["superintendent"] = EXPECTED["superintendent"] | {"render_options"}   # look only: no Save right on renders
@@ -484,7 +484,7 @@ def test_frontend_and_docs_wired():
     html = (FRONTEND / "index.html").read_text()
     assert 'id="askAiBtn"' in html and "/ai_drawer.js" in html and 'id="aiDrawer"' in html
     sw = (FRONTEND / "sw.js").read_text()
-    assert "/ai_drawer.js" in sw and "co-shell-v8.29.2" in sw
+    assert "/ai_drawer.js" in sw and "co-shell-v8.30.0" in sw
     js = (FRONTEND / "ai_drawer.js").read_text()
     for needle in ("/v1/ai/providers", "/v1/ai/chat", "/v1/ai/confirm", "XAI_API_KEY", "navigator.onLine"):
         assert needle in js

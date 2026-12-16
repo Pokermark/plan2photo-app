@@ -481,7 +481,7 @@
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input.value); } });
   drawer.addEventListener("click", e => { const c = e.target.closest(".aichip"); if (!c || c.disabled) return; if (c.dataset.act === "docs") openDocs(); else send(c.dataset.q); });
   window.addEventListener("online", updateState); window.addEventListener("offline", updateState);
-  window.addEventListener("co:signed-in", () => { $("#askAiBtn").hidden = !!(S.me && S.me.role === "subcontractor"); });
+  window.addEventListener("co:signed-in", () => { $("#askAiBtn").hidden = !!(S.me && (S.me.role === "subcontractor" || S.me.role === "tester")); });
   window.addEventListener("co:signed-out", () => { $("#askAiBtn").hidden = true; closeDocs(); reset(); });
   $("#askAiBtn").hidden = !S.me;
   window.CoAskAI = { open: openDrawer, close: closeDrawer };

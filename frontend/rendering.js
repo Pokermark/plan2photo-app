@@ -16,7 +16,16 @@
   const visible = () => root.classList.contains("active") || root.offsetParent !== null;
   const mayMake = () => can("renders.create");
 
+  const isTester = () => !!(S.me && S.me.role === "tester");
   function fillJobs() {
+    if (isTester()) {                                   /* v8.30.0: testers see ONLY their own projects - never company jobs */
+      const keepT = jobSel.value || "";
+      jobSel.innerHTML = '<option value="">Pick your project...</option>' + (S.jobs || []).map(j => '<option value="' + j.id + '">' + esc(j.name) + "</option>").join("");
+      if (keepT && [...jobSel.options].some(o => o.value === keepT)) jobSel.value = keepT;
+      else if ((S.jobs || []).length) jobSel.value = String(S.jobs[0].id);
+      if (typeof syncJobType === "function") syncJobType();
+      return;
+    }
     const keep = jobSel.value || localStorage.getItem("co.rnjob") || (S.jobId ? String(S.jobId) : "");
     const active = (S.jobs || []).filter(j => j.status !== "completed"), rest = (S.jobs || []).filter(j => j.status === "completed");
     const opt = j => '<option value="' + j.id + '">' + esc(j.job_number) + " - " + esc(j.name) + "</option>";
@@ -528,7 +537,7 @@
      "+ New project" makes a normal job (POST /v1/jobs, needs the Jobs right) and selects it. Dropping a drawing or typing
      instructions with no project picked opens this form first and then carries on with the read. */
   const newBtn = $("#rnNewBtn"), newForm = $("#rnNewForm");
-  const canNew = () => can("jobs.manage") && mayMake();
+  const canNew = () => isTester() ? mayMake() : can("jobs.manage") && mayMake();
   function openNew(msg, then) {
     if (!canNew()) { toast("Ask the office to create the project (it needs the Jobs right)."); return; }
     R.afterNew = then || null; newForm.hidden = false; $("#rnNewMsg").textContent = msg || "";
@@ -547,16 +556,19 @@
       let job = null;
       for (let tries = 0; tries < 3 && !job; tries++) {
         try {
-          job = await api("/v1/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          job = isTester()
+            ? await api("/v1/tester/projects", { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, project_type: extra.project_type || $("#rnNewType").value }) })
+            : await api("/v1/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
             job_number: nextNumber(), name, project_type: extra.project_type || $("#rnNewType").value, client_name: extra.client_name != null ? extra.client_name : $("#rnNewClient").value.trim(),
             city_state: extra.city_state != null ? extra.city_state : $("#rnNewAddr").value.trim(), status: "bidding" }) });
-        } catch (e) { if (!/already exists/i.test(e.message)) throw e; S.jobs = await api("/v1/jobs"); }
+        } catch (e) { if (!/already exists/i.test(e.message)) throw e; S.jobs = await api(isTester() ? "/v1/tester/projects" : "/v1/jobs"); }
       }
       if (!job) throw new Error("Could not make a job number - try again");
-      S.jobs = await api("/v1/jobs");
-      if (typeof loadRefs === "function") { S.jobId = String(job.id); localStorage.setItem("co.job", S.jobId); await loadRefs(); }
+      S.jobs = await api(isTester() ? "/v1/tester/projects" : "/v1/jobs");
+      if (!isTester() && typeof loadRefs === "function") { S.jobId = String(job.id); localStorage.setItem("co.job", S.jobId); await loadRefs(); }
       fillJobs(); jobSel.value = String(job.id); localStorage.setItem("co.rnjob", jobSel.value);
-      newForm.hidden = true; ["#rnNewName", "#rnNewClient", "#rnNewAddr"].forEach(id => ($(id).value = ""));
+      newForm.hidden = isTester() ? false : true; ["#rnNewName", "#rnNewClient", "#rnNewAddr"].forEach(id => ($(id).value = ""));
       R.current = null; R.cleared = false; updateButtons(); await loadJob();
       toast("Project created");
       const then = R.afterNew; R.afterNew = null; if (then) then();
@@ -584,7 +596,8 @@
     jobList.innerHTML = realOpts().map(o => '<option value="' + esc(labelOf(o)) + '"></option>').join("");
     const sel = jobSel.value ? [...jobSel.options].find(o => o.value === jobSel.value) : null;
     if (document.activeElement !== jobType) jobType.value = sel ? labelOf(sel) : "";
-    jobType.placeholder = realOpts().length ? "Pick a job or type a new name" : "Type a new job name";
+    jobType.placeholder = isTester() ? (realOpts().length ? "Pick one of your projects" : "No projects yet - use Name your project below")
+      : realOpts().length ? "Pick a job or type a new name" : "Type a new job name";
   }
   function matchJob(text) {
     const t = text.trim().toLowerCase();
@@ -607,6 +620,7 @@
       if (!text) { if (jobSel.value) { jobSel.value = ""; localStorage.setItem("co.rnjob", ""); R.current = null; updateButtons(); loadJob(); } return false; }
       const m = matchJob(text);
       if (m) { chooseJob(m.value); jobType.value = labelOf(m); return true; }
+      if (isTester()) { toast('No project named "' + text + '". Use the "Name your project" box to start a new one.'); jobType.value = sel ? labelOf(sel) : ""; return false; }
       if (!canNew()) { toast("No job named \"" + text + "\". Ask the office to create it (it needs the Jobs right)."); return false; }
       try { const job = await createProject(text, { client_name: "", city_state: "" }); syncJobType(); return !!job; }
       catch (e) { fail(e); return false; }
@@ -665,6 +679,10 @@
     if (jobsLoading) return jobsLoading;
     if (!force && Array.isArray(S.jobs) && S.jobs.length) { fillJobs(); showJobsMsg(""); return Promise.resolve(); }
     if (!S.me) return Promise.resolve();                     // not signed in yet; co:refs fills the list after sign-in
+    if (isTester()) {                                        // v8.30.0: testers load ONLY their own projects
+      return api("/v1/tester/projects").then(js => { S.jobs = Array.isArray(js) ? js : []; }).catch(() => { S.jobs = []; })
+        .then(() => { fillJobs(); if (jobSel.value) loadJob(); });
+    }
     jobsLoading = (async () => {
       for (let i = 0; i < 3; i++) {
         try {
@@ -692,7 +710,48 @@
   jobSel.addEventListener("change", () => { localStorage.setItem("co.rnjob", jobSel.value); R.current = null; R.cleared = false; updateButtons(); loadJob(); });
   sceneSel.addEventListener("change", () => { localStorage.setItem("co.rnscene", sceneSel.value); R.scheme = ""; R.style = ""; R.kind = ""; renderFields(); });
 
+  function testerLayout() {
+    if (!isTester() || root.dataset.tester === "1") return;
+    root.dataset.tester = "1";
+    document.body.classList.add("tester-mode");
+    const lab = jobSel.closest(".rnfield").querySelector("span"); if (lab) lab.textContent = "Your project";
+    newBtn.hidden = true;
+    newForm.hidden = false;                                  // "Name your project" box is always shown for testers
+    const h = $("h3", newForm); if (h) h.textContent = "Name your project";
+    const nl = $("#rnNewName").closest("label").querySelector("span"); if (nl) nl.textContent = "Name your project";
+    $("#rnNewName").placeholder = "e.g. Beach house pool concept";
+    ["#rnNewClient", "#rnNewAddr"].forEach(id => { const l = $(id).closest("label"); if (l) l.hidden = true; });
+    $("#rnNewCancel").hidden = true;
+    $("#rnNewSave").textContent = "Create project";
+    const ai = $("#rnAskAi"); if (ai) ai.hidden = true;
+    const bar = document.createElement("div");
+    bar.id = "testerBar"; bar.className = "testerbar";
+    bar.innerHTML = '<span id="testerUsage" class="fine" role="status"></span><details id="testerPrefs"><summary>My preferences</summary>' +
+      '<p class="fine">When you keep asking for the same kind of fix, it is applied automatically to your own new drafts. Turn any of them off here.</p><div id="testerPrefList"></div></details>';
+    root.insertBefore(bar, root.firstChild);
+    loadTesterBar();
+  }
+  async function loadTesterBar() {
+    if (!isTester()) return;
+    try {
+      const u = await api("/v1/tester/me");
+      $("#testerUsage").textContent = "Renders this month: " + u.used + " of " + u.monthly_cap + " (" + u.remaining + " left; starts again " + u.resets_on + ")";
+    } catch (_) {}
+    try {
+      const pr = await api("/v1/tester/preferences");
+      $("#testerPrefList").innerHTML = pr.preferences.length ? pr.preferences.map(x => '<label class="testerpref"><input type="checkbox" data-pref="' + x.id + '"' +
+        (x.enabled ? " checked" : "") + "> " + esc(x.label) + ' <small class="fine">(kept ' + x.times_kept + ' times)</small></label>').join("")
+        : '<p class="fine">No personal preferences yet.</p>';
+    } catch (_) {}
+  }
+  root.addEventListener("change", async ev => {
+    const c = ev.target.closest("[data-pref]"); if (!c) return;
+    try { await api("/v1/tester/preferences/" + c.dataset.pref, { method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: c.checked }) }); toast(c.checked ? "Preference on" : "Preference off"); } catch (e) { fail(e); }
+  });
+
   async function enter() {
+    testerLayout();
     fillJobs();
     loadJobsWithRetry();
     if (!R.opts || !R.opts.ok) await loadOptions();

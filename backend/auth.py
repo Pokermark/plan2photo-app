@@ -129,6 +129,9 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     # Outside subcontractor: NOTHING internal (no jobs list, costing, pay, timesheets, time clock, Ask AI, All-Hands chat).
     # Every /v1 route outside /v1/subportal, /v1/chat and /v1/sub-docs is refused for this role (see api/main.py).
     "subcontractor": {"subportal.use", "chat.use"},
+    # v8.30.0: outside tester (designer / realtor) - ONLY the rendering feature, on their own private projects.
+    # Every other /v1 route is refused by tester_guard in api/main.py, whatever permissions a security group might grant.
+    "tester": {"renders.view", "renders.create"},
 }
 INTERNAL_ROLES = ("owner", "pm", "bookkeeper", "superintendent", "field")
 

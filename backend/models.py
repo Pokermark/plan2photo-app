@@ -89,6 +89,8 @@ class Job(Base):
     geofence_radius_ft: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=500, server_default=text("500"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    # v8.30.0: a tester's own private render project (the tester login that owns it); NULL = a company job
+    tester_user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
 
 class JobBudgetLine(Base):
@@ -185,7 +187,7 @@ class AuditLog(Base):
 
 
 # ============================================================================= Phase 3
-USER_ROLES = EMPLOYEE_ROLES + ("subcontractor",)        # subcontractor = outside portal login (Phase 8), never an Employee
+USER_ROLES = EMPLOYEE_ROLES + ("subcontractor", "tester")        # subcontractor = outside portal login (Phase 8); tester = outside rendering tester (v8.30.0)
 CO_STATUSES = ("draft", "submitted", "approved", "rejected")
 SUB_STATUSES = ("active", "completed", "closed")
 DRAW_STATUSES = ("pending", "approved", "paid", "flagged")
@@ -1818,3 +1820,93 @@ class VendorCodeDefault(Base):
     confirmations: Mapped[int] = mapped_column(Integer, default=1)
     last_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# v8.30.0: tester logins + render feedback loop
+class TesterProfile(Base):
+    """v8.30.0: settings for a 'tester' login (outside designer / realtor trying the rendering feature for free).
+    monthly_cap = how many renders (drafts, revisions, finals, quick preview pictures) the tester may start per calendar
+    month (America/Chicago). The owner sets it; default 30."""
+    __tablename__ = "tester_profiles"
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id", ondelete="CASCADE"), primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    monthly_cap: Mapped[int] = mapped_column(Integer, default=30)
+    notes: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RenderUsage(Base):
+    """v8.30.0: one row per render a login started (draft, revision, final, quick preview) - used for the monthly tester cap."""
+    __tablename__ = "render_usage"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="draft")
+    render_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class RenderChangeLog(Base):
+    """v8.30.0: every typed render change request: who, when, project, the exact words, how the app read them, before / after
+    drafts, whether it was kept / cancelled / reverted, and whether the app said it couldn't do (part of) it."""
+    __tablename__ = "render_change_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    user_name: Mapped[str] = mapped_column(String(120), default="")
+    role: Mapped[str] = mapped_column(String(20), default="")
+    job_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    project: Mapped[str] = mapped_column(String(260), default="")
+    scene_type: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="edit_preview")     # edit_preview | revise | ask_ai
+    action_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    interpreted: Mapped[str] = mapped_column(Text, default="")
+    fixes: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)          # [{key, label, clause}]
+    before_render_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    after_render_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    outcome: Mapped[str] = mapped_column(String(16), default="previewed", index=True)
+    # previewed | kept | cancelled | reverted | not_possible | expired
+    could_not: Mapped[bool] = mapped_column(Boolean, default=False)
+    could_not_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    prefs_applied: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RenderUserPreference(Base):
+    """v8.30.0: a fix one user kept asking for (same kind of fix kept at least twice). Applied automatically to THAT user's own
+    future drafts only, and the user can turn it off. Never affects anyone else."""
+    __tablename__ = "render_user_preferences"
+    __table_args__ = (UniqueConstraint("company_id", "user_id", "fix_key", name="uq_render_user_pref"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    fix_key: Mapped[str] = mapped_column(String(200))
+    label: Mapped[str] = mapped_column(String(300), default="")
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    times_kept: Mapped[int] = mapped_column(Integer, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RenderDefaultSuggestion(Base):
+    """v8.30.0: owner approval queue. A fix asked for by 2+ different people becomes a suggested global default. It is only
+    recorded as an approved default when the OWNER approves it (Mark's rule); approved items wait to be turned into engine
+    defaults."""
+    __tablename__ = "render_default_suggestions"
+    __table_args__ = (UniqueConstraint("company_id", "fix_key", name="uq_render_default_suggestion"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    fix_key: Mapped[str] = mapped_column(String(200))
+    label: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)    # pending | approved | rejected
+    decided_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    engine_default_done: Mapped[bool] = mapped_column(Boolean, default=False)
+    engine_default_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

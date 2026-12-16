@@ -601,11 +601,15 @@ def confirm_action(db: Session, p: Principal, action_id: str, approve: bool, lan
         raise AIError("That confirmation expired - ask the assistant again", 410)
     if lang in ("en", "es"):
         CUR_LANG.set(lang)
+    if p.role == "tester" and row.tool not in ("revise_render", "restore_render_draft"):
+        raise PermissionError("Tester logins can only confirm rendering changes")
+    from . import tester_feedback as _tf                     # v8.30.0 render change log
     if not approve:
         row.status, row.resolved_at = "cancelled", now
         ops.audit(db, p.company_id, "ai.cancel", "ai_action", None, actor_name(p, row.provider), "ai",
                   {"action_id": row.id, "tool": row.tool, "summary": row.summary})
         log_action(db, p, row.tool, "cancelled", row.summary, _ids(row.params), row.id)
+        _tf.on_confirm(db, p, row, False, None)
         return {"status": "cancelled", "summary": row.summary, "result": None}
     check_allowed(p, row.tool)                               # permission may have changed since it was proposed
     if row.tool in DOUBLE_CONFIRM and not (row.params or {}).get("_second"):
@@ -629,6 +633,7 @@ def confirm_action(db: Session, p: Principal, action_id: str, approve: bool, lan
     ops.audit(db, p.company_id, "ai.confirm", "ai_action", None, p.display_name or p.role, "ai",
               {"action_id": row.id, "tool": row.tool, "summary": row.summary, "proposed_via": row.provider})
     log_action(db, p, row.tool, "confirmed", row.summary, {**_ids(params), **(_ids(result) if isinstance(result, dict) else {})}, row.id)
+    _tf.on_confirm(db, p, row, True, result)
     out = {"status": "executed", "summary": row.summary, "result": result}
     if isinstance(result, dict):
         out["links"] = result.get("_links") or []

@@ -239,6 +239,8 @@ def effective_permissions(session: Session, u: m.UserAccount) -> set[str]:
             perms.add(key)
     if u.role == "subcontractor":                        # outside logins can never get internal screens
         perms &= {"subportal.use", "chat.use"}
+    if u.role == "tester":                               # v8.30.0: tester logins only ever hold the rendering rights
+        perms = {"renders.view", "renders.create"}
     if u.role == "owner":                                # company administrator: never locked out of users / security
         perms |= set(ADMIN_ALWAYS)
     else:
@@ -254,7 +256,7 @@ def group_field_only(g: m.SecurityGroup) -> bool:
 
 
 def _field_only(u: m.UserAccount, mine: list) -> bool:
-    if u.role in ("owner", "subcontractor"):              # owners are never locked into the field app; subs have their own portal
+    if u.role in ("owner", "subcontractor", "tester"):   # owners are never locked into the field app; subs / testers have their own screens
         return False
     if u.field_app_only is not None:                      # the per-login override beats the groups
         return bool(u.field_app_only)

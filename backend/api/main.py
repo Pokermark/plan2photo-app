@@ -10,6 +10,7 @@ Auth (Phase 3):
 """
 from __future__ import annotations
 
+import re
 import hmac
 import os
 import secrets
@@ -231,7 +232,20 @@ def subcontractor_guard(request: Request, p: P) -> None:
         raise HTTPException(403, "Subcontractor logins can only use the subcontractor portal and Team Chat")
 
 
-v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep), Depends(subcontractor_guard), Depends(field_only_guard)])
+TESTER_ALLOWED = re.compile(
+    r"^/v1/(renders(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|projects|preferences(/\d+)?)|ai/confirm)$")
+
+
+def tester_guard(request: Request, p: P) -> None:
+    """v8.30.0: a tester login (outside designer / realtor) may ONLY use the rendering feature and its own tester endpoints.
+    Everything else under /v1 - jobs, costing, accounting, employees, time clock, chat, Ask AI, setup, security, exports -
+    is refused here even if a route forgot its permission check."""
+    if getattr(p, "role", "") == "tester" and not TESTER_ALLOWED.match(request.url.path.rstrip("/") or "/"):
+        raise HTTPException(403, "Tester logins can only use the rendering feature")
+
+
+v1 = APIRouter(prefix="/v1", dependencies=[Depends(principal_dep), Depends(subcontractor_guard), Depends(field_only_guard),
+                                          Depends(tester_guard)])
 auth_router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
 # ----------------------------------------------------------------------------- role-based field stripping
@@ -396,6 +410,8 @@ def auth_logout(request: Request, response: Response, db: DB,
 def auth_me(p: P, db: DB):
     out = auth.describe(p)
     out["company"] = ops.serialize_company(db.get(m.Company, p.company_id)) if p.company_id else None
+    if getattr(p, "role", "") == "tester":                # v8.30.0: testers never see company details
+        out["company"] = None
     out["employee"] = None
     if p.employee_id:
         e = db.get(m.Employee, p.employee_id)
@@ -1628,8 +1644,23 @@ async def renders_revise(render_id: int, p: P, db: DB, actor: ACTOR, changes: An
         data = await f.read(render_reference.MAX_PDF_BYTES + 1)
         if data:
             items.append((f.filename or "picture", data))
-    return await run_in_threadpool(render_reference.revise_draft, db, p, actor[0], render_id, changes=changes or "", files=items,
-                                   provider=provider, lang="es" if (lang or "").startswith("es") else "en", channel=actor[1])
+    from ..services import tester_feedback as _tf
+    try:
+        res = await run_in_threadpool(render_reference.revise_draft, db, p, actor[0], render_id, changes=changes or "", files=items,
+                                      provider=provider, lang="es" if (lang or "").startswith("es") else "en", channel=actor[1])
+    except ops.ValidationError as e:
+        db.rollback()
+        _tf.log_edit(db, p, instruction=changes or "(marked-up picture)", source="revise", before_render_id=render_id,
+                     interpreted=str(e), outcome="not_possible", could_not=True, could_not_detail=str(e)[:4000])
+        db.commit()
+        raise
+    cannot = res.get("cannot_build") or []
+    _tf.log_edit(db, p, instruction=(changes or "") + (" (with marked-up picture)" if items else ""), source="revise",
+                 before_render_id=render_id, after_render_id=(res.get("render") or {}).get("id"),
+                 interpreted="; ".join(res.get("changed") or []), outcome="kept", could_not=bool(cannot),
+                 could_not_detail=("Can't build: " + "; ".join(cannot)) if cannot else None)
+    db.commit()
+    return res
 
 
 @v1.post("/renders/{render_id}/edit-preview", tags=["renderings"], dependencies=[_RMAKE],
@@ -1645,8 +1676,20 @@ def renders_edit_preview(render_id: int, body: dict, p: P, db: DB):
     except ops.ValidationError as e:
         db.rollback()
         _ai.log_action(db, p, "revise_render", "failed", str(e)[:2000], {"render_id": render_id})
+        from ..services import tester_feedback as _tf
+        _tf.log_edit(db, p, instruction=text, source="edit_preview", before_render_id=render_id, interpreted=str(e),
+                     outcome="not_possible", could_not=True, could_not_detail=str(e)[:4000])
         db.commit()
         return {"ok": False, "message": str(e)}
+    db.commit()
+    pend = out.get("pending") or {}
+    from ..services import tester_feedback as _tf
+    prm = (db.get(m.AiPendingAction, pend.get("action_id")).params or {}) if pend.get("action_id") else {}
+    _tf.log_edit(db, p, instruction=text, source="edit_preview", action_id=pend.get("action_id"), before_render_id=render_id,
+                 interpreted="\\n".join(["Changes:"] + ["- " + x for x in (prm.get("edits") or [])]) if prm.get("edits")
+                 else (pend.get("detail") or pend.get("summary") or ""),
+                 could_not=any(w in (pend.get("detail") or "") for w in ("Not done in this draft", "No se puede en este borrador")),
+                 could_not_detail=(pend.get("detail") if any(w in (pend.get("detail") or "") for w in ("Not done in this draft", "No se puede en este borrador")) else None))
     db.commit()
     return {"ok": True, **out}
 
@@ -1677,7 +1720,10 @@ def render_edit_picture(action_id: str, p: P, db: DB):
     if row.status != "pending":
         raise ops.ConflictError(f"That change preview was already {row.status}")
     prm = dict(row.params or {})
+    from ..services import tester_feedback as _tf
+    _tf.check_cap(db, p)                                   # v8.30.0 monthly tester cap
     res = rendering.preview_submit(prm["scene_type"], prm["_spec"])
+    _tf.record_usage(db, p, "preview")
     prm["_preview_sid"] = res["service_job_id"]
     row.params = prm
     _ai.log_action(db, p, "revise_render", "read", f"quick preview picture for draft #{prm.get('render_id')}", {"render_id": prm.get("render_id")}, row.id)
@@ -3412,6 +3458,113 @@ def takeoff_pdf(job_id: int, p: P, db: DB):
 
 app.include_router(auth_router)
 app.include_router(v1)
+
+
+# ----------------------------------------------------------------------------- v8.30.0: tester logins + render feedback loop
+from ..services import tester_feedback as tfb  # noqa: E402
+
+
+def _tf_owner(p: P) -> None:
+    if p.role != "owner":
+        raise HTTPException(403, "Only an owner can manage testers and approve render defaults")
+
+
+@v1.get("/tester/me", tags=["testers"], summary="v8.30.0: tester login - own monthly render cap and usage")
+def tester_me(p: P, db: DB):
+    return tfb.cap_status(db, p)
+
+
+@v1.get("/tester/projects", tags=["testers"], summary="v8.30.0: tester login - ONLY this tester's own private projects")
+def tester_projects(p: P, db: DB):
+    return tfb.list_projects(db, p)
+
+
+@v1.post("/tester/projects", tags=["testers"], status_code=201,
+         summary="v8.30.0: tester login - 'Name your project': make a new private project (name, project_type)")
+def tester_project_create(body: dict, p: P, db: DB):
+    b = body or {}
+    return tfb.create_project(db, p, str(b.get("name") or ""), str(b.get("project_type") or "residential"))
+
+
+@v1.get("/tester/preferences", tags=["testers"],
+        summary="v8.30.0: my personal render preferences (fixes I kept asking for, applied to my own new drafts)")
+def tester_prefs(p: P, db: DB):
+    return {"preferences": tfb.my_preferences(db, p)}
+
+
+@v1.patch("/tester/preferences/{pref_id}", tags=["testers"], summary="v8.30.0: turn one of my personal preferences on / off")
+def tester_pref_set(pref_id: int, body: dict, p: P, db: DB):
+    return tfb.set_preference(db, p, pref_id, bool((body or {}).get("enabled", True)))
+
+
+@v1.get("/render-feedback/testers", tags=["testers"], summary="OWNER: tester logins with cap and this month's usage")
+def rf_testers(p: P, db: DB):
+    _tf_owner(p)
+    return tfb.list_testers(db, p)
+
+
+@v1.post("/render-feedback/testers", tags=["testers"], status_code=201,
+         summary="OWNER: create a tester login (email, name, password optional - generated if blank, monthly_cap default 30)")
+def rf_tester_create(body: dict, p: P, db: DB, actor: ACTOR):
+    _tf_owner(p)
+    b = body or {}
+    return tfb.create_tester(db, p, actor[0], email=str(b.get("email") or ""), name=str(b.get("name") or ""),
+                             password=b.get("password") or None, monthly_cap=b.get("monthly_cap"), notes=b.get("notes"))
+
+
+@v1.patch("/render-feedback/testers/{user_id}", tags=["testers"],
+          summary="OWNER: change a tester's monthly cap, notes, on/off, name, or set a new password for that tester")
+def rf_tester_update(user_id: int, body: dict, p: P, db: DB, actor: ACTOR):
+    _tf_owner(p)
+    return tfb.update_tester(db, p, actor[0], user_id, body or {})
+
+
+@v1.get("/render-feedback/log", tags=["testers"], summary="OWNER: render change log for the last N days")
+def rf_log(p: P, db: DB, days: int = 7, limit: int = 500, user_id: Optional[int] = None):
+    _tf_owner(p)
+    return tfb.change_log(db, p, days, limit, user_id)
+
+
+@v1.get("/render-feedback/queue", tags=["testers"],
+        summary="OWNER: approval queue - similar fixes grouped across people (status=pending|approved|rejected|all)")
+def rf_queue(p: P, db: DB, status: str = "pending"):
+    _tf_owner(p)
+    return tfb.approval_queue(db, p, status)
+
+
+@v1.post("/render-feedback/queue/decide", tags=["testers"],
+         summary="OWNER: approve / reject a suggested global default (fix_key, decision approved|rejected|pending, note). "
+                 "Approving only records it; nothing changes defaults automatically.")
+def rf_decide(body: dict, p: P, db: DB, actor: ACTOR):
+    _tf_owner(p)
+    b = body or {}
+    return tfb.decide(db, p, actor[0], str(b.get("fix_key") or ""), str(b.get("decision") or ""), b.get("note"))
+
+
+@v1.patch("/render-feedback/approved/{suggestion_id}", tags=["testers"],
+          summary="OWNER: mark an approved default as built into the render defaults (done, note)")
+def rf_engine(suggestion_id: int, body: dict, p: P, db: DB, actor: ACTOR):
+    _tf_owner(p)
+    b = body or {}
+    return tfb.mark_engine_default(db, p, actor[0], suggestion_id, bool(b.get("done", True)), b.get("note"))
+
+
+@v1.get("/render-feedback/approved", tags=["testers"], summary="OWNER: approved global defaults (to turn into engine defaults)")
+def rf_approved(p: P, db: DB):
+    _tf_owner(p)
+    return tfb.approved_defaults(db, p)
+
+
+@v1.get("/render-feedback/summary", tags=["testers"],
+        summary="OWNER: tester summary for the last N days - most common fixes, things the app couldn't do, tester usage vs cap. "
+                "format=json (default) or text (plain text, for the weekly summary).")
+def rf_summary(p: P, db: DB, days: int = 7, format: str = "json"):
+    _tf_owner(p)
+    s = tfb.summary(db, p, days)
+    if str(format).lower() in ("text", "txt", "plain"):
+        return Response(tfb.summary_text(s), media_type="text/plain; charset=utf-8")
+    return s
+
 
 
 # ----------------------------------------------------------------------------- MCP over HTTP (/mcp), API-key protected

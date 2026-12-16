@@ -20,10 +20,18 @@ from . import operations as ops
 from . import render_params as rp
 from . import rendering
 
-RENDER_ROLES = ("owner", "pm", "superintendent")
+RENDER_ROLES = ("owner", "pm", "superintendent", "tester")   # v8.30.0: testers use the Rendering tab edits (route guard limits them to rendering)
 
 
-def _job(db, cid: int, a: dict) -> m.Job:
+def _job(db, cid: int, a: dict, p=None) -> m.Job:
+    job = _job_any(db, cid, a)
+    if p is not None:                                   # v8.30.0 tester isolation
+        from . import tester_feedback
+        tester_feedback.check_job_access(db, p, job.id)
+    return job
+
+
+def _job_any(db, cid: int, a: dict) -> m.Job:
     if a.get("job_id"):
         return ops.get_job(db, cid, int(a["job_id"]))
     text = str(a.get("job") or "").strip().lower()
@@ -71,7 +79,7 @@ def _validate_remote(raw: dict, scene: str, opts: dict) -> None:
 
 
 def _prepare(db, p, a) -> dict:
-    job = _job(db, p.company_id, a)
+    job = _job(db, p.company_id, a, p)
     raw = rendering._raw_presets()
     scene = str(a.get("scene_type") or "")
     norm = rp.normalize(raw, scene, a.get("options") or {})
@@ -106,7 +114,7 @@ def x_render_draft(db, p, provider, a):
 def d_custom_render(db, p, a):
     """Layer 3 (v8.26.1): a request for something the render service can't build goes to Chief of Staff after Confirm."""
     from . import custom_renders as cr
-    job = _job(db, p.company_id, a)
+    job = _job(db, p.company_id, a, p)
     title = str(a.get("title") or "").strip()[:200]
     if not title:
         raise ops.ValidationError("Say what needs to be rendered (title)")
@@ -140,9 +148,9 @@ def x_custom_render(db, p, provider, a):
 
 def _draft_for(db, p, a) -> m.RenderJob:
     if a.get("render_id"):
-        r = rendering._get(db, p.company_id, int(a["render_id"]))
+        r = rendering._get_for(db, p, int(a["render_id"]))
     else:
-        job = _job(db, p.company_id, a)
+        job = _job(db, p.company_id, a, p)
         r = db.scalar(select(m.RenderJob).where(m.RenderJob.company_id == p.company_id, m.RenderJob.job_id == job.id,
                                                 m.RenderJob.stage == "draft").order_by(m.RenderJob.id.desc()))
         if r is None:
