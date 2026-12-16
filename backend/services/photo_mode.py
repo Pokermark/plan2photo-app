@@ -408,13 +408,13 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
         return {"steps": steps, "note": ""}
     draft_cost = round(PRICE_PER_IMAGE * att, 4) if r.cost_usd else 0.0
     steps.append({"step": "draft", "outcome": ("kept the best of " + str(att) + " tries") if att > 1 else "first try",
-                  "tries": att, "cost_usd": draft_cost})
+                  "tries": att, "cost_usd": PRICE_PER_IMAGE if r.cost_usd else 0.0})
     if att > 1:
-        steps.append({"step": "retries", "outcome": ch.get("retry_stopped") and ("stopped: " + str(ch.get("retry_stopped"))) or (str(att - 1) + " retry" + ("s" if att > 2 else "")),
+        steps.append({"step": "retries", "outcome": ch.get("retry_stopped") and ("stopped: " + str(ch.get("retry_stopped"))) or (str(att - 1) + (" retries" if att > 2 else " retry")),
                       "cost_usd": round(PRICE_PER_IMAGE * (att - 1), 4) if r.cost_usd else 0.0})
     oc = ch.get("openings")
     if isinstance(oc, dict):
-        out = "passed" if oc.get("ok") else "flagged: " + "; ".join(ch.get("issues_before_restore") or ch.get("issues") or [])
+        out = "passed" if (oc.get("ok") and not ch.get("issues_before_restore")) else "flagged: " + "; ".join(ch.get("issues_before_restore") or ch.get("issues") or [])
         if oc.get("lost_unconfirmed"):
             out += " (a possible missing opening was re-checked close up and found still there)"
         steps.append({"step": "window/door check", "outcome": out, "cost_usd": 0.0})
@@ -425,7 +425,7 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
     if sp:
         n = 1 + (1 if ch.get("shrub_pass_2") else 0)
         steps.append({"step": "round-shrub pass", "outcome": sp + (("; second pass: " + str(ch.get("shrub_pass_2"))) if ch.get("shrub_pass_2") else ""),
-                      "cost_usd": round(PRICE_PER_IMAGE * (n if sp in ("done", "rejected") or ch.get("shrub_pass_2") else 0), 4)})
+                      "cost_usd": round(PRICE_PER_IMAGE * (1 if sp in ("done", "rejected") else 0) + PRICE_PER_IMAGE * (1 if ch.get("shrub_pass_2") in ("done", "rejected") else 0), 4)})
     npnt = ch.get("neutral_paint")
     if isinstance(npnt, dict):
         if npnt.get("applied"):
@@ -436,7 +436,7 @@ def pipeline_status(r: pm.PhotoEdit) -> dict:
     rs = ch.get("openings_restored")
     if rs:
         steps.append({"step": "opening restore", "outcome": rs, "cost_usd": 0.0})
-        steps.append({"step": "re-check after restore", "outcome": ("passed" if isinstance(oc, dict) and oc.get("ok") else "still flagged") if "restored" in str(rs) else "not needed", "cost_usd": 0.0})
+        steps.append({"step": "re-check after restore", "outcome": ("passed" if isinstance(oc, dict) and not oc.get("lost") and not any(x.get("from") == "window" and x.get("to") == "door" for x in oc.get("changed") or []) else "still flagged") + (" (other notes: " + "; ".join(ch.get("issues") or []) + ")" if ch.get("issues") else "") if "restored" in str(rs) else "not needed", "cost_usd": 0.0})
     notes = []
     if att > 1:
         notes.append("retried the edit to keep the house and camera the same")
