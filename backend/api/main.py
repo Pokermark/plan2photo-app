@@ -317,7 +317,7 @@ def health():
             "ocr_engine": ocr.tesseract_info(), "vision_provider": vc["provider"] if vc else None}
 
 
-# ----------------------------------------------------------------------------- v8.53.0: testers / outside logins get no Calhoun name,
+# ----------------------------------------------------------------------------- v8.54.0: testers / outside logins get no Calhoun name,
 # logo file reference or hidden company-screen text in the page and the files it loads.
 LOCKED_OUT_ROLES = ("tester", "customer")
 _LOCKED_OUT_HTML = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Plan2Photo</title></head><body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>Plan2Photo&#8482;</h1><p>This sign-in does not have access to this app.</p><p><a href="/" id="lockedSignOut">Sign out</a></p><script>document.getElementById("lockedSignOut").onclick=function(e){e.preventDefault();fetch("/v1/auth/logout",{method:"POST",credentials:"same-origin"}).then(function(){location.href="/";});};</script></body></html>'
@@ -435,7 +435,7 @@ async def outside_branding_filter(request: Request, call_next):
     if role is None:
         return await call_next(request)
     if role in LOCKED_OUT_ROLES and request.method in ("GET", "HEAD"):
-        # v8.53.0 (Mark): testers and customers get no Contractor Ops pages for now, Field included. Plan2Photo becomes a
+        # v8.54.0 (Mark): testers and customers get no Contractor Ops pages for now, Field included. Plan2Photo becomes a
         # separate app. Neutral page, no company name.
         return Response(_LOCKED_OUT_HTML, status_code=403, media_type="text/html",
                         headers={"Cache-Control": "no-store", "Vary": "Cookie"})
@@ -3825,6 +3825,11 @@ async def _static_no_cache(request, call_next):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
+
+# v8.54.0: Plan2Photo app mode (APP_MODE=plan2photo on its own Railway service). Outermost middleware; a no-op otherwise.
+from . import plan2photo as _p2p  # noqa: E402
+app.include_router(_p2p.router)
+app.middleware("http")(_p2p.middleware)
 
 if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

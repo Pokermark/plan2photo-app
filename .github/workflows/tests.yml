@@ -1,0 +1,23 @@
+name: tests
+# v8.54.0: the full suite guards the Contractor Ops service (APP_MODE unset) and the Plan2Photo app mode
+# (tests/test_v854_plan2photo_app.py) on every push and pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pip install -r requirements-dev.txt
+      - name: Contractor Ops suite (APP_MODE unset)
+        env:
+          APP_MODE: ""
+        run: python -m pytest -q

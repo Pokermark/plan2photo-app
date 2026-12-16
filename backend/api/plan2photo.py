@@ -1,0 +1,331 @@
+"""v8.54.0: Plan2Photo(TM) as its own app - the same code base run as a separate Railway service with APP_MODE=plan2photo.
+
+In that mode the service serves ONLY Rendering, Photo mode and Plan from photos, with its own sign-in, sign-up and password
+reset pages, its own database (the service's own DATABASE_URL) and no Contractor Ops screens, Field app, company names or
+logos. Accounts are tester or customer logins only; both use the tester rights (rendering endpoints and their own private
+projects - see TESTER_ALLOWED in main.py). A customer is a tester login whose profile notes say "plan2photo:customer".
+
+When APP_MODE is not "plan2photo" (the Contractor Ops service) nothing here changes any response: the middleware passes
+every request straight through and the /signin, /signup, /reset, /terms and /v1/p2p routes answer 404.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import secrets
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+log = logging.getLogger("plan2photo")
+BRAND = "Plan2Photo\u2122"
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+ACCOUNT_ROLE = "tester"
+KINDS = ("tester", "customer")
+PUBLIC_PATHS = ("/signin", "/signup", "/reset", "/terms", "/privacy", "/health", "/favicon.ico")
+ASSET_PREFIXES = ("/icons/",)
+TEXT_TYPES = (".js", ".css", ".webmanifest", ".html")
+BLOCKED_PREFIXES = ("/field", "/eula", "/docs", "/redoc", "/openapi.json", "/mcp", "/calhoun", "/launch")
+
+
+def enabled() -> bool:
+    return (os.environ.get("APP_MODE") or "").strip().lower() == "plan2photo"
+
+
+def signup_cap() -> int:
+    try:
+        return max(0, int(os.environ.get("PLAN2PHOTO_SIGNUP_CAP", "3")))
+    except ValueError:
+        return 3
+
+
+def signup_open() -> bool:
+    return (os.environ.get("PLAN2PHOTO_SIGNUP", "open") or "open").strip().lower() != "closed"
+
+
+# ----------------------------------------------------------------------------- pages
+CSS = """body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f6f2ea;color:#1b2333}
+header{background:#002366;color:#fff;padding:14px 20px;font-weight:700;font-size:20px}
+main{max-width:420px;margin:40px auto;padding:0 16px}
+.card{background:#fff;border-radius:12px;padding:24px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+h1{font-size:22px;margin:0 0 6px}p.sub{margin:0 0 18px;color:#555;font-size:14px}
+label{display:block;font-size:14px;margin:12px 0 4px}input,select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px}
+button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;background:#002366;color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.msg{margin-top:12px;font-size:14px;color:#a12}.ok{color:#176b2c}.links{margin-top:16px;font-size:14px;display:flex;justify-content:space-between}
+a{color:#002366}footer{text-align:center;font-size:12px;color:#777;margin:28px 0}
+.draft{background:#fff3cd;border:1px solid #e0c36a;padding:10px;border-radius:8px;margin-bottom:16px;font-weight:600}
+.doc{max-width:760px;margin:30px auto;padding:0 16px;line-height:1.5}"""
+
+
+def _page(title: str, body: str, script: str = "", wide: bool = False) -> str:
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            f"<title>{escape(title)} - Plan2Photo</title><link rel=\"icon\" href=\"/icons/icon-192.png\"><style>{CSS}</style></head><body>"
+            f"<header>{BRAND}</header>{body}"
+            "<footer>&copy; Plan2Photo &middot; <a href=\"/terms\">Terms (draft)</a> &middot; <a href=\"/privacy\">Privacy (draft)</a></footer>"
+            f"<script>{script}</script></body></html>")
+
+
+_JS_POST = """async function post(u,b){const r=await fetch(u,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail&&j.detail.message||j.detail||r.statusText);return j}
+const $=s=>document.querySelector(s);function say(t,ok){const m=$("#msg");m.textContent=t;m.className="msg"+(ok?" ok":"")}"""
+
+SIGNIN = _page("Sign in", """<main><div class="card"><h1>Sign in</h1><p class="sub">Turn plans and photos into finished pictures.</p>
+<form id="f"><label>Email<input name="username" type="email" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Sign in</button><div id="msg" class="msg" role="alert"></div></form>
+<div class="links"><a href="/signup">Create an account</a><a href="/reset">Forgot password?</a></div></div></main>""",
+               _JS_POST + """$("#f").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;try{await post("/v1/auth/login",{username:f.username.value,password:f.password.value});location.href="/"}catch(x){say(x.message)}});""")
+
+SIGNUP = _page("Create account", """<main><div class="card"><h1>Create your account</h1><p class="sub">Free to start. New accounts get a small number of renders each month.</p>
+<form id="f"><label>Name<input name="name" autocomplete="name"></label><label>Email<input name="email" type="email" autocomplete="email" required></label>
+<label>Password <small>(at least 8 characters)</small><input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+<label><input name="agree" type="checkbox" required style="width:auto"> I agree to the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a></label>
+<button type="submit">Create account</button><div id="msg" class="msg" role="alert"></div></form>
+<div class="links"><a href="/signin">I already have an account</a></div></div></main>""",
+               _JS_POST + """$("#f").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;try{await post("/v1/p2p/signup",{name:f.name.value,email:f.email.value,password:f.password.value});await post("/v1/auth/login",{username:f.email.value,password:f.password.value});location.href="/"}catch(x){say(x.message)}});""")
+
+RESET = _page("Reset password", """<main><div class="card"><h1 id="t">Reset your password</h1>
+<form id="ask"><p class="sub">Enter your email and we'll send you a link to set a new password.</p><label>Email<input name="email" type="email" required></label><button type="submit">Send reset link</button></form>
+<form id="set" hidden><p class="sub" id="who"></p><label>New password<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+<label>Confirm password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required></label><button type="submit">Set password &amp; sign in</button></form>
+<div id="msg" class="msg" role="alert"></div><div class="links"><a href="/signin">Back to sign in</a></div></div></main>""",
+              _JS_POST + """const tok=new URLSearchParams(location.search).get("token");
+if(tok){$("#ask").hidden=true;$("#set").hidden=false;$("#t").textContent="Set a new password";fetch("/v1/auth/invite-info?token="+encodeURIComponent(tok)).then(r=>r.json()).then(j=>{if(j.valid===false){say("This link has expired or was already used.");$("#set").hidden=true}else $("#who").textContent=j.email||""}).catch(()=>{})}
+$("#ask").addEventListener("submit",async e=>{e.preventDefault();try{const j=await post("/v1/p2p/reset-request",{email:e.target.email.value});say(j.message,true)}catch(x){say(x.message)}});
+$("#set").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;if(f.password.value!==f.confirm.value){say("The passwords don't match.");return}try{await post("/v1/auth/accept-invite",{token:tok,password:f.password.value});location.href="/"}catch(x){say(x.message)}});""")
+
+LOCKED = _page("No access", """<main><div class="card"><h1>This sign-in can't use Plan2Photo</h1><p class="sub">Only Plan2Photo accounts can sign in here.</p>
+<button id="out">Sign out</button></div></main>""",
+               """document.getElementById("out").onclick=function(){fetch("/v1/auth/logout",{method:"POST",credentials:"same-origin"}).then(function(){location.href="/signin"})};""")
+
+DRAFT_NOTE = ("<div class=\"draft\">DRAFT for Mark's review - not legal advice and not yet in effect. "
+              "Names, contact details, governing law and dates must be confirmed before launch.</div>")
+
+TERMS_BODY = """<h1>Plan2Photo&#8482; Terms of Service</h1><p><em>Draft - effective date to be set.</em></p>
+<h2>1. The service</h2><p>Plan2Photo turns floor plans, sketches and photos you upload into rendered or edited pictures ("Outputs"). It uses AI image models; Outputs are illustrations, not construction documents, surveys or appraisals.</p>
+<h2>2. Your account</h2><p>You must give a working email address and keep your password private. You are responsible for activity on your account. One person per account. We may suspend accounts that break these terms.</p>
+<h2>3. Your uploads</h2><p>You keep all rights to what you upload. You confirm you have the right to upload it (for example, you own the photo or the owner allows it). You give us a limited license to store and process your uploads only to provide the service to you.</p>
+<h2>4. Outputs</h2><p>You may use Outputs for your own personal or business purposes, including listings and client presentations. If you use an edited photo of a real property in a listing, follow your local listing rules (many require a "virtually staged" label). Outputs may contain errors in windows, doors, sizes or materials - check them before relying on them.</p>
+<h2>5. Acceptable use</h2><p>Do not upload unlawful content, content you have no right to use, or images of people without their consent. Do not try to break, overload or reverse-engineer the service, or share your account.</p>
+<h2>6. Plans, limits and payment</h2><p>Accounts have a monthly render allowance shown in the app. Paid plans, if offered, will be described before you buy. [Pricing and refund terms to be decided.]</p>
+<h2>7. Availability</h2><p>The service is provided "as is" and may change or be unavailable at times. We are not liable for indirect or consequential losses; our total liability is limited to the amount you paid in the last 12 months. [Liability wording to be reviewed.]</p>
+<h2>8. Ending your account</h2><p>You can stop using the service at any time and ask us to delete your account. We may end the service with notice.</p>
+<h2>9. Changes</h2><p>We may update these terms; we will show the new effective date and tell you of material changes.</p>
+<h2>10. Contact and governing law</h2><p>[Contact email, business name and governing law to be decided.]</p>"""
+
+PRIVACY_BODY = """<h1>Plan2Photo&#8482; Privacy Policy</h1><p><em>Draft - effective date to be set.</em></p>
+<h2>What we collect</h2><ul><li>Account details: your name, email address and a protected (hashed) password.</li><li>What you upload: plans, sketches, photos and instructions, and the pictures we make from them.</li><li>Usage: renders made, monthly allowance used, sign-in times and basic technical logs (browser type, IP address) for security.</li></ul>
+<h2>How we use it</h2><p>To run your account, make your pictures, keep the service secure, count your monthly allowance and answer support requests. We do not sell your personal information.</p>
+<h2>Who processes it</h2><p>Your uploads are sent to AI processing providers only to make your pictures (currently an image-model host and an AI vision provider that checks results). The service is hosted with a cloud hosting provider. [Provider names to be listed before launch.]</p>
+<h2>Who can see your projects</h2><p>Your projects and pictures are private to your account. Other users cannot see them.</p>
+<h2>How long we keep it</h2><p>While your account is open. When you delete your account or ask us to, we delete your uploads and pictures within [30] days, except where the law requires us to keep records.</p>
+<h2>Your choices</h2><p>You can view and download your pictures in the app, and ask us to correct or delete your information.</p>
+<h2>Security</h2><p>Passwords are stored hashed, connections use HTTPS, and access to stored data is limited.</p>
+<h2>Children</h2><p>The service is not for children under 13.</p>
+<h2>Changes and contact</h2><p>We will post changes here with a new effective date. [Contact email to be decided.]</p>"""
+
+
+def legal_page(which: str) -> str:
+    body = TERMS_BODY if which == "terms" else PRIVACY_BODY
+    return _page("Terms" if which == "terms" else "Privacy", f"<div class=\"doc\">{DRAFT_NOTE}{body}</div>")
+
+
+# ----------------------------------------------------------------------------- main app page
+_BRAND_RE = re.compile(r"Contractor\s+Ops", re.I)
+
+
+def main_page() -> str:
+    from . import main as _main
+    html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+    html = _main._outside_index(html)
+    html = _BRAND_RE.sub("Plan2Photo\u2122", html)
+    html = html.replace('href="/manifest.webmanifest"', 'href="/p2p.webmanifest"')
+    return html
+
+
+def neutral_asset(path: str) -> Optional[str]:
+    from . import main as _main
+    f = (FRONTEND_DIR / path.lstrip("/")).resolve()
+    if FRONTEND_DIR.resolve() not in f.parents or not f.is_file():
+        return None
+    return _BRAND_RE.sub("Plan2Photo", _main._neutral_text(f.read_text(encoding="utf-8")))
+
+
+MANIFEST = ('{"name":"Plan2Photo","short_name":"Plan2Photo","start_url":"/","scope":"/","display":"standalone",'
+            '"background_color":"#F6F2EA","theme_color":"#002366","icons":[{"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png"},'
+            '{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png"}]}')
+
+
+def _principal(request: Request):
+    from .. import auth
+    from ..database import SessionLocal
+    token = request.cookies.get(auth.SESSION_COOKIE)
+    if not token:
+        h = request.headers.get("authorization") or ""
+        token = h[7:].strip() if h.lower().startswith("bearer ") else None
+    if not token:
+        return None
+    db = SessionLocal()
+    try:
+        return auth.principal_from_token(db, token)
+    except Exception:
+        return None
+    finally:
+        db.close()
+
+
+def _html(body: str, status: int = 200) -> Response:
+    return HTMLResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+async def middleware(request: Request, call_next):
+    if not enabled():
+        return await call_next(request)
+    path = request.url.path
+    if path.startswith("/v1/"):
+        if path.startswith(("/v1/auth/", "/v1/p2p/")):
+            return await call_next(request)
+        pr = _principal(request)
+        if pr is None or getattr(pr, "role", "") != ACCOUNT_ROLE:
+            return Response('{"detail":"Plan2Photo accounts only"}', status_code=403 if pr else 401, media_type="application/json")
+        return await call_next(request)
+    if request.method not in ("GET", "HEAD"):
+        return Response(status_code=405)
+    if path in ("/signin", "/signin/"):
+        return _html(SIGNIN)
+    if path in ("/signup", "/signup/"):
+        return _html(SIGNUP)
+    if path in ("/reset", "/reset/"):
+        return _html(RESET)
+    if path in ("/terms", "/privacy"):
+        return _html(legal_page(path.strip("/")))
+    if path == "/health":
+        return await call_next(request)
+    if path == "/p2p.webmanifest":
+        return Response(MANIFEST, media_type="application/manifest+json")
+    if path.startswith(BLOCKED_PREFIXES) or path in ("/sw.js", "/field-sw.js", "/manifest.webmanifest"):
+        return Response("Not found", status_code=404, media_type="text/plain")
+    if path.startswith(ASSET_PREFIXES):
+        return await call_next(request)
+    pr = _principal(request)
+    if pr is None:
+        if path in ("/", "/index.html"):
+            return RedirectResponse("/signin", status_code=302)
+        if path.endswith(TEXT_TYPES):
+            return Response("Sign in first", status_code=401, media_type="text/plain")
+        return Response(status_code=404)
+    if getattr(pr, "role", "") != ACCOUNT_ROLE:
+        return _html(LOCKED, 403)
+    if path in ("/", "/index.html"):
+        return _html(main_page())
+    if path.endswith(TEXT_TYPES):
+        body = neutral_asset(path)
+        if body is None:
+            return Response(status_code=404)
+        mt = "text/css" if path.endswith(".css") else ("text/html" if path.endswith(".html") else "application/javascript")
+        return Response(body, media_type=mt, headers={"Cache-Control": "no-cache"})
+    return await call_next(request)
+
+
+# ----------------------------------------------------------------------------- API
+router = APIRouter(prefix="/v1/p2p", tags=["plan2photo"])
+
+
+class SignupBody(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+    name: str = Field(default="", max_length=120)
+
+
+class ResetBody(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+
+
+def _need_mode():
+    if not enabled():
+        raise HTTPException(404, "Not found")
+
+
+def account_company(db):
+    """The Plan2Photo service has its own database; its accounts belong to one 'Plan2Photo' company row."""
+    from .. import models as m
+    c = db.scalar(select(m.Company).where(m.Company.name == "Plan2Photo"))
+    if c is None:
+        c = db.scalar(select(m.Company).order_by(m.Company.id))
+    if c is None:
+        c = m.Company(name="Plan2Photo", state="MS", settings={})
+        db.add(c)
+        db.flush()
+    return c
+
+
+def create_account(db, *, email: str, password: Optional[str], name: str = "", kind: str = "customer",
+                   monthly_cap: Optional[int] = None, password_hash: Optional[str] = None, actor: str = "plan2photo signup"):
+    """One tester or customer login (tester rights). password_hash is for the migration (keeps the same password)."""
+    from .. import auth
+    from .. import models as m
+    if kind not in KINDS:
+        raise ValueError("kind must be tester or customer")
+    c = account_company(db)
+    uname = (email or "").strip().lower()
+    if db.scalar(select(m.UserAccount).where(m.UserAccount.username == uname)) is not None:
+        raise ValueError("An account with that email already exists")
+    u = auth.create_user(db, c.id, username=uname, password=password or secrets.token_urlsafe(18), role=ACCOUNT_ROLE,
+                         display_name=name or "", actor=actor, channel="web")
+    if password_hash:
+        u.password_hash = password_hash
+    u.must_change_credentials = False
+    cap = signup_cap() if monthly_cap is None else int(monthly_cap)
+    db.add(m.TesterProfile(user_id=u.id, company_id=c.id, monthly_cap=cap, notes="plan2photo:" + kind, created_by=actor[:120]))
+    db.flush()
+    return u
+
+
+@router.post("/signup", status_code=201, summary="Plan2Photo: create a customer account (APP_MODE=plan2photo only)")
+def signup(body: SignupBody):
+    _need_mode()
+    if not signup_open():
+        raise HTTPException(403, "Sign-ups are closed right now")
+    from ..database import SessionLocal
+    db = SessionLocal()
+    try:
+        try:
+            u = create_account(db, email=body.email, password=body.password, name=body.name, kind="customer")
+        except ValueError as exc:
+            raise HTTPException(409 if "exists" in str(exc) else 422, str(exc))
+        except Exception as exc:                     # password policy and email checks raise their own errors
+            raise HTTPException(422, str(exc))
+        db.commit()
+        return {"ok": True, "email": u.username, "kind": "customer", "monthly_cap": signup_cap()}
+    finally:
+        db.close()
+
+
+@router.post("/reset-request", summary="Plan2Photo: ask for a password reset link (same answer whether or not the email exists)")
+def reset_request(body: ResetBody):
+    _need_mode()
+    from .. import models as m
+    from ..database import SessionLocal
+    from ..services import invites as inv_svc
+    msg = "If that email has an account, a reset link is on its way."
+    db = SessionLocal()
+    try:
+        u = db.scalar(select(m.UserAccount).where(m.UserAccount.username == body.email.strip().lower()))
+        if u is not None and u.role == ACCOUNT_ROLE and u.active:
+            token = secrets.token_urlsafe(32)
+            db.add(m.UserInvite(company_id=u.company_id, user_id=u.id, email=u.username, display_name=u.display_name or "",
+                                role=u.role, kind="reset", token_hash=inv_svc.hash_token(token), assigned_job_ids_json="[]",
+                                vendor_name="", created_by_user_id=None,
+                                expires_at=datetime.now(timezone.utc) + inv_svc.invite_ttl()))
+            db.commit()
+            # Email delivery is not set up yet (Mark decides the sender). The link is never logged or returned.
+            log.info("plan2photo reset link created for an account; email delivery not configured")
+        return {"ok": True, "message": msg, "email_delivery": "not configured"}
+    finally:
+        db.close()
