@@ -1083,3 +1083,9 @@ tr.bid-prop-sub td{border-top:1px solid var(--line);font-weight:600}tr.bid-prop-
   .pcmprowlab{grid-column:1 / -1;margin-top:4px}
 }
 
+.pcmp .pcmphead small,.pcmp .pcmpcell figcaption,.pcmp .pcmprowlab{text-transform:none!important;letter-spacing:normal!important}
+@media (max-width:600px){
+  .pcmpgrid{grid-template-columns:repeat(var(--pcmp-cols,3),minmax(0,1fr));overflow-x:visible;gap:6px}
+  .pcmphead b{font-size:.85rem}
+  .pcmphead small,.pcmpcell figcaption{font-size:.68rem;overflow-wrap:anywhere}
+}
