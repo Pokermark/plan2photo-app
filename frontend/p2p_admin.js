@@ -36,18 +36,36 @@
     }
   }
 
+  // v8.69.0: "Try it free" counts (previews, unique visitors, cap hits) from the Plan2Photo service, one line per day.
+  async function loadTryStats() {
+    const t = document.getElementById("p2pAccounts"); if (!t || !isStaff()) return;
+    let box = document.getElementById("p2pTryStats");
+    if (!box) { box = document.createElement("div"); box.id = "p2pTryStats"; box.className = "muted"; box.style.marginTop = ".75rem"; t.insertAdjacentElement("afterend", box); }
+    try {
+      const d = await api("/v1/plan2photo-admin/try-stats");
+      const c = d.config || {}, days = (d.days || []).slice(0, 7);
+      const line = x => esc(x.day) + ": " + x.previews + " previews, " + x.unique_visitors + " visitors, " + x.cap_hits + " cap hits" +
+        (x.avg_render_seconds ? ", avg " + x.avg_render_seconds + " s" : "");
+      box.innerHTML = "<strong>Try it free</strong> (daily cap " + esc(String(c.daily_cap)) + ", " + esc(String(c.per_visitor_day)) + " per visitor): " +
+        (days.length ? days.map(line).join(" &middot; ") : "no previews yet");
+    } catch (e) {
+      box.textContent = "Try it free counts: " + (e.message || "not available");
+    }
+  }
+
   function setup() {
     const p = panel(); if (!p) return;
     if (!isStaff()) { p.hidden = true; return; }
     p.hidden = false;
     loadAccounts();
+    loadTryStats();
   }
 
   document.addEventListener("click", async ev => {
     const b = ev.target.closest && ev.target.closest("#p2pInviteBtn, #p2pRefresh, [data-p2plink], [data-p2pactive]");
     if (!b) return;
     try {
-      if (b.id === "p2pRefresh") { await loadAccounts(); return; }
+      if (b.id === "p2pRefresh") { await loadAccounts(); loadTryStats(); return; }
       if (b.id === "p2pInviteBtn") {
         const email = document.getElementById("p2pEmail").value.trim();
         const kind = document.getElementById("p2pKind").value;

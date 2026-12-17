@@ -29,7 +29,7 @@ BRAND = "Plan2Photo\u2122"
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 ACCOUNT_ROLE = "tester"
 KINDS = ("tester", "customer")
-PUBLIC_PATHS = ("/signin", "/signup", "/reset", "/terms", "/privacy", "/health", "/favicon.ico")
+PUBLIC_PATHS = ("/signin", "/signup", "/reset", "/terms", "/privacy", "/health", "/favicon.ico", "/try")
 ASSET_PREFIXES = ("/icons/", "/p2p-icons/")
 TEXT_TYPES = (".js", ".css", ".webmanifest", ".html")
 BLOCKED_PREFIXES = ("/field", "/eula", "/docs", "/redoc", "/openapi.json", "/mcp", "/calhoun", "/launch")
@@ -80,7 +80,7 @@ SIGNIN = _page("Sign in", """<main><div class="card"><h1>Sign in</h1><p class="s
 <form id="f"><label>Email<input name="username" type="email" autocomplete="username" required></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
 <button type="submit">Sign in</button><div id="msg" class="msg" role="alert"></div></form>
-<div class="links"><a href="/signup">Create an account</a><a href="/reset">Forgot password?</a></div></div></main>""",
+<div class="links"><a href="/signup">Create an account</a><a href="/reset">Forgot password?</a></div><p class="sub" style="margin-top:14px">New here? <a href="/try">Try it free</a> - no account needed.</p></div></main>""",
                _JS_POST + """$("#f").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;try{await post("/v1/auth/login",{username:f.username.value,password:f.password.value});location.href="/"}catch(x){say(x.message)}});""")
 
 SIGNUP = _page("Create account", """<main><div class="card"><h1>Create your account</h1><p class="sub">Free to start. New accounts get a small number of renders each month.</p>
@@ -261,6 +261,11 @@ async def middleware(request: Request, call_next):
         return _html(legal_page(path.strip("/")))
     if path == "/health":
         return await call_next(request)
+    if path in ("/try", "/try/"):
+        # v8.69.0: public "Try it free" page (no account). Previews are watermarked server-side; see services/try_free.py.
+        from . import try_free as _try
+        _dk, _ik, cookie = _try.visitor(request)
+        return _try.set_cookie(_html(_try.page()), cookie)
     if path == "/p2p.webmanifest":
         return Response(MANIFEST, media_type="application/manifest+json")
     if path == "/sw.js":

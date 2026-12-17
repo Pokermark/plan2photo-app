@@ -3928,6 +3928,10 @@ async def _static_no_cache(request, call_next):
 from . import plan2photo as _p2p  # noqa: E402
 app.include_router(_p2p.router)
 app.include_router(_p2p.staff_router)
+from . import try_free as _p2p_try  # noqa: E402  (v8.69.0 Plan2Photo "Try it free")
+app.include_router(_p2p_try.router)
+app.include_router(_p2p_try.internal_router)
+app.include_router(_p2p_try.staff_router)
 app.middleware("http")(_p2p.middleware)
 
 if FRONTEND_DIR.exists():
