@@ -6,6 +6,16 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.69.0 - Plan2Photo "Try it free" (Dec 16, 2026)
+
+- Plan2Photo has a public page at /try (no account needed). A visitor picks a 3D scene (and an optional color scheme) or uploads a photo of a room or house (virtual staging, remodel or exterior), and gets one preview picture.
+- Previews are 960x540 at 12 samples for 3D scenes (below the 1280x720 / 16-sample draft) and 960 px on the long side for photos. A "Plan2Photo(TM) preview" watermark (diagonal repeating text plus a corner badge) is burned into the pixels on the server. Only the watermarked picture is stored or sent; there is no download button, no clean copy and no full-resolution copy, and right-click saving is discouraged.
+- Previews are deleted about 24 hours after they are made. Visitors are tracked only as salted hashes of the IP address and a device cookie.
+- Limits: 20 previews a day per visitor (per IP and per device), one preview at a time, a short rate limit, and a global daily cap (300 by default). Friendly messages say when to come back, with a link to the waiting list. A hidden honeypot field stops simple bots; uploads are checked for size (10 MB) and type (JPG, PNG, WEBP).
+- After each preview: "Love it? Join the waiting list for release and get the full-quality, unwatermarked version first." with a link to the waiting list.
+- Counts for Mark: previews, unique visitors, cap hits and average render time per day, shown on the Plan2Photo accounts panel in Contractor Ops Setup.
+- Settings (Railway variables on the plan2photo service, all optional): TRY_ENABLED (true), TRY_DAILY_CAP (300), TRY_PER_VISITOR_DAY (20), TRY_WAITLIST_URL (https://plan2photo.com/pricing#waitlist), TRY_PHOTO_ENABLED (true), TRY_HASH_SALT (built-in). Invite-only accounts and closed sign-ups are unchanged.
+
 ## v8.68.0 - Compare paint colors (Dec 16, 2026)
 
 - The Rendering tab has a "Compare paint colors" panel under Make Draft. Pick 2 or 3 paint colors for the walls (brand codes or names like "SW 7029 Agreeable Gray", "BM HC-172", "Behr N520-1", or #RRGGBB), with optional trim colors.

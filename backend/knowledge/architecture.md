@@ -146,6 +146,9 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - labor_burden_settings: fica_pct, futa_suta_pct, workers_comp_pct, gl_insurance_pct, benefits_pct, updated_at | links: company_id -> companies
 - lien_waivers: subcontractor_name, waiver_type, through_date, amount, status, signed_by, signed_date, check_or_ref, notes, created_by, created_at, updated_at | links: company_id -> companies, draw_id -> subcontractor_draws, job_id -> jobs, subcontract_id -> subcontracts
 - menu_security: item_key, group_ids, updated_by, updated_at | links: company_id -> companies
+- p2p_try_days: day, previews, finished, failed, cap_hits, limit_hits, render_seconds
+- p2p_try_previews: token, device_key, ip_key, kind, scene, status, service_job_id, error, image_bytes, width, height, seconds, created_at, finished_at
+- p2p_try_visitor_days: day, key, count
 - paycheck_time: wages, labor_cost | links: company_id -> companies, paycheck_id -> paychecks, timesheet_entry_id -> timesheet_entries
 - paychecks: regular_hours, overtime_hours, time_wages, time_labor_cost, salary, other_pay, other_pay_memo, gross, fit, ss_ee, medicare_ee, ms_wh, other_deductions, net, ss_er, medicare_er, futa, suta... | links: company_id -> companies, employee_id -> employees, run_id -> payroll_runs
 - payroll_runs: period_start, period_end, check_date, frequency, cash_account, status, notes, created_by, finalized_by, finalized_at, created_at | links: company_id -> companies
