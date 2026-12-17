@@ -123,7 +123,7 @@
   }
   function showGrid(g) {
     const cols = g.times.length;
-    let x = '<div class="pcmpgrid" style="--pcmp-cols:' + cols + '"><div class="pcmpcorner"></div>' +
+    let x = '<div class="pcmpgrid pcmpc' + cols + '"><div class="pcmpcorner"></div>' +
       g.time_labels.map((t, j) => '<div class="pcmphead"><b>' + h(t) + '</b><small>' + h(g.sun[j] || "") + "</small></div>").join("");
     g.rows.forEach(r => { x += '<div class="pcmprowlab">' + h(r.color) + "</div>" + r.cells.map(cell).join(""); });
     x += "</div>";
