@@ -146,6 +146,7 @@ Every request is checked on the server with backend/auth.py permissions (Securit
 - labor_burden_settings: fica_pct, futa_suta_pct, workers_comp_pct, gl_insurance_pct, benefits_pct, updated_at | links: company_id -> companies
 - lien_waivers: subcontractor_name, waiver_type, through_date, amount, status, signed_by, signed_date, check_or_ref, notes, created_by, created_at, updated_at | links: company_id -> companies, draw_id -> subcontractor_draws, job_id -> jobs, subcontract_id -> subcontracts
 - menu_security: item_key, group_ids, updated_by, updated_at | links: company_id -> companies
+- p2p_assistant_usage: kind, actor_key, ip_key, created_at
 - p2p_try_days: day, previews, finished, failed, cap_hits, limit_hits, render_seconds
 - p2p_try_guests: device_key, ip_key, user_id, job_id, created_at
 - p2p_try_previews: token, device_key, ip_key, kind, scene, status, service_job_id, error, image_bytes, width, height, seconds, created_at, finished_at
