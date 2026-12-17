@@ -233,7 +233,8 @@ async function load(){
  try{const r=await fetch("/v1/p2p/try/options",{credentials:"same-origin"});const d=await r.json();
   scenes=(d.three_d&&d.three_d.scenes)||[];const s=$("scene");s.innerHTML="";
   if(!d.three_d||!d.three_d.available){s.innerHTML='<option value="">3D scenes are resting - try your photo</option>';}
-  scenes.forEach(x=>{const o=document.createElement("option");o.value=x.key;o.textContent=x.label;s.appendChild(o);});fillSchemes();
+  scenes.forEach(x=>{const o=document.createElement("option");o.value=x.key;o.textContent=x.label;s.appendChild(o);});
+  if(scenes.some(x=>x.key==="exterior_gulf_coast"))s.value="exterior_gulf_coast";fillSchemes();
   const m=$("mode");m.innerHTML="";((d.photo&&d.photo.modes)||[]).forEach(x=>{const o=document.createElement("option");o.value=x.key;o.textContent=x.label;m.appendChild(o);});
   if(d.photo&&!d.photo.available){$("tph").disabled=true;$("tph").title="Photo previews are resting right now";}
   if(!d.enabled){showLimit({detail:"Free previews are paused right now. Join the waiting list and we'll let you know when they're back."});}
@@ -261,4 +262,4 @@ $("fph").onsubmit=async ev=>{ev.preventDefault();msg("");const file=$("photo").f
 document.addEventListener("dragstart",e=>{if(e.target.closest&&e.target.closest(".stage"))e.preventDefault();});
 load();
 })();
-<\/script></body></html>"""
+</script></body></html>"""
