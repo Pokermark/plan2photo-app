@@ -241,7 +241,7 @@ def test_spanish_for_the_new_field_strings_and_division_names():
 
 def test_versions_and_caches():
     from backend import __version__
-    assert __version__ == "8.71.0"
-    assert 'const VERSION = "co-field-v8.71.0"' in (FRONTEND / "field-sw.js").read_text()
-    assert 'const VERSION = "co-shell-v8.71.0"' in (FRONTEND / "sw.js").read_text()
-    assert 'version = "8.71.0"' in (ROOT / "pyproject.toml").read_text()
+    assert __version__ == "8.71.1"
+    assert 'const VERSION = "co-field-v8.71.1"' in (FRONTEND / "field-sw.js").read_text()
+    assert 'const VERSION = "co-shell-v8.71.1"' in (FRONTEND / "sw.js").read_text()
+    assert 'version = "8.71.1"' in (ROOT / "pyproject.toml").read_text()

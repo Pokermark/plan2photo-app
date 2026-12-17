@@ -1,4 +1,4 @@
-"""v8.71.0 Plan2Photo free try = the full app in preview mode (hidden guest login)."""
+"""v8.71.1 Plan2Photo free try = the full app in preview mode (hidden guest login)."""
 import io
 import json
 from pathlib import Path
