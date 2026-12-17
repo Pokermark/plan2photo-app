@@ -24,6 +24,14 @@ BANNER = """<div id="p2pFreeBar" style="position:sticky;top:0;z-index:9999;backg
 var WL=__WLJSON__;
 function hide(){
   document.querySelectorAll('a[href*="download=1"], a.btnlink[href*="/image"], [data-rn="approve"], #pmFull, #pmSave, a[href*="export.json"]').forEach(function(e){e.style.display="none";});
+  // v8.71.1: guests cannot make finals or download, so the on-screen help must not tell them to
+  var FIX=[["If you like it, Approve & make Final.","Look at it as a free, watermarked preview."],
+    [", with a Download button on each picture."," (free previews can't be downloaded or saved)."],
+    ["then Approve & make Final (Full HD). A final only runs from an approved draft.","then look at it. Free previews are lower resolution and watermarked; final, full-resolution pictures are not part of the free preview."],
+    ["Make Draft, then Approve for the final","Make Draft, then look at it"]];
+  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null), n, nodes=[];
+  while((n=w.nextNode())) nodes.push(n);
+  nodes.forEach(function(t){ var v=t.nodeValue; FIX.forEach(function(f){ if(v.indexOf(f[0])>-1) v=v.split(f[0]).join(f[1]); }); if(v!==t.nodeValue) t.nodeValue=v; });
   document.querySelectorAll('a[href]').forEach(function(a){ if(/download/i.test(a.textContent||"") && /\\/(image|plan\\.|grid\\.png)/.test(a.getAttribute("href")||"")) a.style.display="none"; });
 }
 document.addEventListener("DOMContentLoaded",function(){ hide(); new MutationObserver(hide).observe(document.body,{childList:true,subtree:true}); });
@@ -35,7 +43,7 @@ window.fetch=function(input, init){
     if(r.status===429 || r.status===403){ try{ r.clone().json().then(function(j){ if(j && j.free_try){ alert(j.detail); } }).catch(function(){}); }catch(e){} }
     return r; });
 };
-})();<\/script>"""
+})();</script>"""
 
 
 def _cookie_val(device_id: str) -> str:
@@ -148,6 +156,8 @@ async def guard(request: Request, call_next):
         html = p2p.main_page()
         html = html.replace("<body>", "<body>" + bar, 1) if "<body>" in html else bar + html
         return Response(html, media_type="text/html", headers={"Cache-Control": "no-store"})
+    if not path.startswith("/v1/"):
+        return None   # v8.71.1: pages and scripts are served by the Plan2Photo middleware itself
     token = gs.GUEST.set(True)
     try:
         response = await call_next(request)

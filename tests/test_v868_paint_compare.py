@@ -179,11 +179,11 @@ def test_frontend_panel_and_shell():
 def test_version_and_notes():
     from fastapi.testclient import TestClient
     from backend.api.main import app
-    assert __version__ == "8.71.0"
+    assert __version__ == "8.71.1"
     with TestClient(app) as c:
-        assert c.get("/health").json()["version"] == "8.71.0"
-    assert 'version = "8.71.0"' in (ROOT / "pyproject.toml").read_text()
-    assert 'const VERSION = "co-shell-v8.71.0"' in (ROOT / "frontend" / "sw.js").read_text()
+        assert c.get("/health").json()["version"] == "8.71.1"
+    assert 'version = "8.71.1"' in (ROOT / "pyproject.toml").read_text()
+    assert 'const VERSION = "co-shell-v8.71.1"' in (ROOT / "frontend" / "sw.js").read_text()
     assert "## v8.68.0 - Compare paint colors" in (ROOT / "README.md").read_text()
     kb = (ROOT / "backend" / "knowledge" / "readme_features.md").read_text()
     assert "v8.68.0 - Compare paint colors" in kb

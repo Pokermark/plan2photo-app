@@ -125,3 +125,24 @@ def test_signed_in_accounts_unaffected(p2p, monkeypatch):
     assert r.status_code == 200, r.text
     spec = fake.posts[-1]["spec"]
     assert (spec["resolution_x"], spec["resolution_y"]) == (1280, 720)
+
+
+def test_guest_can_load_app_scripts_and_styles(p2p, monkeypatch):
+    FakeRender(monkeypatch)
+    _guest(p2p)
+    html = p2p.get("/").text
+    import re
+    srcs = set(re.findall(r'<script src="(/[^"]+)"', html)) | set(re.findall(r'<link[^>]+href="(/[^"]+\.css)"', html))
+    assert "/app.js" in srcs
+    for s in sorted(srcs):
+        assert p2p.get(s).status_code == 200, s
+
+
+def test_guest_banner_script_closes_properly(p2p, monkeypatch):
+    """v8.71.1: a literal backslash-slash before the closing script tag left the banner script open, so the page never started."""
+    FakeRender(monkeypatch)
+    _guest(p2p)
+    html = p2p.get("/").text
+    assert "<\/script>" not in html
+    assert "Free preview" in html
+    assert "guests cannot make finals" in html
