@@ -30,7 +30,7 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 ACCOUNT_ROLE = "tester"
 KINDS = ("tester", "customer")
 PUBLIC_PATHS = ("/signin", "/signup", "/reset", "/terms", "/privacy", "/health", "/favicon.ico", "/try")
-ASSET_PREFIXES = ("/icons/", "/p2p-icons/")
+ASSET_PREFIXES = ("/icons/", "/p2p-icons/", "/p2p-catalog/")
 TEXT_TYPES = (".js", ".css", ".webmanifest", ".html")
 BLOCKED_PREFIXES = ("/field", "/eula", "/docs", "/redoc", "/openapi.json", "/mcp", "/calhoun", "/launch")
 
@@ -186,7 +186,7 @@ def main_page() -> str:
     html = html.replace('href="/icons/icon-192.png"', 'href="/p2p-icons/apple-touch-180.png"')
     html = html.replace('href="/icons/icon-512.png"', 'href="/p2p-icons/icon-512.png"')
     # Plan2Photo accounts all have the "tester" role; customer accounts are labelled "Customer" on the chip.
-    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>' + '<link rel="stylesheet" href="/p2p_assistant.css"><script src="/p2p_assistant.js"></script>'   # v8.61.0: tester polish (Plan2Photo only)
+    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>' + '<link rel="stylesheet" href="/p2p_catalog.css"><script src="/p2p_catalog.js"><\/script><link rel="stylesheet" href="/p2p_assistant.css"><script src="/p2p_assistant.js"></script>'   # v8.61.0: tester polish (Plan2Photo only)
     html = html.replace("</body>", polish + "</body>", 1) if "</body>" in html else html + polish
     return html
 
@@ -320,6 +320,14 @@ def _p2p_only() -> None:
 
 
 router = APIRouter(prefix="/v1/p2p", tags=["plan2photo"], include_in_schema=False, dependencies=[Depends(_p2p_only)])
+
+
+@router.get("/catalog")
+def get_visual_catalog(category: Optional[str] = None, scene: Optional[str] = None, q: Optional[str] = None):
+    """Visual Asset Catalog metadata and thumbnail paths (available on Plan2Photo and /try)."""
+    from ..services import p2p_catalog as _cat
+    return _cat.get_catalog(category=category, scene=scene, q=q)
+
 
 
 class SignupBody(BaseModel):
