@@ -813,7 +813,7 @@
   window.addEventListener("co:refs", () => { fillJobs(); if (Array.isArray(S.jobs) && S.jobs.length) showJobsMsg(""); else loadJobsWithRetry(); if (jobSel.value) loadJob(); });
   window.addEventListener("co:signed-in", () => { setTimeout(() => { if (document.body.dataset.tab === "rendering") loadJobsWithRetry(); }, 0); });
 
-  $("#rnAskAi").addEventListener("click", () => { const b = $("#askAiBtn"); if (b) b.click(); });   // back-and-forth with the assistant, right from this tab
+  $("#rnAskAi").addEventListener("click", () => { if (window.P2PAssistant && window.P2PAssistant.open) { window.P2PAssistant.open(); return; } const b = $("#askAiBtn"); if (b) b.click(); });   // back-and-forth with the assistant, right from this tab
   root.addEventListener("input", ev => { if (ev.target.id === "rnRevText") R.revText = ev.target.value; });
   root.addEventListener("change", ev => { if (ev.target.id === "rnRevFile") { R.revFile = ev.target.files[0] || null; $("#rnRevPicked").textContent = R.revFile ? R.revFile.name : ""; ev.target.value = ""; } });
   jobSel.addEventListener("change", () => { localStorage.setItem("co.rnjob", jobSel.value); R.current = null; R.cleared = false; updateButtons(); loadJob(); });
@@ -833,7 +833,7 @@
     ["#rnNewClient", "#rnNewAddr"].forEach(id => { const l = $(id).closest("label"); if (l) l.hidden = true; });
     $("#rnNewCancel").hidden = true;
     $("#rnNewSave").textContent = "Create project";
-    const ai = $("#rnAskAi"); if (ai) ai.hidden = true;
+    const ai = $("#rnAskAi"); if (ai && !window.P2PAssistant) ai.hidden = true;
     const bar = document.createElement("div");
     bar.id = "testerBar"; bar.className = "testerbar";
     bar.innerHTML = '<span id="testerUsage" class="fine" role="status"></span><details id="testerPrefs"><summary>My preferences</summary>' +
@@ -870,7 +870,61 @@
     resetSideScroll();
   }
   window.addEventListener("co:tab", ev => { if (ev.detail === "rendering") enter(); else clearTimeout(R.timer); });
-  window.CoRendering = { enter, reload: loadJob };
+  function getState() {
+    const active = (R.renders || []).find(r => r.id === R.current) || (R.renders || []).find(r => r.stage === "draft" && r.status === "succeeded") || null;
+    return {
+      scene_type: sceneSel.value || "",
+      options: collect(),
+      job_id: jobSel.value ? +jobSel.value : null,
+      active_render_id: active ? active.id : null,
+      active_render_status: active ? active.status : "",
+      active_render_scene_label: active ? (active.scene_label || active.scene_type || "") : "",
+    };
+  }
+  async function applySettings(sceneType, options, paintPicks, note) {
+    if (!R.opts || !R.opts.ok) await loadOptions();
+    if (sceneType && [...sceneSel.options].some(o => o.value === sceneType) && sceneSel.value !== sceneType) {
+      sceneSel.value = sceneType;
+      localStorage.setItem("co.rnscene", sceneType);
+      R.scheme = ""; R.style = ""; R.kind = "";
+      renderFields();
+    }
+    const merged = Object.assign({}, collect(), options || {});
+    renderFields(merged);
+    if (paintPicks && typeof paintPicks === "object") {
+      Object.keys(paintPicks).forEach(k => {
+        const box = fieldsBox.querySelector('.pntbox[data-pnt="' + k + '"]');
+        if (box && paintPicks[k]) paintPick(box, paintPicks[k]);
+      });
+    }
+    if (note && $("#rnNoteIn")) $("#rnNoteIn").value = String(note).slice(0, 300);
+    Object.keys(options || {}).forEach(k => {
+      const fld = fieldsBox.querySelector('[data-f="' + k + '"]');
+      const wrap = fld && fld.closest(".rnfield");
+      if (wrap) {
+        wrap.classList.add("p2p-ai-flash");
+        setTimeout(() => wrap.classList.remove("p2p-ai-flash"), 2200);
+      }
+    });
+    updateButtons();
+    return getState();
+  }
+  async function ensureProjectAndDraft() {
+    if (!jobSel.value) {
+      if (jobType && !jobType.value.trim()) jobType.value = "My Design";
+      updateButtons();
+    }
+    if (draftBtn.disabled) return { ok: false, reason: $("#rnNeed").textContent || "Pick or name a project first." };
+    draftBtn.click();
+    return { ok: true };
+  }
+  async function approveFinal(renderId) {
+    const res = await api("/v1/renders/" + encodeURIComponent(renderId) + "/approve", { method: "POST" });
+    toast("Final started");
+    await loadJob();
+    return res;
+  }
+  window.CoRendering = { enter, reload: loadJob, getState, applySettings, makeDraft: ensureProjectAndDraft, approveFinal };
   // Opened directly on #rendering (refresh, installed app, bookmark): the tab event fired before this file loaded.
   if (document.body.dataset.tab === "rendering" || location.hash === "#rendering") enter();
 })();

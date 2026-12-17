@@ -1,0 +1,406 @@
+/* Plan2Photo(TM) AI Design Assistant */
+.p2p-ai-flash {
+  outline: 2px solid #002366 !important;
+  outline-offset: 2px;
+  border-radius: 8px;
+  background: #eef3ff !important;
+  transition: background 0.4s ease, outline-color 0.4s ease;
+}
+
+#p2pAiFab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 10040;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #002366;
+  color: #fff;
+  font: 600 15px/1 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 35, 102, 0.28);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+#p2pAiFab:hover {
+  background: #001a4d;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(0, 35, 102, 0.34);
+}
+#p2pAiFab .p2p-ai-spark {
+  font-size: 16px;
+  color: #ffd666;
+}
+#p2pAiFab[hidden] { display: none !important; }
+
+#p2pAiDrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 420px;
+  max-width: 100vw;
+  z-index: 10050;
+  display: flex;
+  flex-direction: column;
+  background: #f6f2ea;
+  color: #1b2333;
+  border-left: 1px solid #d9d2c5;
+  box-shadow: -8px 0 32px rgba(15, 23, 42, 0.18);
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  transform: translateX(105%);
+  transition: transform 0.22s ease;
+}
+#p2pAiDrawer.open {
+  transform: translateX(0);
+}
+
+.p2p-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #002366;
+  color: #fff;
+  flex-shrink: 0;
+}
+.p2p-ai-head-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.p2p-ai-head-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.p2p-ai-head-title span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.p2p-ai-close {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.p2p-ai-close:hover { background: rgba(255, 255, 255, 0.22); }
+
+.p2p-ai-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #fff;
+  border-bottom: 1px solid #e5dfd3;
+  font-size: 12px;
+  color: #475569;
+  flex-shrink: 0;
+}
+.p2p-ai-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #002366;
+  font-weight: 600;
+  font-size: 12px;
+}
+.p2p-ai-pill.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.p2p-ai-pill.full {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.p2p-ai-log {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.p2p-ai-welcome {
+  background: #fff;
+  border: 1px solid #e2dbce;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #1b2333;
+}
+.p2p-ai-welcome p { margin: 0 0 10px; }
+.p2p-ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.p2p-ai-chip {
+  border: 1px solid #c7d4ee;
+  background: #f5f8ff;
+  color: #002366;
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+.p2p-ai-chip:hover { background: #e3ecff; }
+
+.p2p-ai-msg {
+  max-width: 92%;
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.p2p-ai-msg.user {
+  align-self: flex-end;
+  background: #002366;
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+.p2p-ai-msg.assistant {
+  align-self: flex-start;
+  background: #fff;
+  color: #1b2333;
+  border: 1px solid #e2dbce;
+  border-bottom-left-radius: 4px;
+}
+.p2p-ai-msg.error {
+  align-self: stretch;
+  max-width: 100%;
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.p2p-ai-card {
+  align-self: stretch;
+  background: #fff;
+  border: 1px solid #d7e2f5;
+  border-left: 4px solid #176b2c;
+  border-radius: 10px;
+  padding: 11px 12px;
+  font-size: 13px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+.p2p-ai-card-h {
+  font-weight: 700;
+  color: #176b2c;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.p2p-ai-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.p2p-ai-tag {
+  background: #f1f5f9;
+  border: 1px solid #dbe4f0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: #1e293b;
+}
+.p2p-ai-tag b { color: #002366; }
+
+.p2p-ai-card.final-guard {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  border-left: 4px solid #b45309;
+}
+.p2p-ai-card.final-guard .p2p-ai-card-h {
+  color: #92400e;
+}
+.p2p-ai-card.free-notice {
+  background: #f5f8ff;
+  border-color: #93b4f5;
+  border-left: 4px solid #002366;
+}
+.p2p-ai-card.free-notice .p2p-ai-card-h {
+  color: #002366;
+}
+.p2p-ai-card p {
+  margin: 0 0 9px;
+  line-height: 1.4;
+  color: #334155;
+}
+.p2p-ai-card-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.p2p-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1b2333;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.p2p-ai-btn:hover { background: #f1f5f9; }
+.p2p-ai-btn.primary {
+  background: #002366;
+  border-color: #002366;
+  color: #fff;
+}
+.p2p-ai-btn.primary:hover { background: #001a4d; }
+.p2p-ai-btn.amber {
+  background: #b45309;
+  border-color: #b45309;
+  color: #fff;
+}
+.p2p-ai-btn.amber:hover { background: #92400e; }
+.p2p-ai-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.p2p-ai-form {
+  padding: 10px 12px 12px;
+  background: #fff;
+  border-top: 1px solid #e5dfd3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.p2p-ai-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.p2p-ai-input {
+  flex: 1 1 auto;
+  min-height: 44px;
+  max-height: 110px;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font: 14px/1.35 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: #1b2333;
+  background: #fff;
+}
+.p2p-ai-input:focus {
+  outline: 2px solid #002366;
+  outline-offset: -1px;
+}
+
+.p2p-ai-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #c7d4ee;
+  background: #f5f8ff;
+  color: #002366;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.p2p-ai-mic svg { width: 16px; height: 16px; }
+.p2p-ai-mic:hover { background: #e3ecff; }
+.p2p-ai-mic.listening {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+  animation: p2pAiPulse 1.2s infinite;
+}
+@keyframes p2pAiPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
+  50% { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0); }
+}
+
+.p2p-ai-send {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 0;
+  background: #002366;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.p2p-ai-send:hover { background: #001a4d; }
+.p2p-ai-send:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.p2p-ai-foot {
+  font-size: 11.5px;
+  color: #64748b;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  #p2pAiFab {
+    right: 12px;
+    bottom: 14px;
+    padding: 11px 15px;
+    font-size: 14px;
+  }
+  #p2pAiDrawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    height: 85dvh;
+    border-left: 0;
+    border-top: 1px solid #d9d2c5;
+    border-radius: 16px 16px 0 0;
+    transform: translateY(105%);
+  }
+  #p2pAiDrawer.open {
+    transform: translateY(0);
+  }
+  .p2p-ai-head {
+    border-radius: 16px 16px 0 0;
+  }
+}

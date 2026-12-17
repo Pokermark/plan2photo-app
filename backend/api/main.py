@@ -3937,6 +3937,8 @@ from . import try_free as _p2p_try  # noqa: E402  (v8.69.0 Plan2Photo "Try it fr
 app.include_router(_p2p_try.router)
 app.include_router(_p2p_try.internal_router)
 app.include_router(_p2p_try.staff_router)
+from . import p2p_assistant as _p2p_ai  # noqa: E402  (Plan2Photo AI design assistant)
+app.include_router(_p2p_ai.router)
 app.middleware("http")(_p2p.middleware)
 
 if FRONTEND_DIR.exists():
