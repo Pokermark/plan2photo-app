@@ -145,6 +145,10 @@ def configured() -> bool:
 
 def _call(method: str, path: str, payload: Optional[dict] = None) -> dict:
     """One HTTP call to the RunPod Model API. The key comes only from the environment and is never logged or returned."""
+    if method == "POST" and path == "run":
+        from .try_guest import GUEST as _G, shrink_photo_body as _shrink   # v8.71.0: free-try guests get preview size only
+        if _G.get():
+            payload = _shrink(payload)
     headers = {"Authorization": "Bearer " + os.environ.get("RUNPOD_API_KEY", ""), "User-Agent": "contractor-ops-photo-mode"}
     data = None
     if payload is not None:
@@ -501,6 +505,9 @@ def options() -> dict:
 def _submit(row: pm.PhotoEdit, input_jpeg: bytes) -> None:
     body = {"input": {"prompt": row.prompt, "images": [data_url(input_jpeg)], "size": f"{row.width}*{row.height}",
                       "seed": row.seed, "output_format": "jpeg"}}
+    from .try_guest import GUEST as _G, shrink_photo_body as _shrink   # v8.71.0: free-try guests get preview size only
+    if _G.get():
+        body = _shrink(body)
     res = _call("POST", "run", body)
     sid = str(res.get("id") or "")
     if not sid:

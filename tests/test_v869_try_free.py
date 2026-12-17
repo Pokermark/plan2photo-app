@@ -63,7 +63,7 @@ def _finish(c, token, ip="203.0.113.7"):
 
 
 def test_try_page_is_public_branded_and_has_waitlist_cta(p2p):
-    r = p2p.get("/try")
+    r = p2p.get("/try/simple")
     assert r.status_code == 200 and "Plan2Photo" in r.text and "p2p_try_id" in r.headers.get("set-cookie", "")
     low = r.text.lower()
     for bad in ("calhoun", "sean parker", "hobbs", "contractor ops"):
@@ -79,7 +79,7 @@ def test_try_page_is_public_branded_and_has_waitlist_cta(p2p):
 
 def test_waitlist_url_is_configurable(p2p, monkeypatch):
     monkeypatch.setenv("TRY_WAITLIST_URL", "https://example.com/wait")
-    assert "https://example.com/wait" in p2p.get("/try").text
+    assert "https://example.com/wait" in p2p.get("/try/simple").text
     assert p2p.get("/v1/p2p/try/options").json()["waitlist_url"] == "https://example.com/wait"
 
 
@@ -269,13 +269,13 @@ def test_contractor_ops_unchanged(client, monkeypatch):
 
 
 def test_free_preview_transparency_notice(p2p):
-    t = p2p.get("/try").text
+    t = p2p.get("/try/simple").text
     assert t.count('class="freeinfo') == 3 and 'id="freeNotice"' in t
-    for phrase in ("The free try offers a simpler set of choices than the full app",
-                   "960&times;540 for 3D scenes, up to 960 pixels on the long side for photos",
+    for phrase in ("try every feature of the full Plan2Photo&trade; app with no account",
+                   "960&times;540 for 3D renderings, up to 960 pixels on the long side for photo edits",
                    "full-resolution 3D finals in the app are 1920&times;1080",
                    "watermarked, have no download or save button, and are deleted after 24 hours",
                    "join the waiting list for release"):
         assert t.count(phrase) == 3, phrase
-    assert "try every feature" not in t.lower() and "can't be downloaded or saved" not in t
+    assert "simpler set of choices" not in t.lower() and "can't be downloaded or saved" not in t
     assert "download=" not in t and ">Download" not in t

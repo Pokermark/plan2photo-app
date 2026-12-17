@@ -94,6 +94,10 @@ def configured() -> bool:
 
 def _call(method: str, path: str, payload: Optional[dict] = None, raw: bool = False, timeout: int = HTTP_TIMEOUT):
     """One HTTP call to the render service: returns parsed JSON, or (bytes, mime) when raw. The only network call here."""
+    if method == "POST" and path == "/v1/renders":
+        from .try_guest import GUEST as _G, shrink_render_payload as _shrink   # v8.71.0: free-try guests get preview size only
+        if _G.get():
+            payload = _shrink(payload)
     headers = {"X-API-Key": os.environ.get("ARCH_RENDER_API_KEY", "")}
     data = None
     if payload is not None:
@@ -433,6 +437,9 @@ def _submit(db: Session, p, actor: str, channel: str, *, job: m.Job, scene_type:
             raw: dict, note: Optional[str], draft: Optional[m.RenderJob] = None, spec_override: Optional[dict] = None,
             revision_of: Optional[int] = None, edits: Optional[list] = None) -> m.RenderJob:
     spec = spec_override if spec_override is not None else stage_spec(raw, scene_type, opts, stage)
+    from .try_guest import GUEST as _G, shrink_render_payload as _shrink   # v8.71.0: free-try guests get preview size only
+    if _G.get():
+        spec = _shrink({"spec": spec})["spec"]
     res = _call("POST", "/v1/renders", {"scene_type": scene_type, "spec": spec, "sync": False})
     r = m.RenderJob(company_id=p.company_id, job_id=job.id, stage=stage, draft_id=draft.id if draft else None, scene_type=scene_type,
                     options=opts, spec=spec, note=(note or "").strip()[:300] or None, service_job_id=str(res.get("job_id") or ""),

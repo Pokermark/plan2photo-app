@@ -173,6 +173,11 @@ def principal_dep(request: Request, db: DB,
     if token:
         p = auth.principal_from_token(db, token)
         if p is not None:
+            if request.cookies.get("p2p_try_guest"):
+                # v8.71.0: free-try guest logins render at preview size (set here, in the endpoint's own thread)
+                from ..services import try_guest as _tg
+                if _tg.is_guest_user(db, getattr(p, "user_id", None)):
+                    _tg.GUEST.set(True)
             if requested is not None and int(requested) != p.company_id:
                 raise HTTPException(403, "Your login belongs to a different company")
             return p

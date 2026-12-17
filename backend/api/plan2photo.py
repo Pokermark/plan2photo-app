@@ -242,6 +242,10 @@ async def middleware(request: Request, call_next):
     if path.startswith("/v1/"):
         if path.startswith(("/v1/auth/", "/v1/p2p/")):
             return await call_next(request)
+        from . import try_guest as _tg   # v8.71.0: free-try guest safeguards
+        guarded = await _tg.guard(request, call_next)
+        if guarded is not None:
+            return guarded
         pr = _principal(request)
         if pr is None or getattr(pr, "role", "") != ACCOUNT_ROLE:
             return Response('{"detail":"Plan2Photo accounts only"}', status_code=403 if pr else 401, media_type="application/json")
@@ -262,10 +266,18 @@ async def middleware(request: Request, call_next):
     if path == "/health":
         return await call_next(request)
     if path in ("/try", "/try/"):
-        # v8.69.0: public "Try it free" page (no account). Previews are watermarked server-side; see services/try_free.py.
+        # v8.71.0: "Try it free" opens the FULL Plan2Photo app for a hidden guest login, in preview mode (see api/try_guest.py).
+        from . import try_guest as _tg
+        return _tg.open_try(request)
+    if path in ("/try/simple", "/try/simple/"):
         from . import try_free as _try
         _dk, _ik, cookie = _try.visitor(request)
         return _try.set_cookie(_html(_try.page()), cookie)
+    if path.startswith("/v1/") or request.method in ("GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"):
+        from . import try_guest as _tg
+        guarded = await _tg.guard(request, call_next)
+        if guarded is not None:
+            return guarded
     if path == "/p2p.webmanifest":
         return Response(MANIFEST, media_type="application/manifest+json")
     if path == "/sw.js":
@@ -448,8 +460,8 @@ def _account_rows(db) -> list[dict]:
     from .. import models as m
     out = []
     for prof in db.scalars(select(m.TesterProfile)).all():
-        if not (prof.notes or "").startswith("plan2photo:"):
-            continue
+        if not (prof.notes or "").startswith("plan2photo:") or (prof.notes or "").startswith("plan2photo:tryguest"):
+            continue   # v8.71.0: hidden free-try guest logins are not accounts
         u = db.get(m.UserAccount, prof.user_id)
         if u is None:
             continue

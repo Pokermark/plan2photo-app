@@ -75,6 +75,7 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
         from . import photo_models  # noqa: F401  (v8.31.0 Photo mode table)
         from . import plan_models  # noqa: F401  (v8.43.0 Plan from photos table)
         from . import try_models  # noqa: F401  (v8.69.0 Plan2Photo Try it free tables)
+        from . import try_guest_models  # noqa: F401  (v8.71.0 Plan2Photo free-try guest logins)
         Base.metadata.create_all(_engine)
         run_startup_migrations(_engine)
         add_missing_columns(_engine)

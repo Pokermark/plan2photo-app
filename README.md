@@ -6,6 +6,14 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.71.0 - Free try opens the full Plan2Photo app in preview mode (Dec 16, 2026)
+
+- /try now opens the same Plan2Photo app invited accounts use, for a hidden guest login tied to the visitor's device (no account needed): Rendering with every option and paint-brand colors, plan / sketch / PDF upload, Plan from photos, Compare colors, plain-language edits and revisions, and Photo mode with its color picker.
+- Free safeguards for guests: every 3D render is made at 960x540 / 12 samples and Photo mode at up to 960 px on the long side; every picture a guest can open is watermarked on the server; download links are served inline and saving is refused; full-resolution finals and custom render requests handled by our team are not part of the free preview.
+- Each new preview, including a plan upload or a reference upload, counts toward 20 a day per visitor and the 300-a-day global cap; Compare colors counts each picture it makes. One preview at a time, a short rate limit, and uploads up to 15 MB per request.
+- Guest logins and their work are deleted about 24 hours after the guest was created. Guest logins are not shown in the staff account list.
+- The notice on /try (banner) and on /try/simple now says visitors can try every feature of the full app.
+
 ## v8.70.0 - Free preview transparency notice (Dec 16, 2026)
 
 - The Plan2Photo /try page shows a clear notice near the top and under the "Make my free preview" button in both the 3D scene and photo forms: free previews offer a simpler set of choices than the full app, are lower resolution (960x540 for 3D scenes, up to 960 pixels on the long side for photos; full-resolution 3D finals in the app are 1920x1080), are watermarked, have no download or save button, and are deleted after 24 hours, with a link to the waiting list for release.

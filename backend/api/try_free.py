@@ -190,7 +190,7 @@ textarea{min-height:64px;resize:vertical}
 <main>
 <section class="hero"><h1>Try Plan2Photo&trade; free</h1>
 <p>Pick a 3D scene or upload a photo of a room or house and get a free preview. No account needed.</p></section>
-<p class="freeinfo" id="freeNotice"><strong>Free preview:</strong> try our 3D scenes and photo edits with no account. The free try offers a simpler set of choices than the full app. Free previews are lower resolution (960&times;540 for 3D scenes, up to 960 pixels on the long side for photos), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
+<p class="freeinfo" id="freeNotice"><strong>Free preview:</strong> try every feature of the full Plan2Photo&trade; app with no account. Free previews are lower resolution (960&times;540 for 3D renderings, up to 960 pixels on the long side for photo edits), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. Full-resolution finals and custom render requests handled by our team aren't part of the free preview. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
 <div class="grid">
 <div class="card">
 <div class="tabs" role="tablist"><button type="button" role="tab" id="t3d" aria-selected="true">3D scene</button><button type="button" role="tab" id="tph" aria-selected="false">Your photo</button></div>
@@ -199,7 +199,7 @@ textarea{min-height:64px;resize:vertical}
 <label for="scheme">Color scheme</label><select id="scheme" name="scheme"><option value="">Designer's pick</option></select>
 <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="go" type="submit">Make my free preview</button>
-<p class="freeinfo small2"><strong>Free preview:</strong> try our 3D scenes and photo edits with no account. The free try offers a simpler set of choices than the full app. Free previews are lower resolution (960&times;540 for 3D scenes, up to 960 pixels on the long side for photos), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
+<p class="freeinfo small2"><strong>Free preview:</strong> try every feature of the full Plan2Photo&trade; app with no account. Free previews are lower resolution (960&times;540 for 3D renderings, up to 960 pixels on the long side for photo edits), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. Full-resolution finals and custom render requests handled by our team aren't part of the free preview. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
 </form>
 <form id="fph" autocomplete="off" hidden>
 <label for="photo">Photo of a room or house (JPG, PNG or WEBP, up to 10 MB)</label><input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp">
@@ -207,7 +207,7 @@ textarea{min-height:64px;resize:vertical}
 <label for="instr">Describe it (optional)</label><textarea id="instr" name="instructions" maxlength="400" placeholder="e.g. modern furniture, gray sofa, warm light"></textarea>
 <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="go" type="submit">Make my free preview</button>
-<p class="freeinfo small2"><strong>Free preview:</strong> try our 3D scenes and photo edits with no account. The free try offers a simpler set of choices than the full app. Free previews are lower resolution (960&times;540 for 3D scenes, up to 960 pixels on the long side for photos), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
+<p class="freeinfo small2"><strong>Free preview:</strong> try every feature of the full Plan2Photo&trade; app with no account. Free previews are lower resolution (960&times;540 for 3D renderings, up to 960 pixels on the long side for photo edits), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. Full-resolution finals and custom render requests handled by our team aren't part of the free preview. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
 </form>
 <div class="small" id="left">Up to __PER__ free previews a day.</div>
 <div class="msg" id="msg"></div>
