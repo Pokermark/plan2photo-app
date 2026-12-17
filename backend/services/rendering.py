@@ -312,6 +312,10 @@ def clean_options(raw: dict, scene_type: str, opts: Optional[dict]) -> dict:
     for k, v in (opts or {}).items():
         if k in CONTROLLED or v in ("", None) or k == PAINT_KEY:
             continue
+        if k == COMPARE_KEY:                                                      # v8.68.0: Compare colors tag (app-side only)
+            if isinstance(v, dict):
+                out[COMPARE_KEY] = {str(a)[:40]: b for a, b in list(v.items())[:20]}
+            continue
         d = props.get(k)
         if d is None:
             raise ops.ValidationError(f"'{_words(k)}' is not an option for {SCENE_LABELS.get(scene_type, scene_type)}")
@@ -358,11 +362,12 @@ def clean_options(raw: dict, scene_type: str, opts: Optional[dict]) -> dict:
 
 
 PAINT_KEY = "_paint"          # v8.67.0: {color field: "SW 7029 Agreeable Gray"} stored in the draft's options
+COMPARE_KEY = "_compare"      # v8.68.0: Compare colors group / row / time stored in the draft's options
 
 
 def stage_spec(raw: dict, scene_type: str, opts: dict, stage: str) -> dict:
     props = (_scene(raw, scene_type).get("json_schema") or {}).get("properties") or {}
-    return {**{k: v for k, v in opts.items() if k != PAINT_KEY}, **{k: v for k, v in STAGES[stage].items() if k in props}}
+    return {**{k: v for k, v in opts.items() if not str(k).startswith("_")}, **{k: v for k, v in STAGES[stage].items() if k in props}}
 
 
 # ----------------------------------------------------------------------------- render jobs

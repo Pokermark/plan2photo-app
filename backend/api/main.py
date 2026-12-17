@@ -233,7 +233,7 @@ def subcontractor_guard(request: Request, p: P) -> None:
 
 
 TESTER_ALLOWED = re.compile(
-    r"^/v1/(renders(/.*)?|photo-mode(/.*)?|plan-photos(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|need-more|projects|preferences(/\d+)?)|ai/confirm)$")
+    r"^/v1/(renders(/.*)?|paint-colors|paint-compare(/.*)?|photo-mode(/.*)?|plan-photos(/.*)?|render-edits/[^/]+/picture|custom-renders(/.*)?|tester/(me|need-more|projects|preferences(/\d+)?)|ai/confirm)$")
 
 
 def tester_guard(request: Request, p: P) -> None:
@@ -451,7 +451,7 @@ async def outside_branding_filter(request: Request, call_next):
         import re as _re
         body = _re.sub(r'const SHELL = \[.*?\];', 'const SHELL = ["/", "/index.html", "/launch", "/styles.css", "/themes.css", '
                        '"/themes.js", "/i18n.js", "/i18n_dict.js", "/i18n.css", "/app.js", "/offline.js", "/ai_drawer.js", '
-                       '"/rendering.js", "/photo_mode.js", "/plan_photos.js", "/testers.js", "/first_login.js", '
+                       '"/rendering.js", "/photo_mode.js", "/paint_compare.js", "/plan_photos.js", "/testers.js", "/first_login.js", '
                        '"/password_eye.js", "/tabbar.js"];', body, count=1, flags=_re.S)
         return Response(_neutral_text(body), media_type="application/javascript",
                         headers={"Cache-Control": "no-cache", "Vary": "Cookie"})
@@ -1689,6 +1689,41 @@ def paint_colors_search(q: str = "", brand: Optional[str] = None, limit: int = 2
     hit = pc.lookup(q) if q.strip() else None
     return {"ok": True, "query": q, "results": pc.search(q, brand, max(1, min(int(limit or 20), 50))) if q.strip() else [],
             "match": hit, "counts": pc.counts(), "brands": pc.BRANDS, "note": pc.NOTE}
+
+
+@v1.post("/paint-compare/plan", tags=["renderings"], dependencies=[_RVIEW],
+         summary="v8.68.0: Compare paint colors - what a comparison would make (colors x times of day) and whether it fits the draft limit; changes nothing")
+def paint_compare_plan(body: dict, p: P, db: DB):
+    from ..services import paint_compare as pcm
+    b = body or {}
+    return pcm.plan(db, p, job_id=b.get("job_id"), scene_type=str(b.get("scene_type") or ""), colors=b.get("colors"),
+                    times=b.get("times"), front_faces=b.get("front_faces"))
+
+
+@v1.post("/paint-compare", tags=["renderings"], dependencies=[_RMAKE],
+         summary="v8.68.0: Compare paint colors - queue the same view as drafts in 2-3 paint colors at morning, noon and sunset")
+def paint_compare_start(body: dict, p: P, db: DB, actor: ACTOR):
+    from ..services import paint_compare as pcm
+    b = body or {}
+    return pcm.start(db, p, actor[0], actor[1], job_id=b.get("job_id"), scene_type=str(b.get("scene_type") or ""),
+                     colors=b.get("colors"), times=b.get("times"), front_faces=b.get("front_faces"),
+                     options=b.get("options") if isinstance(b.get("options"), dict) else {}, note=b.get("note"))
+
+
+@v1.get("/paint-compare/{group}", tags=["renderings"], dependencies=[_RVIEW],
+        summary="v8.68.0: a color comparison as a grid (rows = colors, columns = times of day), with each draft's status")
+def paint_compare_get(group: str, p: P, db: DB):
+    from ..services import paint_compare as pcm
+    return pcm.grid(db, p, group[:40])
+
+
+@v1.get("/paint-compare/{group}/grid.png", tags=["renderings"], dependencies=[_RVIEW],
+        summary="v8.68.0: the whole color comparison as one labeled picture (PNG); ?download=1 to save it")
+def paint_compare_png(group: str, p: P, db: DB, download: int = 0):
+    from ..services import paint_compare as pcm
+    data = pcm.grid_png(db, p, group[:40])
+    hdr = {"Content-Disposition": f'attachment; filename="color-comparison-{group[:12]}.png"'} if download else {}
+    return Response(content=data, media_type="image/png", headers=hdr)
 
 
 @v1.get("/renders", tags=["renderings"], dependencies=[_RVIEW], summary="A job's renderings (drafts and finals), newest first")

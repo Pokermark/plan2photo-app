@@ -6,6 +6,16 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.68.0 - Compare paint colors (Dec 16, 2026)
+
+- The Rendering tab has a "Compare paint colors" panel under Make Draft. Pick 2 or 3 paint colors for the walls (brand codes or names like "SW 7029 Agreeable Gray", "BM HC-172", "Behr N520-1", or #RRGGBB), with optional trim colors.
+- The app drafts the same view in each color at morning, noon and sunset light (the render service's morning, midday and golden hour presets) and shows a labeled grid: rows are the colors, columns are the times of day, and each picture is labeled like "SW 7029 Agreeable Gray, sunset". "Download the grid" saves the whole comparison as one picture.
+- "Which way does the front of the house face?" (N, NE, E, SE, S, SW, W, NW or Not sure) adds a sun note to each column, worked out from the real sun path at the job site (or the Mississippi Gulf Coast) for today's date, for example "Sun from the west-southwest, 4 degrees up; sun on the front". The render's own sun still uses the render service's standard light for that time of day, because the service has no sun-direction setting yet.
+- Comparisons are drafts only, so they count against the draft limit and never use finals. When a tester's comparison needs more drafts than are left in the 5-hour window, the app says so kindly and offers smaller comparisons that fit (fewer times of day first, then fewer colors) instead of blocking.
+- Works on house and storefront outside views (Exterior - Gulf Coast home, Exterior - Commercial building). Other views show a short note.
+- A note under the panel and the grid says: "Screen colors are close but not exact. Always check a real paint chip before you buy."
+- New endpoints: POST /v1/paint-compare/plan, POST /v1/paint-compare, GET /v1/paint-compare/{group} and GET /v1/paint-compare/{group}/grid.png.
+
 ## v8.67.0 - Paint brand colors (Dec 16, 2026)
 
 - Color fields and plain-language render requests accept paint brand colors: "Sherwin-Williams 7029", "SW 7029", "sherwin williams #5705", "SW Agreeable Gray", "Benjamin Moore HC-172", "BM Revere Pewter", "Behr N520-1". The render uses that color's hex.
