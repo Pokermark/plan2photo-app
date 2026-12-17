@@ -452,7 +452,7 @@ def test_photos_survive_restart(login, env):
 def test_version_health_and_openapi(app_):
     from backend import __version__
     assert __version__ == "8.69.0"
-    assert re.search(r'^version = "8\.68\.0"', (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(), re.M)
+    assert re.search(r'^version = "8\.69\.0"', (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(), re.M)
     with TestClient(app_) as c:
         assert c.get("/health").json()["version"] == "8.69.0"
         spec = app_.openapi()                       # v8.56.0: /openapi.json needs a staff sign-in
