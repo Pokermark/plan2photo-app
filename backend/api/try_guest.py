@@ -27,7 +27,7 @@ function hide(){
   // v8.71.1: guests cannot make finals or download, so the on-screen help must not tell them to
   var FIX=[["If you like it, Approve & make Final.","Look at it as a free, watermarked preview."],
     [", with a Download button on each picture."," (free previews can't be downloaded or saved)."],
-    ["look at it, then Approve & make Final (Full HD). A final only runs from an approved draft.","and look at the result as a free, watermarked preview. Free previews are lower resolution and watermarked; final, full-resolution pictures are not part of the free preview."],
+    ["look at it, then Approve & make Final (Full HD). A final only runs from an approved draft.","and look at the result. Free previews are lower resolution and watermarked; final, full-resolution pictures are not part of the free preview."],
     ["Make Draft, then Approve for the final","Make Draft, then look at it"]];
   var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null), n, nodes=[];
   while((n=w.nextNode())) nodes.push(n);
