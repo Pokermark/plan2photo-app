@@ -183,12 +183,14 @@ textarea{min-height:64px;resize:vertical}
 .cta{display:none;margin-top:16px;background:#002366;color:#fff;border-radius:12px;padding:18px;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .cta p{margin:0;font-size:17px;font-weight:600;max-width:560px}.cta a{background:#fff;color:#002366;text-decoration:none;font-weight:700;padding:11px 18px;border-radius:10px;white-space:nowrap}
 .limit{display:none;margin-top:16px;background:#fff3cd;border:1px solid #e0c36a;border-radius:12px;padding:16px}.limit a{color:#002366;font-weight:700}
+.freeinfo{background:#fff;border:1px solid #c9d3e6;border-left:5px solid #002366;border-radius:10px;padding:12px 16px;margin:0 0 18px;font-size:15px;line-height:1.5;color:#1b2333}.freeinfo.small2{font-size:13px;margin:12px 0 0;padding:10px 12px}
 .note{font-size:12px;color:#6b7280;margin-top:8px}footer{text-align:center;font-size:12px;color:#777;margin:30px 0}footer a{color:#555}
 </style></head><body oncontextmenu="if(event.target.closest&&event.target.closest('.stage'))return false">
 <header><b>Plan2Photo&trade;</b><a href="__WAITLIST__">Join the waiting list</a></header>
 <main>
 <section class="hero"><h1>Try Plan2Photo&trade; free</h1>
-<p>Pick a 3D scene or upload a photo of a room or house and get a free preview in a minute or two. No account needed. Previews are lower resolution and watermarked, and they're deleted after 24 hours.</p></section>
+<p>Pick a 3D scene or upload a photo of a room or house and get a free preview. No account needed.</p></section>
+<p class="freeinfo" id="freeNotice"><strong>Free preview:</strong> try our 3D scenes and photo edits with no account. The free try offers a simpler set of choices than the full app. Free previews are lower resolution (960&times;540 for 3D scenes, up to 960 pixels on the long side for photos), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
 <div class="grid">
 <div class="card">
 <div class="tabs" role="tablist"><button type="button" role="tab" id="t3d" aria-selected="true">3D scene</button><button type="button" role="tab" id="tph" aria-selected="false">Your photo</button></div>
@@ -197,6 +199,7 @@ textarea{min-height:64px;resize:vertical}
 <label for="scheme">Color scheme</label><select id="scheme" name="scheme"><option value="">Designer's pick</option></select>
 <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="go" type="submit">Make my free preview</button>
+<p class="freeinfo small2"><strong>Free preview:</strong> try our 3D scenes and photo edits with no account. The free try offers a simpler set of choices than the full app. Free previews are lower resolution (960&times;540 for 3D scenes, up to 960 pixels on the long side for photos), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
 </form>
 <form id="fph" autocomplete="off" hidden>
 <label for="photo">Photo of a room or house (JPG, PNG or WEBP, up to 10 MB)</label><input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp">
@@ -204,13 +207,14 @@ textarea{min-height:64px;resize:vertical}
 <label for="instr">Describe it (optional)</label><textarea id="instr" name="instructions" maxlength="400" placeholder="e.g. modern furniture, gray sofa, warm light"></textarea>
 <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="go" type="submit">Make my free preview</button>
+<p class="freeinfo small2"><strong>Free preview:</strong> try our 3D scenes and photo edits with no account. The free try offers a simpler set of choices than the full app. Free previews are lower resolution (960&times;540 for 3D scenes, up to 960 pixels on the long side for photos), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
 </form>
 <div class="small" id="left">Up to __PER__ free previews a day.</div>
 <div class="msg" id="msg"></div>
 </div>
 <div>
 <div class="stage" id="stage"><div class="ph">Your preview shows up here.</div></div>
-<div class="note">Free previews are 960&times;540 and watermarked. They can't be downloaded or saved.</div>
+<div class="note">Free previews are lower resolution and watermarked, with no download or save button. They are deleted after 24 hours.</div>
 <div class="cta" id="cta"><p>__CTA__</p><a href="__WAITLIST__" id="ctaLink">Join the waiting list</a></div>
 <div class="limit" id="limit"><div id="limitText"></div><div style="margin-top:8px"><a href="__WAITLIST__">Join the waiting list for release &rarr;</a></div></div>
 </div></div>

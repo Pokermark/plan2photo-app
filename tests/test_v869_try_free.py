@@ -266,3 +266,16 @@ def test_contractor_ops_unchanged(client, monkeypatch):
     assert client.get("/v1/p2p/try/options").status_code in (403, 404)
     assert client.post("/v1/p2p/try/3d", json={"scene_type": "x"}).status_code in (403, 404)
     assert "Join the waiting list" not in client.get("/try").text
+
+
+def test_free_preview_transparency_notice(p2p):
+    t = p2p.get("/try").text
+    assert t.count('class="freeinfo') == 3 and 'id="freeNotice"' in t
+    for phrase in ("The free try offers a simpler set of choices than the full app",
+                   "960&times;540 for 3D scenes, up to 960 pixels on the long side for photos",
+                   "full-resolution 3D finals in the app are 1920&times;1080",
+                   "watermarked, have no download or save button, and are deleted after 24 hours",
+                   "join the waiting list for release"):
+        assert t.count(phrase) == 3, phrase
+    assert "try every feature" not in t.lower() and "can't be downloaded or saved" not in t
+    assert "download=" not in t and ">Download" not in t

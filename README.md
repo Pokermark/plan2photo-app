@@ -6,6 +6,10 @@ In-house contractor management software, built for our own company first and des
 
 > Status: working local build with SAMPLE data. **Proprietary.** See `LICENSE` (placeholder pending attorney review).
 
+## v8.70.0 - Free preview transparency notice (Dec 16, 2026)
+
+- The Plan2Photo /try page shows a clear notice near the top and under the "Make my free preview" button in both the 3D scene and photo forms: free previews offer a simpler set of choices than the full app, are lower resolution (960x540 for 3D scenes, up to 960 pixels on the long side for photos; full-resolution 3D finals in the app are 1920x1080), are watermarked, have no download or save button, and are deleted after 24 hours, with a link to the waiting list for release.
+
 ## v8.69.0 - Plan2Photo "Try it free" (Dec 16, 2026)
 
 - Plan2Photo has a public page at /try (no account needed). A visitor picks a 3D scene (and an optional color scheme) or uploads a photo of a room or house (virtual staging, remodel or exterior), and gets one preview picture.
