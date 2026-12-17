@@ -70,7 +70,7 @@ def test_try_page_is_public_branded_and_has_waitlist_cta(p2p):
         assert bad not in low, bad
     assert "Join the waiting list for release and get the full-quality, unwatermarked version first" in r.text
     assert "https://plan2photo.com/pricing#waitlist" in r.text
-    assert "download" not in low.replace("can't be downloaded", "")       # no download button or link
+    assert "download" not in low.replace("no download or save button", "")       # no download button or link
     assert 'name="website"' in r.text                                     # honeypot
     assert r.text.rstrip().endswith("<" + "/script></body></html>") and ("<" + chr(92) + "/") not in r.text   # page script closed properly
     assert 'href="/try"' in p2p.get("/signin").text                       # sign-in page points newcomers to the free try
