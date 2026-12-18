@@ -362,3 +362,55 @@
     font-size: 12px;
   }
 }
+
+/* Subcategory filter pills */
+.p2p-cat-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 2px 0;
+}
+
+.p2p-cat-subpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d5dce7;
+  background: #f7f9fc;
+  color: #2c3a50;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.p2p-cat-subpill:hover {
+  background: #e9f0fb;
+  border-color: #9bb1d4;
+}
+.p2p-cat-subpill[aria-pressed="true"] {
+  background: #0f3a80;
+  border-color: #0f3a80;
+  color: #ffffff;
+}
+.p2p-cat-subpill-cnt {
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+@media (max-width: 640px) {
+  .p2p-cat-subtabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .p2p-cat-subtabs::-webkit-scrollbar {
+    display: none;
+  }
+}

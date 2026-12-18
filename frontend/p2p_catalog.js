@@ -11,6 +11,7 @@
     categories: [],
     items: [],
     activeCategory: "furniture",
+    activeSubcategory: "",
     query: "",
     sceneOnly: false,
     collapsed: false,
@@ -193,6 +194,7 @@
     var terms = q ? q.split(/\s+/).filter(Boolean) : [];
     return state.items.filter(function (it) {
       if (!q && it.category !== state.activeCategory) return false;
+      if (!q && state.activeSubcategory && it.subcategory !== state.activeSubcategory) return false;
       if (state.sceneOnly && sc && it.scenes && it.scenes.indexOf(sc) === -1) return false;
       if (terms.length) {
         var hay = (
@@ -224,6 +226,40 @@
     }).join("");
     var act = tabsEl.querySelector('[aria-selected="true"]');
     if (act && act.scrollIntoView) act.scrollIntoView({ behavior: "instant", inline: "nearest", block: "nearest" });
+  }
+
+
+  function renderSubtabs() {
+    var box = document.getElementById("p2pCatSubtabs");
+    if (!box) return;
+    if (state.query.trim()) {
+      box.innerHTML = "";
+      box.style.display = "none";
+      return;
+    }
+    var catObj = state.categories.find(function (c) { return c.id === state.activeCategory; });
+    var subs = (catObj && catObj.subcategories) ? catObj.subcategories : [];
+    if (!subs.length) {
+      box.innerHTML = "";
+      box.style.display = "none";
+      return;
+    }
+    box.style.display = "";
+    var totalCount = catObj ? catObj.count : 0;
+    var pills = [
+      '<button type="button" class="p2p-cat-subpill" data-sub="" aria-pressed="' +
+      (state.activeSubcategory === "" ? "true" : "false") + '">All <span class="p2p-cat-subpill-cnt">' +
+      esc(totalCount) + '</span></button>'
+    ];
+    subs.forEach(function (s) {
+      var active = state.activeSubcategory === s.name;
+      pills.push(
+        '<button type="button" class="p2p-cat-subpill" data-sub="' + esc(s.name) +
+        '" aria-pressed="' + (active ? "true" : "false") + '">' +
+        esc(s.name) + ' <span class="p2p-cat-subpill-cnt">' + esc(s.count) + '</span></button>'
+      );
+    });
+    box.innerHTML = pills.join("");
   }
 
   function renderGrid() {
@@ -301,6 +337,7 @@
             '<button type="button" id="p2pCatScope" class="p2p-cat-scope" aria-pressed="false" title="Show only items matching the current scene">This scene only</button>' +
           '</div>' +
         '</div>' +
+        '<div id="p2pCatSubtabs" class="p2p-cat-subtabs" role="group" aria-label="Subcategory filters"></div>' +
         '<div class="p2p-cat-status">' +
           '<span id="p2pCatStatusText"></span>' +
           '<div id="p2pCatChips" class="p2p-cat-chips"></div>' +
@@ -315,11 +352,24 @@
       var tab = ev.target.closest && ev.target.closest(".p2p-cat-tab");
       if (tab) {
         state.activeCategory = tab.dataset.cat;
+        state.activeSubcategory = "";
         state.query = "";
         var si = document.getElementById("p2pCatSearch");
         if (si) si.value = "";
         renderTabs();
+        renderSubtabs();
         renderGrid();
+        var g = document.getElementById("p2pCatGrid");
+        if (g) g.scrollTop = 0;
+        return;
+      }
+      var subpill = ev.target.closest && ev.target.closest(".p2p-cat-subpill");
+      if (subpill) {
+        state.activeSubcategory = subpill.dataset.sub || "";
+        renderSubtabs();
+        renderGrid();
+        var g2 = document.getElementById("p2pCatGrid");
+        if (g2) g2.scrollTop = 0;
         return;
       }
       var card = ev.target.closest && ev.target.closest(".p2p-cat-card");
@@ -345,6 +395,7 @@
       searchIn.addEventListener("input", function () {
         state.query = searchIn.value || "";
         renderTabs();
+        renderSubtabs();
         renderGrid();
       });
     }
@@ -415,6 +466,7 @@
         state.items = data.items || [];
         syncTagsFromNote();
         renderTabs();
+        renderSubtabs();
         renderGrid();
       })
       .catch(function () {});
@@ -422,12 +474,16 @@
 
   // Expose lightweight API for testing / automation
   window.P2PVisualCatalog = {
-    selectCategory: function (catId) {
-      state.activeCategory = catId;
-      state.query = "";
-      var si = document.getElementById("p2pCatSearch");
-      if (si) si.value = "";
+    selectCategory: function (cat) {
+      state.activeCategory = cat;
+      state.activeSubcategory = "";
       renderTabs();
+      renderSubtabs();
+      renderGrid();
+    },
+    selectSubcategory: function (sub) {
+      state.activeSubcategory = sub || "";
+      renderSubtabs();
       renderGrid();
     },
     selectItem: function (itemId) {

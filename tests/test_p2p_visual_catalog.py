@@ -1,4 +1,4 @@
-"""Targeted tests for Plan2Photo Visual Asset Catalog Picker."""
+"""Targeted tests for Plan2Photo Visual Asset Catalog Picker (Wave 1 — 250+ items)."""
 from __future__ import annotations
 
 import pathlib
@@ -18,16 +18,23 @@ def _client(monkeypatch, mode: str = "plan2photo") -> TestClient:
     return TestClient(app)
 
 
-def test_catalog_structure_and_thumbnails_exist():
+def test_catalog_structure_counts_and_thumbnails_exist():
     data = cat_svc.get_catalog()
     assert data["ok"] is True
-    assert data["catalog_total"] >= 90
+    assert data["catalog_total"] >= 250, f"Expected 250+ items, got {data['catalog_total']}"
     assert data["total"] == data["catalog_total"]
 
-    cat_ids = [c["id"] for c in data["categories"]]
-    assert cat_ids == ["furniture", "plants", "kitchen_bath", "lighting", "exterior_finishes"]
+    cats_by_id = {c["id"]: c for c in data["categories"]}
+    assert list(cats_by_id.keys()) == ["furniture", "plants", "kitchen_bath", "lighting", "exterior_finishes"]
+    assert cats_by_id["furniture"]["count"] >= 90
+    assert cats_by_id["kitchen_bath"]["count"] >= 80
+    assert cats_by_id["plants"]["count"] >= 21
+    assert cats_by_id["lighting"]["count"] >= 15
+    assert cats_by_id["exterior_finishes"]["count"] >= 24
+
     for c in data["categories"]:
-        assert c["count"] >= 10, f"Category {c['id']} has too few items: {c['count']}"
+        assert c["subcategories"], f"Category {c['id']} missing subcategories list"
+        assert sum(s["count"] for s in c["subcategories"]) == c["count"]
 
     seen_ids = set()
     for it in data["items"]:
@@ -36,7 +43,8 @@ def test_catalog_structure_and_thumbnails_exist():
         assert it["thumb"].startswith("/p2p-catalog/") and it["thumb"].endswith(".webp")
         disk_path = REPO_ROOT / "frontend" / it["thumb"].lstrip("/")
         assert disk_path.is_file(), f"Missing thumbnail file: {disk_path}"
-        assert disk_path.stat().st_size > 200, f"Thumbnail looks blank/tiny: {disk_path}"
+        sz = disk_path.stat().st_size
+        assert 200 < sz <= 15000, f"Thumbnail out of size budget ({sz} B): {disk_path}"
 
 
 def test_pink_azalea_is_strictly_opt_in_and_off_by_default():
@@ -50,7 +58,7 @@ def test_pink_azalea_is_strictly_opt_in_and_off_by_default():
     assert "off by default" in lp2["subtitle"].lower()
 
 
-def test_catalog_endpoint_filters_and_thumbnail_serving(monkeypatch):
+def test_catalog_endpoint_filters_subcategories_and_thumbnail_serving(monkeypatch):
     client = _client(monkeypatch, "plan2photo")
 
     r = client.get("/v1/p2p/catalog")
@@ -58,23 +66,36 @@ def test_catalog_endpoint_filters_and_thumbnail_serving(monkeypatch):
     body = r.json()
     assert body["ok"] is True
     assert body["total"] == len(cat_svc.ITEMS)
+    assert body["catalog_total"] >= 250
 
     r_furn = client.get("/v1/p2p/catalog?category=furniture")
     assert r_furn.status_code == 200
     furn_items = r_furn.json()["items"]
-    assert len(furn_items) >= 15
+    assert len(furn_items) >= 90
     assert all(it["category"] == "furniture" for it in furn_items)
+
+    r_kb = client.get("/v1/p2p/catalog?category=kitchen_bath")
+    assert r_kb.status_code == 200
+    kb_items = r_kb.json()["items"]
+    assert len(kb_items) >= 80
+    assert all(it["category"] == "kitchen_bath" for it in kb_items)
+
+    r_sub = client.get("/v1/p2p/catalog?category=kitchen_bath&subcategory=Kitchen%20Appliances")
+    assert r_sub.status_code == 200
+    sub_items = r_sub.json()["items"]
+    assert len(sub_items) >= 15
+    assert all(it["subcategory"] == "Kitchen Appliances" for it in sub_items)
 
     r_search = client.get("/v1/p2p/catalog?q=brass")
     assert r_search.status_code == 200
-    assert len(r_search.json()["items"]) >= 3
+    assert len(r_search.json()["items"]) >= 10
 
     r_scene = client.get("/v1/p2p/catalog?scene=interior_bathroom")
     assert r_scene.status_code == 200
     assert all("interior_bathroom" in it["scenes"] for it in r_scene.json()["items"])
 
     # Static thumbnail serving must work without auth redirect (for both auth and /try)
-    sample_thumb = furn_items[0]["thumb"]
+    sample_thumb = kb_items[0]["thumb"]
     r_img = client.get(sample_thumb)
     assert r_img.status_code == 200
     assert "webp" in (r_img.headers.get("content-type") or "").lower()
@@ -87,7 +108,7 @@ def test_catalog_endpoint_blocked_outside_plan2photo_mode(monkeypatch):
     assert r.status_code == 403
 
 
-def test_main_page_and_option_sync_hooks(monkeypatch):
+def test_main_page_and_option_sync_and_subpill_hooks(monkeypatch):
     monkeypatch.setenv("APP_MODE", "plan2photo")
     from backend.api import plan2photo as p2p
     html = p2p.main_page()
@@ -100,6 +121,9 @@ def test_main_page_and_option_sync_hooks(monkeypatch):
     assert "rnNoteIn" in js
     assert "CoRendering" in js and "applySettings" in js
     assert "/v1/p2p/catalog" in js
+    assert "p2pCatSubtabs" in js
+    assert "p2p-cat-subpill" in js
+    assert "selectSubcategory" in js
 
 
 def test_zero_forbidden_brand_mentions():
