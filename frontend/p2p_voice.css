@@ -1,0 +1,83 @@
+/* Plan2Photo™ Push-to-Talk microphone beside prompt / request fields */
+.p2p-voice-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.p2p-voice-field textarea,
+.p2p-voice-field input {
+  width: 100%;
+}
+.p2p-voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.p2p-voice-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #c9b98f;
+  background: #fffaf0;
+  color: #002366;
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.p2p-voice-mic:hover {
+  background: #f3ead6;
+}
+.p2p-voice-mic:focus-visible {
+  outline: 2px solid #002366;
+  outline-offset: 2px;
+}
+.p2p-voice-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.p2p-voice-label {
+  letter-spacing: 0.01em;
+}
+.p2p-voice-mic.listening {
+  background: #002366;
+  border-color: #002366;
+  color: #fffaf0;
+  animation: p2pVoiceBtnPulse 1.2s ease-in-out infinite;
+}
+.p2p-voice-mic.listening .p2p-voice-icon {
+  animation: p2pVoiceMicPulse 0.9s ease-in-out infinite;
+}
+.p2p-voice-status {
+  font-size: 13px;
+  color: #5c6472;
+  line-height: 1.35;
+}
+.p2p-voice-status.live {
+  color: #002366;
+  font-weight: 600;
+}
+.p2p-voice-status.err {
+  color: #8a2a20;
+}
+@keyframes p2pVoiceBtnPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 35, 102, 0.35); }
+  50% { box-shadow: 0 0 0 7px rgba(0, 35, 102, 0); }
+}
+@keyframes p2pVoiceMicPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.82; }
+}
+@media (max-width: 520px) {
+  .p2p-voice-mic { flex: 0 0 auto; }
+  .p2p-voice-status { flex: 1 1 140px; }
+}

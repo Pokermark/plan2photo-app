@@ -158,6 +158,7 @@ def page() -> str:
 TRY_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Try Plan2Photo&trade; free</title><meta name="description" content="See your plan or photo as a photoreal picture - free preview, no account needed.">
 <link rel="icon" href="/p2p-icons/icon-192.png">
+<link rel="stylesheet" href="/p2p_voice.css">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f6f2ea;color:#1b2333}
 header{background:#002366;color:#fff;padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -204,7 +205,7 @@ textarea{min-height:64px;resize:vertical}
 <form id="fph" autocomplete="off" hidden>
 <label for="photo">Photo of a room or house (JPG, PNG or WEBP, up to 10 MB)</label><input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp">
 <label for="mode">What should we do?</label><select id="mode" name="mode"></select>
-<label for="instr">Describe it (optional)</label><textarea id="instr" name="instructions" maxlength="400" placeholder="e.g. modern furniture, gray sofa, warm light"></textarea>
+<label for="instr">Describe it (optional)</label><textarea id="instr" name="instructions" maxlength="400" placeholder="e.g. modern furniture, gray sofa, warm light" data-p2p-voice></textarea>
 <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="go" type="submit">Make my free preview</button>
 <p class="freeinfo small2"><strong>Free preview:</strong> try every feature of the full Plan2Photo&trade; app with no account. Free previews are lower resolution (960&times;540 for 3D renderings, up to 960 pixels on the long side for photo edits), while full-resolution 3D finals in the app are 1920&times;1080. They are watermarked, have no download or save button, and are deleted after 24 hours. Full-resolution finals and custom render requests handled by our team aren't part of the free preview. To get full-quality, unwatermarked renderings you can keep, <a href="__WAITLIST__">join the waiting list for release</a>.</p>
@@ -220,6 +221,7 @@ textarea{min-height:64px;resize:vertical}
 </div></div>
 </main>
 <footer>Plan2Photo&trade; &middot; <a href="/terms">Terms</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/signin">Have an invite? Sign in</a></footer>
+<script src="/p2p_voice.js"></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id);let scenes=[],polling=null;

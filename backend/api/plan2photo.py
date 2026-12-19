@@ -186,7 +186,7 @@ def main_page() -> str:
     html = html.replace('href="/icons/icon-192.png"', 'href="/p2p-icons/apple-touch-180.png"')
     html = html.replace('href="/icons/icon-512.png"', 'href="/p2p-icons/icon-512.png"')
     # Plan2Photo accounts all have the "tester" role; customer accounts are labelled "Customer" on the chip.
-    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>' + '<link rel="stylesheet" href="/p2p_catalog.css"><script src="/p2p_catalog.js"></script><link rel="stylesheet" href="/p2p_assistant.css"><script src="/p2p_assistant.js"></script>'   # v8.61.0: tester polish (Plan2Photo only)
+    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>' + '<link rel="stylesheet" href="/p2p_catalog.css"><script src="/p2p_catalog.js"></script><link rel="stylesheet" href="/p2p_assistant.css"><script src="/p2p_assistant.js"></script>' + '<link rel="stylesheet" href="/p2p_voice.css"><script src="/p2p_voice.js"></script>'   # v8.61.0: tester polish (Plan2Photo only); Push-to-Talk on prompt fields
     html = html.replace("</body>", polish + "</body>", 1) if "</body>" in html else html + polish
     return html
 
@@ -273,6 +273,14 @@ async def middleware(request: Request, call_next):
         from . import try_free as _try
         _dk, _ik, cookie = _try.visitor(request)
         return _try.set_cookie(_html(_try.page()), cookie)
+    if path in ("/p2p_voice.js", "/p2p_voice.css"):
+        # Public so the /try/simple photo prompt can load Push-to-Talk without an account.
+        f = FRONTEND_DIR / path.lstrip("/")
+        if not f.is_file():
+            return Response(status_code=404)
+        body = f.read_text(encoding="utf-8")
+        mt = "text/css" if path.endswith(".css") else "application/javascript"
+        return Response(body, media_type=mt, headers={"Cache-Control": "no-cache"})
     if path.startswith("/v1/") or request.method in ("GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"):
         from . import try_guest as _tg
         guarded = await _tg.guard(request, call_next)
