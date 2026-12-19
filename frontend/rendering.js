@@ -15,6 +15,10 @@
   const secs = s => (s == null ? "" : s < 90 ? Math.round(s) + " s" : (s / 60).toFixed(1) + " min");
   const visible = () => root.classList.contains("active") || root.offsetParent !== null;
   const mayMake = () => can("renders.create");
+  function p2pShareTools(label, url) {
+    if (!window.P2PShare || typeof window.P2PShare.buttonHtml !== "function" || !url) return "";
+    return '<span class="p2p-card-tools">' + window.P2PShare.buttonHtml({ title: label || "Render", url: url, media: url }) + "</span>";
+  }
 
   const isTester = () => !!(S.me && S.me.role === "tester");
   function fillJobs() {
@@ -374,7 +378,7 @@
       h += '<div class="rnacts">';
       if (!f) h += mayMake() ? '<button type="button" class="primary" data-rn="approve" data-id="' + d.id + '">&#10003; Approve &amp; make Final</button>' : "";
       h += '<button type="button" data-rn="reuse" data-id="' + d.id + '">Change options &amp; redo draft</button>';
-      h += '<a class="btnlink" href="' + d.download_url + '">&#8681; Download draft</a></div>';
+      h += '<a class="btnlink" href="' + d.download_url + '">&#8681; Download draft</a>' + p2pShareTools(d.scene_label || "Draft render", d.image_url) + "</div>";
       if (!f) h += '<p class="fine">The Full HD final (1920x1080) only runs after you approve this draft.</p>';
     }
     if (mayMake() && !f && d.status !== "queued" && d.status !== "running") h += '<div class="rnrevise"><label class="rnfield"><span>Changes to make</span><textarea id="rnRevText" rows="2" maxlength="1000" placeholder="e.g. darker roof, add palm trees, make the door red">' + esc(R.revText) + '</textarea></label>' +
@@ -387,6 +391,7 @@
       h += '<div class="rnfinal"><div class="rncur-h"><span class="rntag ok">Final</span> <span class="fine">#' + f.id + " &middot; " +
         '<span>Approved by</span> ' + esc(d.approved_by || f.created_by) + " &middot; " + esc(when(d.approved_at || f.created_at)) + "</span></div>";
       if (f.status === "succeeded") h += pic(f, "rnimg") + '<div class="rnacts"><a class="btnlink primary" href="' + f.download_url + '">&#8681; Download final</a>' +
+        p2pShareTools(d.scene_label || "Final render", f.image_url) +
         (f.photo_id ? '<span class="fine">Saved to Job Photos</span>' : "") + "</div>";
       else if (f.status === "failed") h += '<p class="rnerr">' + esc(f.error || "The render failed") + "</p>";
       else h += progress(f);
@@ -404,7 +409,7 @@
       '<div class="rncard-b"><span class="rntag' + (r.stage === "final" ? " ok" : "") + '">' + (r.stage === "final" ? "Final" : "Draft") + "</span> " +
       '<span class="fine">' + esc(r.width + "x" + r.height) + "</span><br><span>" + esc(r.scene_label) + '</span><br><span class="fine">' + esc(r.created_by) + " &middot; " + esc(when(r.created_at)) +
       (r.render_seconds ? " &middot; " + esc(secs(r.render_seconds)) : "") + "</span>" +
-      (r.status === "succeeded" ? '<br><a href="' + r.download_url + '">&#8681; Download</a>' : "") +
+      (r.status === "succeeded" ? '<br><a href="' + r.download_url + '">&#8681; Download</a>' + p2pShareTools(r.scene_label || (r.stage === "final" ? "Final render" : "Draft render"), r.image_url) : "") +
       (mayMake() ? '<br><button type="button" class="linkbtn danger" data-rn="' + (r.stage === "final" ? "delfinal" : "discard") + '" data-id="' + r.id + '">&#128465; ' +
         (r.stage === "final" ? "Delete final" : "Discard draft") + "</button>" : "") + "</div></div>").join("");
   }
@@ -446,6 +451,7 @@
   });
 
   root.addEventListener("click", async ev => {
+    if (ev.target.closest("[data-p2p-share], .p2p-pop")) return;
     const b = ev.target.closest("[data-rn]"), card = ev.target.closest("[data-pick]");
     if (b && b.dataset.rn === "approve") {
       if (!confirm("Make the Full HD final (1920x1080) from this draft? It takes several minutes on the render service.")) return;

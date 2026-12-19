@@ -124,13 +124,30 @@ def test_main_page_and_option_sync_and_subpill_hooks(monkeypatch):
     assert "p2pCatSubtabs" in js
     assert "p2p-cat-subpill" in js
     assert "selectSubcategory" in js
+    assert "stopPropagation" in js
+    assert "Favorites (" in js
+    assert "Add to Collection" in js
+    assert "+ New Collection" in js
+    assert "https://www.facebook.com/sharer/sharer.php?u=" in js
+    assert "https://twitter.com/intent/tweet?text=" in js
+    assert "https://pinterest.com/pin/create/button/?url=" in js
+    assert "navigator.share" in js
+    assert "Link copied \u2014 paste into Instagram" in js
+    assert "Link copied for Muse" in js
+    assert 'say("Copied!")' in js
+    assert "localStorage" in js
+    assert "/v1/p2p/curation" in js
+    assert "Plan2Photo\u2122" in js
+    assert "\u00ae" not in js
 
 
 def test_zero_forbidden_brand_mentions():
     files = [
         REPO_ROOT / "backend" / "services" / "p2p_catalog.py",
+        REPO_ROOT / "backend" / "services" / "p2p_curation.py",
         REPO_ROOT / "frontend" / "p2p_catalog.js",
         REPO_ROOT / "frontend" / "p2p_catalog.css",
+        REPO_ROOT / "frontend" / "p2p_polish.js",
     ]
     for fp in files:
         txt = fp.read_text(encoding="utf-8")
