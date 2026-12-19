@@ -77,6 +77,7 @@ def init_engine(url: Optional[str] = None, create_tables: bool = True) -> Engine
         from . import try_models  # noqa: F401  (v8.69.0 Plan2Photo Try it free tables)
         from . import try_guest_models  # noqa: F401  (v8.71.0 Plan2Photo free-try guest logins)
         from . import p2p_assistant_models  # noqa: F401  (Plan2Photo AI assistant usage limits)
+        from . import p2p_curation_models  # noqa: F401  (Plan2Photo favorites and room boards)
         Base.metadata.create_all(_engine)
         run_startup_migrations(_engine)
         add_missing_columns(_engine)

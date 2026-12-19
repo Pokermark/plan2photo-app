@@ -25,6 +25,7 @@
   ".p2pcard img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#eee;display:block}",
   ".p2pcard .p2pmeta{padding:6px 8px;font-size:.82rem;flex:1}",
   ".p2pcard a.p2pdl{display:block;text-align:center;padding:7px;background:#0b2545;color:#fff;text-decoration:none;font-size:.88rem}",
+  ".p2p-card-tools{display:flex;gap:6px;padding:0 8px 8px}",
   "#p2pFoot{margin:24px 0 10px;padding:10px;text-align:center;font-size:.85rem;color:#555}",
   "#p2pFoot a{color:#0b2545}",
   ".p2pfilemsg{margin:6px 0;padding:6px 10px;border-radius:8px;background:#fdecea;color:#8a2a20;font-size:.9rem}",
@@ -140,9 +141,11 @@
       });
       var seen = {}; var list = items.filter(function (i) { if (seen[i.img]) return false; seen[i.img] = 1; return true; })
         .sort(function (a, b) { return String(b.t || "").localeCompare(String(a.t || "")); });
-      grid.innerHTML = list.length ? list.map(function (i) { return '<figure class="p2pcard" style="margin:0"><a href="' + esc(i.img) + '" target="_blank" rel="noopener"><img loading="lazy" src="' +
+      grid.innerHTML = list.length ? list.map(function (i) {
+        var tools = (window.P2PShare && window.P2PShare.buttonHtml) ? '<div class="p2p-card-tools">' + window.P2PShare.buttonHtml({ title: i.label, url: i.img, media: i.img }) + "</div>" : "";
+        return '<figure class="p2pcard" style="margin:0"><a href="' + esc(i.img) + '" target="_blank" rel="noopener"><img loading="lazy" src="' +
         esc(i.img) + '" alt="' + esc(i.label) + '"></a><figcaption class="p2pmeta">' + esc(i.label) + '<br><span class="fine">' + esc(when(i.t)) +
-        '</span></figcaption><a class="p2pdl" href="' + esc(i.dl) + '" download>Download</a></figure>'; }).join("")
+        "</span></figcaption>" + tools + '<a class="p2pdl" href="' + esc(i.dl) + '" download>Download</a></figure>'; }).join("")
         : '<p class="fine">Nothing here yet. Your finished drafts, finals and Photo mode pictures will show up here.</p>';
     });
   }

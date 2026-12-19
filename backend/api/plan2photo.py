@@ -329,6 +329,55 @@ def get_visual_catalog(category: Optional[str] = None, subcategory: Optional[str
     return _cat.get_catalog(category=category, subcategory=subcategory, scene=scene, q=q)
 
 
+class CurationCollectionBody(BaseModel):
+    id: str = ""
+    name: str = ""
+    builtin: bool = False
+    item_ids: list[str] = Field(default_factory=list)
+
+
+class CurationBody(BaseModel):
+    favorites: list[str] = Field(default_factory=list)
+    collections: list[CurationCollectionBody] = Field(default_factory=list)
+
+
+def _curation_user(request: Request):
+    """Signed-in Plan2Photo account. 401 with no session, 403 for any other login. Guests count."""
+    p = _principal(request)
+    if p is None or getattr(p, "kind", "") != "user" or not getattr(p, "user_id", None):
+        raise HTTPException(401, "Sign in")
+    if getattr(p, "role", "") != ACCOUNT_ROLE:
+        raise HTTPException(403, "Plan2Photo accounts only")
+    return p
+
+
+@router.get("/curation")
+def get_curation(request: Request):
+    """Favorites and room boards for the signed-in account. 401 when there is no session (use localStorage)."""
+    p = _curation_user(request)
+    from ..database import SessionLocal
+    from ..services import p2p_curation as cur
+    db = SessionLocal()
+    try:
+        return cur.public_view(p.user_id, cur.load(db, p.user_id))
+    finally:
+        db.close()
+
+
+@router.put("/curation")
+def put_curation(body: CurationBody, request: Request):
+    """Replace the signed-in account's favorites and room boards. 401 when signed out."""
+    p = _curation_user(request)
+    from ..database import SessionLocal
+    from ..services import p2p_curation as cur
+    db = SessionLocal()
+    try:
+        saved = cur.save(db, p.user_id, p.company_id, body.model_dump())
+        db.commit()
+        return cur.public_view(p.user_id, saved)
+    finally:
+        db.close()
+
 
 class SignupBody(BaseModel):
     email: str = Field(min_length=5, max_length=200)
