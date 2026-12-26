@@ -1,4 +1,6 @@
 /* Plan2Photo(TM) AI Design Assistant */
+.p2p-ai-voice{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px}
+.p2p-ai-voice select{min-height:40px;flex:1;min-width:140px}
 .p2p-ai-flash {
   outline: 2px solid #002366 !important;
   outline-offset: 2px;

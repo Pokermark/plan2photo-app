@@ -10,6 +10,13 @@
     recognition: null,
     listening: false,
   };
+  try {
+    var saved = JSON.parse(sessionStorage.getItem("p2p-ai-history") || "[]");
+    if (Array.isArray(saved)) state.history = saved.filter(function (m) { return m && (m.role === "user" || m.role === "assistant") && m.content; }).slice(-20);
+  } catch (_) {}
+  function keepHistory() {
+    try { sessionStorage.setItem("p2p-ai-history", JSON.stringify(state.history.slice(-20))); } catch (_) {}
+  }
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -87,6 +94,8 @@
         '<span id="p2pAiModeText">Ask anything or describe finishes to update</span>' +
         '<span class="p2p-ai-pill" id="p2pAiQuota">Ready</span>' +
       '</div>' +
+      '<div class="p2p-ai-voice"><label>Voice <select id="p2pAiVoice" aria-label="Choose a voice"></select></label>' +
+        '<button type="button" class="p2p-ai-btn" id="p2pAiVoicePreview">Preview</button></div>' +
       '<div class="p2p-ai-log" id="p2pAiLog" aria-live="polite">' +
         '<div class="p2p-ai-welcome" id="p2pAiWelcome">' +
           '<p><b>Hi! I\'m your Plan2Photo&#8482; Design Assistant.</b> Tell me the look you want in plain English, ask for color or material ideas, or ask how any feature works. I can update your render controls and run quick Draft previews, and I\'ll always ask before using a Final credit.</p>' +
@@ -132,6 +141,15 @@
     });
 
     setupVoice(qs("#p2pAiMic", drawer), qs("#p2pAiInput", drawer), qs("#p2pAiMicHint", drawer));
+    if (window.P2PVoicePick) window.P2PVoicePick.bind(qs("#p2pAiVoice", drawer), qs("#p2pAiVoicePreview", drawer));
+    if (state.history.length) {
+      var welcome = document.getElementById("p2pAiWelcome");
+      if (welcome) welcome.hidden = true;
+      state.history.forEach(function (m) {
+        if (m.role === "assistant" && /which space are you working on/i.test(m.content)) return;
+        addMessage(m.role, m.content);
+      });
+    }
 
     // Also unhide & wire the inline "Ask the AI assistant" button in the Rendering tab
     var inlineBtn = document.getElementById("rnAskAi");
@@ -154,7 +172,7 @@
         return;
       }
       var rec = new SR();
-      rec.lang = "en-US";
+      rec.lang = (window.i18n && window.i18n.lang && window.i18n.lang() === "es") ? "es-US" : "en-US";
       rec.interimResults = true;
       rec.continuous = false;
       state.recognition = rec;
@@ -384,6 +402,13 @@
       if (thinking) thinking.textContent = res.reply || "Done.";
       state.history.push({ role: "user", content: text });
       state.history.push({ role: "assistant", content: res.reply || "" });
+      keepHistory();
+      if (window.speechSynthesis && res.reply) {
+        var u = new SpeechSynthesisUtterance(res.reply);
+        if (window.P2PVoicePick) window.P2PVoicePick.apply(u);
+        speechSynthesis.cancel();
+        speechSynthesis.speak(u);
+      }
       if (res.usage) updateQuotaUI(res.usage);
       (res.actions || []).forEach(handleAction);
     }).catch(function (err) {

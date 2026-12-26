@@ -1,0 +1,6 @@
+.voicepick{display:inline-flex;align-items:center;gap:6px;font:600 .85rem/1 "DM Sans",system-ui,sans-serif;color:inherit}
+.voicepick select{min-height:40px;max-width:160px;border:1px solid currentColor;background:transparent;color:inherit;padding:0 8px}
+.p2p-ai-voice{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid rgba(212,180,131,.28)}
+.p2p-ai-voice select{min-height:40px;flex:1;min-width:140px}
+.p2p-assistant-voice{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.p2p-assistant-voice select{min-height:40px;flex:1;min-width:140px}
