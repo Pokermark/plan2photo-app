@@ -186,7 +186,7 @@ def main_page() -> str:
     html = html.replace('href="/icons/icon-192.png"', 'href="/p2p-icons/apple-touch-180.png"')
     html = html.replace('href="/icons/icon-512.png"', 'href="/p2p-icons/icon-512.png"')
     # Plan2Photo accounts all have the "tester" role; customer accounts are labelled "Customer" on the chip.
-    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>' + '<link rel="stylesheet" href="/p2p_catalog.css"><script src="/p2p_catalog.js"></script><link rel="stylesheet" href="/p2p_assistant.css"><script src="/p2p_assistant.js"></script>' + '<link rel="stylesheet" href="/p2p_voice.css"><script src="/p2p_voice.js"></script>'   # v8.61.0: tester polish (Plan2Photo only); Push-to-Talk on prompt fields
+    polish = BADGE_JS + '<script src="/p2p_polish.js"></script>' + '<link rel="stylesheet" href="/p2p_catalog.css"><script src="/p2p_catalog.js"></script><link rel="stylesheet" href="/p2p_assistant.css"><link rel="stylesheet" href="/p2p_voice_pick.css"><script src="/p2p_voice_pick.js"></script><script src="/p2p_assistant.js"></script>' + '<link rel="stylesheet" href="/p2p_voice.css"><script src="/p2p_voice.js"></script>'   # v8.61.0: tester polish (Plan2Photo only); Push-to-Talk on prompt fields
     html = html.replace("</body>", polish + "</body>", 1) if "</body>" in html else html + polish
     return html
 

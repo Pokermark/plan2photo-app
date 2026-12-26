@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Render Studio - Plan2Photo™</title><meta name="robots" content="noindex"><link rel="icon" href="/p2p-icons/icon-192.png"><link rel="apple-touch-icon" href="/p2p-icons/apple-touch-180.png">
+<link rel="manifest" href="/p2p.webmanifest"><meta name="theme-color" content="#16110E">
+<link rel="stylesheet" href="/render_studio_base.css"><link rel="stylesheet" href="/render_studio.css"><link rel="stylesheet" href="/p2p_voice_pick.css"></head><body>
+<!-- Live Render Studio page. The running service injects the signed-in header in place of __HEADER__. -->
+<a class="skip" href="#main">Skip to main content</a>
+__HEADER__
+<span id="main" tabindex="-1" class="skiptarget"></span>
+<div class="netbar" id="netbar" role="status" aria-live="polite" hidden><span id="netT"></span><button type="button" class="netx" id="netX" aria-label="Hide this message">&times;</button></div>
+<main class="p1" id="page1" hidden>
+<h1>What would you like to do?</h1>
+<div class="draftbar" id="draftbar" role="region" aria-label="Saved draft" hidden><p id="draftT"></p><div class="draftacts"><button type="button" class="btn" id="draftResume">Resume saved draft</button><button type="button" class="btn ghost" id="draftClear">Clear draft</button></div></div>
+<div class="choice"><button type="button" id="cNew" aria-pressed="true">Start a New Project</button><button type="button" id="cOpen" aria-pressed="false">Open an Existing Project</button></div>
+<div id="newBox">
+<div class="sec"><label for="pname">Project Name</label><div class="namebox"><input id="pname" maxlength="160" autocomplete="off" placeholder="My Kitchen Remodel or Beach House"><button type="button" class="mic" id="nameMic" aria-label="Say the project name"></button></div><p class="hint">Doing more than one room? Start each name with the same house name, like "Beach House Kitchen." Then no art, flowers or books repeat from room to room.</p></div>
+<div class="sec"><h2>What are you working on?</h2><div class="spaces" id="spaces"></div></div>
+<div class="sec drops">
+<p class="kidnote" id="kidNote"><span aria-hidden="true">&#10003;</span><b>For children&#x27;s safety, please upload rooms, artwork, pets, or toys—no photos of kids&#x27; faces.</b></p>
+<label class="kidok"><input type="checkbox" id="kidOk"><span>I checked: there are no children or other people in this picture.</span></label>
+<label class="drop" data-kind="all" id="dropAll"><b>Drop Plans, Sketches, Photos, or Pictures Here</b><small>or tap to choose or take a photo. Accepts PDF, JPG, PNG, WebP and HEIC files: an architectural floor plan, a hand sketch, or a phone photo of a room.</small><input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,application/pdf,image/*"></label>
+<p class="note" id="kidStop" role="alert"></p><div class="filelist" id="fileList" aria-live="polite"></div>
+<p class="hint kidlink"><a href="/kid-safe-creations">Kid-Safe Creations</a> <span>Artwork, dogs, toys, and dream rooms, with kid-safe uploads and a card maker.</span></p></div>
+<div class="go"><button type="button" class="btn ghost" id="step1" data-mic>Step 1: Talk to Assistant</button><button type="button" class="btn" id="build">Build My Render</button></div>
+<p class="note" id="note" role="status"></p></div>
+<div id="openBox" hidden><div class="plist" id="plist"></div><p class="note" id="onote"></p></div>
+</main>
+<main class="p2wrap" id="page2" hidden>
+<section class="left" aria-label="Your picture">
+<div class="ptitle"><h1 id="tName" translate="no"></h1><span id="tSpace"></span></div>
+<div class="stage"><div class="shot" id="shot"><img id="pic" alt="Your rendering. Tap anything to change it." draggable="false" hidden decoding="async"></div>
+<div class="busy" id="busy" hidden><div class="spin"></div><b id="busyT"></b><span id="busyS"></span></div></div>
+<p class="cap">A Plan2Photo™ rendering, not a photograph. Tap anything in the picture to change it.</p>
+<div class="acts"><button type="button" class="btn" id="talk" data-mic>Talk to Assistant</button><button type="button" class="btn ghost" id="undo">Undo</button><button type="button" class="btn" id="update">Update Render</button><button type="button" class="btn ghost" id="save">Save</button><button type="button" class="btn ghost" id="libBtn" aria-expanded="false" aria-controls="libPanel">Library</button></div>
+<div class="alert" id="alert" role="alert" hidden><span id="alertT"></span><button type="button" class="btn" id="again">Try again</button></div>
+<div class="guide"><button type="button" class="sw" id="guided" role="switch" aria-checked="false"><i></i><span id="guidedL">I'll Do It Myself</span></button><p><b>Walk Me Through It:</b> optional one-question-at-a-time help. <b>I'll Do It Myself:</b> ask anything, and I answer and help with the work on this page.</p></div>
+<div class="tip" id="tip" hidden><p><b>Quick tip.</b> <span>Just say what you want, like you would to a friend. Try "change the fireplace to Old Chicago brick" or "swap the chairs for leather armchairs."</span></p><button type="button" class="x" id="tipX" aria-label="Close tip">&times;</button></div>
+<div class="check" id="check" hidden><h2>Things to Check</h2><p class="sub">Your plan did not say these, so we chose. Tap one to change it.</p><ul id="checkL"></ul></div>
+</section>
+<aside class="right" id="libPanel" aria-label="Options"><div class="libhead"><b>Library</b><button type="button" class="x" id="libX" aria-label="Close library">&times;</button></div>
+<div class="f"><label for="q">Find anything</label><input id="q" type="search" placeholder="Search faucets, brick, rugs..." autocomplete="off"></div>
+<div class="swapbar" id="swapbar" hidden><span id="swapT"></span><button type="button" class="x" id="swapX" aria-label="Cancel swap">&times;</button></div>
+<div id="drops"><div class="f"><label for="cat">Category</label><select id="cat"></select></div><div class="f"><label for="sub">Type</label><select id="sub"></select></div></div>
+<div class="opts" id="opts"></div>
+<p class="fine" id="none" hidden>Nothing matches yet. Describe it below and we will do our best.</p>
+<div class="f" style="margin-top:14px"><label for="other">Or describe it</label><div class="other"><input id="other" maxlength="400" placeholder="Soft green velvet chair"><button type="button" class="btn" id="otherB">Add</button></div></div>
+<div class="pend" id="pend" hidden><h3>Your changes</h3><ul id="pendL"></ul></div>
+<p class="fine">These are real reference photographs, not products for sale. <a href="/photo-credits">Photo credits</a></p>
+</aside></main>
+<div class="libscrim" id="libScrim" hidden></div>
+<button type="button" class="btn fab" id="fab" data-mic hidden>Assistant</button>
+<section class="bot" id="bot" aria-label="Assistant" hidden><div class="top"><h2>Assistant</h2><label class="voicepick">Voice <select id="voicePick" aria-label="Choose a voice"></select></label><button type="button" class="mute" id="voicePreview">Preview</button><button type="button" class="mute" id="mute" aria-pressed="false">Voice on</button><button type="button" class="x" id="botX" aria-label="Close assistant">&times;</button></div>
+<div class="log" id="log" aria-live="polite"></div>
+<form class="talk" id="talkF"><button type="button" class="btn" id="micB" data-mic>Tap and talk</button><input id="say" autocomplete="off" maxlength="1200" placeholder="Ask a question or say what to do" aria-label="Type to the assistant"><button class="send" type="submit">Send</button></form></section>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="/p2p_pages_i18n.js?v=6"></script><script src="/i18n.js?v=1"></script><script src="/kid_guard.js"></script><script src="/p2p_voice_pick.js"></script><script src="/render_studio.js"></script><script src="/clean_downloads.js?v=b43" defer></script></body></html>
